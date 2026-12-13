@@ -34,6 +34,7 @@ screen:
         je sc_pointer
         cmp byte [sc_off], 0
         jne .done               ; a program draws the screen now
+        call sc_wake
         cmp eax, TEXT
         je .text
         cmp eax, CLEAR
@@ -532,9 +533,73 @@ screen_scroll:
         rep stosd
         jmp screen_redraw
 
+; sc_wake: a panel in self refresh shows its own copy of the picture, and the chip sees
+; no change in a picture drawn into the same memory. So before each draw, tell the chip:
+; a write to this register (the cursor's surface, live, pipe A) ends self refresh, as
+; i915 does it. Only for Intel's Meteor Lake and Arrow Lake graphics at 00:02.0, the
+; ones the quiet brick puts in self refresh; any other screen costs one compare.
+; Keeps every register.
+sc_wake:
+        push rax
+        mov rax, [sc_reg]
+        test rax, rax
+        jnz .have
+        call sc_find
+.have:  cmp rax, 1
+        je .r                   ; not that chip
+        mov dword [rax + SC_CURLIVE], 0
+.r:     pop rax
+        ret
+
+; sc_find: rax = the registers of that chip, through PHYS, or 1 if this is another. It
+; keeps the answer in sc_reg. Keeps every other register.
+sc_find:
+        push rbx
+        push rcx
+        push rdx
+        mov ebx, 2              ; slot 00:02.0
+        xor ecx, ecx
+        call pci
+        cmp ax, 0x8086
+        jne .no
+        shr eax, 24
+        cmp al, 0x7D            ; the device ids 0x7Dxx
+        jne .no
+        mov ecx, 0x10
+        call pci                ; BAR 0: the registers
+        test al, 1
+        jnz .no
+        mov ecx, eax
+        and ecx, -16
+        and eax, 6
+        cmp eax, 4
+        jne .b32
+        push rcx
+        mov ecx, 0x14
+        call pci
+        pop rcx
+        shl rax, 32
+        or rcx, rax
+.b32:   test rcx, rcx
+        jz .no
+        mov rax, 1 << 39        ; PHYS maps the first 512 GiB
+        cmp rcx, rax
+        jae .no
+        mov rax, PHYS
+        add rax, rcx
+        jmp .set
+.no:    mov eax, 1
+.set:   mov [sc_reg], rax
+        pop rdx
+        pop rcx
+        pop rbx
+        ret
+SC_CURLIVE equ 0x700AC
+
 ; sc_picture: a PICTURE message. Copy the picture it lends to the screen, and the
 ; pointer over it. From then on a program draws the screen, so text stays away.
 sc_picture:
+        call sc_wake
         mov byte [sc_off], 1
         mov rax, [rdi + 8]
         mov [sc_pic], rax
@@ -579,6 +644,7 @@ sc_picture:
 ; sc_pointer: a POINTER message. Put back what is under the pointer, then draw its
 ; new picture at its new place.
 sc_pointer:
+        call sc_wake
         push rdi
         xor r9d, r9d
         call sc_paint
@@ -793,4 +859,5 @@ sc_ptrx:        resd 1          ; where its corner is
 sc_ptry:        resd 1
 sc_ptrw:        resd 1          ; its width and height
 sc_ptrh:        resd 1
+sc_reg:         resq 1          ; Intel's screen registers (sc_find): 0 not looked, 1 none
 section .text

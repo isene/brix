@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.0.194 (2026-12-13)
+
+- On Meteor Lake the battery lasts longer while the picture stands still: the Dell
+  idles at 4.7 W, where it idled at 5.6 W. The quiet brick switches on the panel's
+  self refresh: the panel shows the last picture from its own memory, the chip stops
+  sending it, and for the first time rests in its deepest state (package C10, 80% of
+  the time). The screen brick wakes the panel before each draw.
+- With Intel's screen firmware (`/lib/firmware/i915/mtl_dmc.bin`) among the files on
+  the boot disk, the quiet brick loads it and allows the screen's sleep states.
+  `tools/mkhome` puts the file there when your Linux has it. The file is Intel's and
+  no part of SlopOS.
+- Measured by hand on 0.0.193, with the firmware loaded. Not yet measured: this
+  build from a cold boot, and self refresh without the firmware. `BATTERY.md` has
+  the steps and the numbers.
+
 ## 0.0.193 (2026-12-12)
 
 - A program that reads 8 bytes of a chip's register through `/dev/mem` gets both

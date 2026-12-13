@@ -178,6 +178,13 @@ EOF
     put "$t" .ssh/authorized_keys
     s=$(command -v syncthing) && echo "$s => /usr/bin/syncthing" >> "$L"
 fi
+fw=i915/mtl_dmc.bin             # Intel's screen firmware, where this Linux has it: the quiet
+if [[ -f /lib/firmware/$fw || -f /lib/firmware/$fw.zst ]]; then    # brick loads it (Meteor Lake)
+    mkdir -p "$o/lib/firmware/i915"
+    if [[ -f /lib/firmware/$fw ]]; then cp "/lib/firmware/$fw" "$o/lib/firmware/$fw"
+    else zstd -dqf "/lib/firmware/$fw.zst" -o "$o/lib/firmware/$fw"; fi
+    echo "$o/lib/firmware/$fw => /lib/firmware/$fw" >> "$L"
+fi
 if [[ $wifi ]]; then            # the wifi card's firmware, and the networks saved here
     [[ $crypt ]] || { echo "mkhome: --wifi needs --crypt: wifi passwords never go in the clear"; exit 1; }
     fw=iwlwifi-bz-b0-fm-c0-c101.ucode

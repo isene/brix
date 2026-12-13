@@ -30,6 +30,7 @@ Each line is one step, with the version that brought it.
 | 0.0.168 | The screen may wait while memory sleeps (watermarks) | 7.2 W became 6.5 W |
 | 0.0.181 | The timer's period may grow to 100 ms (`echo 100 > /dev/tick`), off at start | 0.13 W saved |
 | 0.0.192 | The screen asks for the memory speed it needs | 5.9 W became 5.3 W |
+| 0.0.194 | The panel shows a still picture itself (self refresh) | 5.6 W became 4.7 W, by hand |
 
 ### Watermarks (0.0.168)
 
@@ -87,7 +88,7 @@ What this says:
 - Linux's chip counter reads more than its whole battery draw, so compare
   battery numbers between the two systems, never the counters.
 
-## The deepest sleep: reached by hand, not built yet
+## The deepest sleep: self refresh
 
 The chip has deeper sleep states than package C6: C8 and C10. Linux is in C10
 80% of the time. SlopOS in code never reaches C8.
@@ -131,7 +132,14 @@ Steps 1 to 3 alone change nothing: the firmware's counter (0x8F054) stays 0
 and the chip stays in C6. The counter only moves once self refresh is on.
 Not tested yet: self refresh without the firmware.
 
-The lab scripts `dmcgo.py`, `aux.py` and `psr1.py` do these steps. The
+**In code since 0.0.194.** The quiet brick does steps 1, 2, 4 and 5 at start
+(`qt_dmc`, `qt_psr`, `qt_aux`), and the screen brick does step 6 before each draw
+(`sc_wake`). Step 3 is left out until a cold boot shows it is needed. Tested live
+on 0.0.193 with the new screen brick swapped in: the panel left and entered self
+refresh 45 times in 40 s (a clock on screen ticked), was in it 92% of the time,
+and the battery read 4.8 W.
+
+The lab scripts `dmcgo.py`, `aux.py` and `psr1.py` do these steps by hand. The
 firmware file is Intel's and never goes in this repo.
 
 ## Found by hand, not in code yet
@@ -181,8 +189,8 @@ the sleep depth.
 
 ## Open
 
-1. Self refresh in code: the firmware load at boot, the switch in a brick,
-   and the wake-up write after each draw in the screen brick. 0.9 W by hand.
+1. Self refresh is in code since 0.0.194. Measure it from a cold boot, with and
+   without the firmware file on the boot disk.
 2. The 1.3 W outside the chip that has no name yet. The USB stick and the panel
    are the first suspects.
 3. Wifi radio sleep between a network's beacons. Written once; it froze the

@@ -56,6 +56,15 @@ QT_BUF  equ 0x7027C             ; its part of the screen's buffer: first and las
 QT_LAT  equ 0x45780             ; memory latency of levels 0 to 5 in us, two a dword
 QT_LTIME equ 0x45270            ; pipe A's line time, in 1/8 us
 QT_HTOT equ 0x60000             ; pipe A's line length in pixels, less 1, at bits 28:16
+QT_DMCG equ 0x46530             ; clock gating: bits 15 and 14 off for the pipes' DMC programs
+QT_DMCP equ 0x45250             ; pipe A's DMC program: bit 0 on
+QT_DCDBG equ 0x45520            ; DC state debug: 3, as i915 leaves it
+QT_DCEN equ 0x45504             ; the screen's sleep states allowed: 2 = up to DC6
+QT_TRANS equ 0x70008            ; transcoder A: bit 31 on while it sends the picture
+QT_PSRC equ 0x60800             ; self refresh (PSR) control, transcoder A: bit 31 on
+QT_PSRM equ 0x60860             ; what may not end self refresh (its mask)
+QT_PSR2 equ 0x60900             ; PSR2 control: bit 31 on
+QT_AUX  equ 0x64010             ; AUX channel A to the panel: control, then five data dwords
 QT_RC6T equ 700                 ; TICKs until the counter is read again (7 s)
 QT_RP   equ 1                   ; root port 00:01.0, as pci takes it
 QT_PWR  equ 0xE0D30670          ; GPIO pad GPP_H_7: the NVIDIA card's power, on when high
@@ -258,6 +267,8 @@ qt_rc6: cmp r8w, 0x8086
         mov [qt_mmio], rsi
         call qt_wm
         call qt_demand
+        call qt_dmc
+        call qt_psr
         mov eax, [rsi + QT_RC6CNT]
         mov [qt_rc6a], eax
         call .gt                ; the main GT
@@ -278,6 +289,293 @@ qt_rc6: cmp r8w, 0x8086
         mov dword [rsi + QT_RCCTL], 0x90040000  ; hardware control, timeout mode, RC6
         mov dword [rsi + QT_FW], 0x00010000     ; the GT may sleep again
         inc byte [qt_gts]
+        ret
+
+; qt_psr: the screen's signal runs 120 times a second though the picture stands still,
+; and while it runs the chip never rests below package C6. A panel with self refresh
+; (PSR) keeps the last picture in its own memory, so the chip may stop sending. Ask the
+; panel over the AUX channel whether it can (DPCD 0x70), switch it on in the panel (0x170:
+; 4 then 5, with the CRC check; 0x600 = 1, awake), then in the chip: the mask i915 sets
+; on this chip, and the control with the longest sleep, the slowest and safest wake-up
+; and 6 still frames before it starts. The chip ends it by itself when a plane register
+; is written; the screen brick writes one before each draw (sc_wake). On the Dell the
+; chip rested in package C10 80% of the time, where it had 0%, and the battery gave
+; 4.7 W where it gave 5.6 W. Facts from i915, no code. Any step that fails leaves the
+; screen as it was. rsi = the registers; keeps rsi and r8.
+qt_psr: mov eax, [rsi + QT_TRANS]
+        test eax, eax
+        jns .r                  ; pipe A sends no picture
+        mov eax, [rsi + QT_PSR2]
+        or eax, [rsi + QT_PSRC]
+        js .r                   ; it is on already
+        mov eax, 0x90007000     ; read 1 byte at 0x70
+        xor edx, edx
+        mov ecx, 4
+        call qt_aux
+        jc .r
+        test eax, 0x00FF0000
+        jz .r                   ; a panel without self refresh
+        mov eax, 0x80017000     ; write 1 byte at 0x170
+        mov edx, 0x04000000
+        mov ecx, 5
+        call qt_aux
+        jc .r
+        mov eax, 0x80017000
+        mov edx, 0x05000000
+        mov ecx, 5
+        call qt_aux
+        jc .r
+        mov eax, 0x80060000     ; and at 0x600
+        mov edx, 0x01000000
+        mov ecx, 5
+        call qt_aux
+        jc .r
+        mov dword [rsi + QT_PSRM], 0x16000000
+        mov eax, [rsi + QT_PSRC]
+        and eax, 1 << 29
+        or eax, 0x81F006E6
+        mov [rsi + QT_PSRC], eax
+        push rsi
+        push r8
+        lea rsi, [qt_psrm]
+        mov edx, qt_psrm_n
+        call print
+        pop r8
+        pop rsi
+.r:     ret
+
+; qt_aux: one message to the panel over AUX channel A, and its answer. eax = the
+; message's first four bytes, the first in the high byte (command << 4, then the
+; address, then the length less 1); edx = the next four; ecx = how many bytes it is.
+; eax = the answer's first four bytes, the same way: the high byte is 0 for "taken".
+; CF if the channel has no power, or after 12 tries with no such answer. On Meteor Lake
+; bit 19 of the control asks for the channel's power and bit 18 says it is there.
+; rsi = the registers. Changes rax rcx rdx.
+qt_aux: push rbx
+        push r9
+        push r10
+        push r11
+        mov r9d, eax
+        mov r10d, edx
+        mov r11d, ecx
+        mov ebx, 100            ; ms to wait for its power
+        bt dword [rsi + QT_AUX], 18
+        jc .pw
+        or dword [rsi + QT_AUX], 1 << 19
+.pwl:   mov ecx, 1
+        call qt_ms
+        bt dword [rsi + QT_AUX], 18
+        jc .pw
+        dec ebx
+        jnz .pwl
+        jmp .bad
+.pw:    mov ebx, 12             ; tries
+.try:   mov edx, 5              ; ms to wait for a message still on its way
+.nb:    mov eax, [rsi + QT_AUX]
+        test eax, eax
+        jns .send
+        mov ecx, 1
+        call qt_ms
+        dec edx
+        jnz .nb
+.send:  mov [rsi + QT_AUX + 4], r9d
+        mov [rsi + QT_AUX + 8], r10d
+        mov eax, r11d
+        shl eax, 20             ; send: clear done, timeout and error, the longest
+        or eax, 0xFE08023F      ; timeout, power, sync pulses 18 and 32
+        mov [rsi + QT_AUX], eax
+        mov edx, 20             ; ms for the answer
+.wt:    mov ecx, 1
+        call qt_ms
+        mov eax, [rsi + QT_AUX]
+        test eax, eax
+        jns .got
+        dec edx
+        jnz .wt
+        jmp .again              ; still sending: leave it, try again
+.got:   mov ecx, eax
+        or ecx, (1 << 30) | (1 << 28) | (1 << 25)
+        mov [rsi + QT_AUX], ecx ; clear what it said
+        test eax, (1 << 28) | (1 << 25)
+        jnz .again              ; no answer in time, or a garbled one
+        bt eax, 30
+        jnc .again
+        mov eax, [rsi + QT_AUX + 4]
+        test eax, 0xF0000000
+        jz .out                 ; taken (test leaves CF clear)
+.again: mov ecx, 1
+        call qt_ms
+        dec ebx
+        jnz .try
+.bad:   stc
+.out:   pop r11
+        pop r10
+        pop r9
+        pop rbx
+        ret
+
+; qt_ms: wait about ecx ms: port 0x80 takes about a microsecond to answer. Changes ecx.
+qt_ms:  push rax
+        imul ecx, ecx, 1000
+.w:     in al, 0x80
+        dec ecx
+        jnz .w
+        pop rax
+        ret
+
+; qt_dmc: Intel's screen firmware (DMC) saves and restores the screen's registers
+; when the chip rests in its deepest states. With /lib/firmware/i915/mtl_dmc.bin among
+; the files on the boot disk, load it as i915 does (facts, no code): clock gating off
+; for the pipes' programs first, bits 15 and 14, left so for good; without them the
+; firmware loads and never runs. Then each program that fits any chip step ("**"), the
+; main one (0) and pipe A's (1): its dwords to its place, then its list of registers
+; and values. A pipe program's events (registers ending 0x034 to 0x050) get 0x00010001,
+; off. Then pipe A's program on, and the sleep states up to DC6 allowed. The file is
+; Intel's and no part of SlopOS; with no such file nothing is done. A file's numbers
+; are checked against its length, and every register it names must lie in the DMC's
+; range. rsi = the registers; keeps rsi and r8.
+qt_dmc: push rbx
+        push r12
+        push r13
+        push r14
+        push r15
+        push rsi
+        push r8
+        mov r12, rsi
+        lea r8, [qt_dmcn]
+        mov r9d, qt_dmcn_n
+        call qt_find
+        jc .out
+        mov r13, rsi            ; the file
+        mov r14, rcx            ; its length
+        cmp r14, 512
+        jb .out
+        mov eax, [r13 + 4]      ; the first header's length in dwords
+        shl rax, 2
+        lea rdx, [rax + 16 + 32 * 12]
+        cmp rdx, r14
+        ja .out
+        lea r15, [r13 + rax]    ; the package header
+        movzx ebx, byte [r15]
+        lea rbx, [rax + rbx * 4]        ; where the programs' part starts, in the file
+        mov r9d, [r15 + 12]     ; how many it lists
+        cmp r9d, 32
+        ja .out
+        or dword [r12 + QT_DMCG], 0xC000
+        xor r10d, r10d          ; programs loaded
+        add r15, 16
+.e:     test r9d, r9d
+        jz .end
+        dec r9d
+        cmp word [r15 + 2], '**'
+        jne .next               ; for one chip step alone
+        movzx r11d, byte [r15 + 1]
+        cmp r11d, 1
+        ja .next                ; another pipe's
+        mov eax, [r15 + 4]
+        lea rdi, [rbx + rax * 4]
+        lea rdx, [rdi + 256]
+        cmp rdx, r14
+        ja .next
+        add rdi, r13            ; the program's header
+        cmp dword [rdi], 0x40403E3E
+        jne .next
+        cmp byte [rdi + 5], 3   ; a version 3 header
+        jne .next
+        movzx eax, byte [rdi + 4]
+        lea rsi, [rdi + rax * 4]        ; its dwords
+        mov ecx, [rdi + 12]     ; how many
+        cmp ecx, 0x4000
+        ja .next
+        lea rdx, [rsi + rcx * 4]
+        lea rax, [r13 + r14]
+        cmp rdx, rax
+        ja .next                ; past the file's end
+        mov edx, [rdi + 20]     ; where they go
+        call .ok
+        jc .next
+        lea eax, [rdx + rcx * 4]
+        cmp eax, 0x90000
+        ja .next
+        push rdi
+        lea rdi, [r12 + rdx]
+        cld
+        rep movsd
+        pop rdi
+        mov ecx, [rdi + 92]     ; its registers
+        cmp ecx, 20
+        ja .cnt
+        xor eax, eax
+.m:     cmp eax, ecx
+        jae .cnt
+        mov edx, [rdi + 96 + rax * 4]
+        call .ok
+        jc .mn
+        mov esi, [rdi + 176 + rax * 4]
+        test r11d, r11d
+        jz .w
+        push rdx
+        and edx, 0xFFF
+        sub edx, 0x34
+        cmp edx, 0x20
+        pop rdx
+        jae .w
+        mov esi, 0x00010001     ; a pipe's event: off
+.w:     mov [r12 + rdx], esi
+.mn:    inc eax
+        jmp .m
+.cnt:   inc r10d
+.next:  add r15, 12
+        jmp .e
+.end:   test r10d, r10d
+        jz .out
+        or dword [r12 + QT_DMCP], 1
+        or dword [r12 + QT_DCDBG], 3
+        mov dword [r12 + QT_DCEN], 2
+        lea rsi, [qt_dmcm]
+        mov edx, qt_dmcm_n
+        call print
+.out:   pop r8
+        pop rsi
+        pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbx
+        ret
+.ok:    cmp edx, 0x5F000        ; CF unless register edx is one of the DMC's
+        jb .no
+        cmp edx, 0x90000
+        jae .no
+        clc
+        ret
+.no:    stc
+        ret
+
+; qt_find: find the file named r8 (r9d bytes with the 0) among the files on the boot
+; disk. rsi = its first byte, rcx = its length; CF if it is not there. Changes rax rdx rdi.
+qt_find:
+        cmp qword [files_n], 0
+        je .no
+        mov rdx, PHYS
+        add rdx, [files_at]
+        cld
+.e:     mov rax, [rdx]          ; the entry's size, 0 at the end
+        test rax, rax
+        jz .no
+        lea rsi, [rdx + 24]     ; its name
+        mov rdi, r8
+        mov ecx, r9d
+        repe cmpsb
+        je .yes
+        add rdx, rax
+        jmp .e
+.yes:   mov eax, [rdx + 20]     ; where its bytes start
+        lea rsi, [rdx + rax]
+        mov rcx, [rdx + 8]
+        clc
+        ret
+.no:    stc
         ret
 
 ; qt_wm: the firmware gives the screen's plane watermark level 0 alone, so the screen
@@ -1198,6 +1496,12 @@ qt_wmm:         db "quiet: the screen can wait while memory sleeps (watermarks)"
 qt_wmm_n        equ $ - qt_wmm
 qt_pmdm:        db "quiet: the screen asks for the memory speed it needs, where it asked for the fastest", 10
 qt_pmdm_n       equ $ - qt_pmdm
+qt_psrm:        db "quiet: the panel shows its own copy of a still picture (self refresh)", 10
+qt_psrm_n       equ $ - qt_psrm
+qt_dmcm:        db "quiet: the screen's firmware (DMC) runs: the screen may sleep deeper", 10
+qt_dmcm_n       equ $ - qt_dmcm
+qt_dmcn:        db "/lib/firmware/i915/mtl_dmc.bin", 0
+qt_dmcn_n       equ $ - qt_dmcn
 qt_apt:         db " other cores put to sleep", 10, 0
 qt_cut:         db " power cut (D3cold)", 0
 qt_uncut:       db " kept its power: the pad did not change", 0
