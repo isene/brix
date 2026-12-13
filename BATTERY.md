@@ -2,7 +2,7 @@
 
 What SlopOS does to save battery, what each step gained, and what is still open.
 All numbers are from one Dell laptop with a Meteor Lake chip, idle, with the
-CHasm desktop up. Linux on the same laptop idles at 2.4 W.
+CHasm desktop up. Linux on the same laptop idles at 2.7 W (1.85 W with the backlight off).
 
 ## How to measure
 
@@ -65,8 +65,27 @@ Measured on 0.0.191 with the memory step set by hand, backlight at 30%.
 | Wifi radio, on a network | 0.25, plus 0.13 in the chip | card asleep and awake |
 | All the rest | 1.3 | what is left: panel, USB stick, memory, board |
 
-At Linux's backlight level (62%) the laptop draws 6.35 W. Linux draws 2.4 W,
-with 1.7 W in the chip.
+### Linux on the same laptop
+
+Measured 2026-12-13 on battery, 20 seconds each, backlight at 60% unless said.
+
+| Linux | Battery | Chip's counter | Deepest sleep |
+|---|---|---|---|
+| As it is | 2.7 to 3.25 W | 1.7 to 1.9 W | C10 72 to 84% |
+| Backlight off | 1.85 W | 1.95 W | C10 69% |
+| Wifi radio off | 2.74 W | 1.70 W | C10 82% |
+| Self refresh off | 3.32 W | 1.98 W | C8 73%, C10 0% |
+| Self refresh and backlight off | 2.16 W | 1.96 W | C8 72%, C10 0% |
+
+What this says:
+
+- With the backlight off Linux draws 1.85 W. SlopOS draws 4.9 W (5.7 less 0.8),
+  so the gap is 3 W.
+- The backlight costs Linux 1.4 W at 60%, the same as it costs SlopOS.
+- C10 where C8 was saves Linux about 0.3 W. Reaching C8 at all is the big
+  step; self refresh is the small one after it.
+- Linux's chip counter reads more than its whole battery draw, so compare
+  battery numbers between the two systems, never the counters.
 
 ## The deepest sleep: found, not built yet
 
@@ -105,8 +124,8 @@ so they wait until the deep sleep works, which needs them.
   outside its brick.** The usb brick crashes, and files are no longer saved.
 - **A plane switched off with the pipe still running is worse than a picture.**
   The chip then stays in package C2 and draws 4.8 W.
-- **Reading 8 bytes of a device's registers through `/dev/mem` gives the low
-  4 bytes twice.** Read 4 at a time.
+- **Before 0.0.193, reading 8 bytes of a device's registers through `/dev/mem`
+  gave the low 4 bytes twice.** The brick now reads 4 at a time.
 
 ## Tried, with no gain
 
@@ -129,7 +148,8 @@ the sleep depth.
 
 ## Open
 
-1. Self refresh, so the chip reaches C8 and C10: about 1 W in the chip, maybe more.
+1. The screen firmware running, so the chip reaches C8: about 1 W. Self refresh
+   after it, for C10: about 0.3 W.
 2. The 1.3 W outside the chip that has no name yet. The USB stick and the panel
    are the first suspects.
 3. Wifi radio sleep between a network's beacons. Written once; it froze the
