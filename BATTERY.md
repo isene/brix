@@ -87,19 +87,52 @@ What this says:
 - Linux's chip counter reads more than its whole battery draw, so compare
   battery numbers between the two systems, never the counters.
 
-## The deepest sleep: found, not built yet
+## The deepest sleep: reached by hand, not built yet
 
 The chip has deeper sleep states than package C6: C8 and C10. Linux is in C10
-80% of the time. SlopOS never reached C8.
+80% of the time. SlopOS in code never reaches C8.
 
 The running screen signal is what stops it. With the screen's signal switched
 off for 20 seconds (plane off, then bit 31 of 0x70008 off), the chip was in
 C8 75% of the time and drew 2.5 W, where it draws 3.5 W.
 
 Linux lets the signal rest by self refresh (PSR): the panel shows the last
-picture from its own memory while nothing changes. That is the next step to
-build. It needs the panel's settings read over the AUX channel, the PSR
-control register, and Intel's screen firmware (DMC) with its deep states on.
+picture from its own memory while nothing changes.
+
+**Done by hand on 0.0.193 (2026-12-13): C10 80% of the time, and the battery
+at 4.71 W where it read 5.6 W.** The chip drew 2.67 W where it drew 3.5 W.
+Measured twice; switching self refresh off brought 5.6 W back each time.
+
+The steps, in order. All registers are the screen chip's (00:02.0, first
+memory range).
+
+1. **Screen firmware (DMC).** Set bits 15 and 14 of 0x46530 first (clock
+   gating off for the pipe programs), and leave them set. Then write the
+   firmware's programs and their register lists. Without the two bits the
+   firmware loads and never runs. A running one shows a value in 0x8F004
+   (0x042c0408 here).
+2. **Its sleep states.** 0x45250 = 1 (pipe A's program on), 0x45520 = 3,
+   0x45504 = 2 (states up to DC6 allowed).
+3. **Power sections and events as Linux has them.** 0x45400 = 0x401,
+   0x4540C = 0x401, 0x45404 = 0x0c03, 0x45500 = 3, 0x5F034 to 0x5F040 =
+   0x80030100, 0x5F060 = 3, 0x8F03C = 0x30100. Not yet tested which of these
+   are needed.
+4. **The panel, over the AUX channel.** Read 0x70 (3 on this panel: it can do
+   self refresh) and 0x71. Write 0x170 = 4, then 0x170 = 5, then 0x600 = 1.
+5. **The chip's self refresh.** 0x60860 = 0x16000000, then 0x60800 with bit 31
+   on, bits 24:20 = 0x1f, bit 10, wake-up times (2 << 8, 3 << 6, 2 << 4) and 6
+   idle frames. 0x60840 bits 31:29 read 2 once the panel shows its own picture.
+6. **Waking for a new picture.** The chip leaves self refresh when a plane
+   register is written. A picture drawn into the same buffer is not seen, so
+   each draw must write 0 to 0x700AC.
+7. **Off.** Clear bit 31 of 0x60800, wait for state 0, write 0x170 = 0.
+
+Steps 1 to 3 alone change nothing: the firmware's counter (0x8F054) stays 0
+and the chip stays in C6. The counter only moves once self refresh is on.
+Not tested yet: self refresh without the firmware.
+
+The lab scripts `dmcgo.py`, `aux.py` and `psr1.py` do these steps. The
+firmware file is Intel's and never goes in this repo.
 
 ## Found by hand, not in code yet
 
@@ -134,8 +167,8 @@ the sleep depth.
 
 - A timer period 10 times longer, as a cure for the missing deep sleep (it
   saves 0.13 W, no more)
-- Intel's screen firmware loaded, with the screen's deep states allowed, while
-  the signal runs
+- Intel's screen firmware loaded and running, with the screen's deep states
+  allowed, while the signal runs (it only pays with self refresh on)
 - The screen's extra power sections switched off
 - Linux's whole demand to the power unit (lower screen clock, fewer clock
   sources); only the memory part matters
@@ -148,8 +181,8 @@ the sleep depth.
 
 ## Open
 
-1. The screen firmware running, so the chip reaches C8: about 1 W. Self refresh
-   after it, for C10: about 0.3 W.
+1. Self refresh in code: the firmware load at boot, the switch in a brick,
+   and the wake-up write after each draw in the screen brick. 0.9 W by hand.
 2. The 1.3 W outside the chip that has no name yet. The USB stick and the panel
    are the first suspects.
 3. Wifi radio sleep between a network's beacons. Written once; it froze the
