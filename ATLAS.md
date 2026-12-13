@@ -72,11 +72,11 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | Brick | Lines | What it owns |
 |-------|------:|--------------|
 | serial | 82 | the first serial port: `TEXT` out, `KEY` in |
-| screen | 796 | the screen UEFI handed over: draws `TEXT` in the 8x13 font, and the pictures and pointer frame lends with `PICTURE` and `POINTER` |
+| screen | 863 | the screen UEFI handed over: draws `TEXT` in the 8x13 font, and the pictures and pointer frame lends with `PICTURE` and `POINTER` |
 | keyboard | 222 | the PS/2 chip: `SCAN`, `KEY` and `MOUSE` |
 | usb | 1,759 | the xHCI USB chip: keyboards, mice, hubs, one stick |
 | timer | 249 | the CPU's own timer, else the PIT chip, or the HPET when the PIT stands still: a `TICK` 100 times a second |
-| quiet | 1,228 | cards no brick drives: asleep from the start; RC6 for Intel graphics (0x7Dxx); NVIDIA power cut (D3cold) on one laptop's firmware; started again if it breaks |
+| quiet | 1,532 | cards no brick drives: asleep from the start; RC6 for Intel graphics (0x7Dxx); NVIDIA power cut (D3cold) on one laptop's firmware; started again if it breaks |
 | wifi | 3,458 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); no data path yet |
 | disk | 219 | QEMU's virtio disk: `DISK` asks, `DONE` answers |
 | sound | 160 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back |
@@ -87,8 +87,8 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 
-The base and the bricks come to 28,433 lines of assembly. The linux brick is
-58% of them.
+The base and the bricks come to 28,873 lines of assembly. The linux brick is
+57% of them.
 
 ### A key press, step by step
 

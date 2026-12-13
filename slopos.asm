@@ -274,6 +274,7 @@ start:                          ; rcx = our handle, rdx = UEFI's system table
         add [fb_base], rax
 .nofb:  call mw_setup
         call idt_setup
+        call mc_setup
         call pic_setup
         mov dword [current], -1
         mov edi, START
@@ -1424,7 +1425,9 @@ irq:    push rax
 
 ; A CPU fault. In a brick: unplug it, report it, go on. In the base: stop.
 ; A brick that set catchers[its number] handles its own faults there instead.
-fault:  cmp qword [rsp], 14     ; a page fault: a brick may give the page and go on
+fault:  cmp qword [rsp], 18     ; a machine check: the CPU itself found a fault
+        je mcheck
+        cmp qword [rsp], 14     ; a page fault: a brick may give the page and go on
         jne .go
         cmp qword [pf_hook], 0
         je .go
@@ -1503,7 +1506,9 @@ fault:  cmp qword [rsp], 14     ; a page fault: a brick may give the page and go
         mov rdx, r13
         mov ecx, 16
         call .hex
-        lea rsi, [base_line]
+        lea r12, [base_line]
+        mov r13d, base_broke_len
+.tell:  mov rsi, r12            ; r12 = the line, ending in a 0, r13d = its length
         mov edx, 0x3F8
 .say:   lodsb
         test al, al
@@ -1516,8 +1521,6 @@ fault:  cmp qword [rsp], 14     ; a page fault: a brick may give the page and go
         mov ebx, screen_id
         mov [current], ebx
         call wall
-        lea r12, [base_line]
-        mov r13d, base_broke_len
 .chunk: mov ecx, 24
         cmp r13d, ecx
         cmovb ecx, r13d
@@ -1549,6 +1552,63 @@ fault:  cmp qword [rsp], 14     ; a page fault: a brick may give the page and go
         dec ecx
         jnz .hex
         ret
+
+; mc_setup: let the CPU raise a machine check as fault 18. Without it the CPU just stops
+; when it finds broken hardware, or a register read from a part that is switched off,
+; and a laptop then only blinks its fault light.
+mc_setup:
+        push rbx
+        mov eax, 1
+        cpuid
+        pop rbx
+        and edx, 1 << 7 | 1 << 14       ; machine check, and its banks
+        cmp edx, 1 << 7 | 1 << 14
+        jne .r
+        mov rax, cr4
+        bts rax, 6
+        mov cr4, rax
+.r:     ret
+
+; mcheck: a machine check came. Say which bank of the CPU reported it and the bank's
+; status word, on the serial line and the screen, and stop: nothing after it is safe.
+mcheck: cli
+        cmp byte [base_down], 0
+        jne fault.stop
+        mov byte [base_down], 1
+        lea rsp, [stack_top]
+        cld
+        lea rsi, [mc_text]
+        lea rdi, [mc_line]
+        mov ecx, mc_len + 1
+        rep movsb
+        mov ecx, 0x179          ; how many banks there are
+        rdmsr
+        movzx r8d, al
+        xor r9d, r9d
+.bank:  cmp r9d, r8d            ; the first bank with its "valid" bit set
+        jae .say
+        lea ecx, [r9 * 4 + 0x401]
+        rdmsr
+        bt edx, 31
+        jc .got
+        inc r9d
+        jmp .bank
+.got:   shl rdx, 32
+        mov eax, eax
+        or rdx, rax
+        mov r10, rdx
+        lea rdi, [mc_line + mc_bank - mc_text]
+        mov rdx, r9
+        shl rdx, 56
+        mov ecx, 2
+        call fault.hex
+        lea rdi, [mc_line + mc_stat - mc_text]
+        mov rdx, r10
+        mov ecx, 16
+        call fault.hex
+.say:   lea r12, [mc_line]
+        mov r13d, mc_len
+        jmp fault.tell
 
 ; hung: the timer found one brick running for WD_TICKS ticks, with no program running
 ; for it: a loop that never ends, or hardware that never answers. Unplug it like a
@@ -1662,6 +1722,14 @@ base_at:
         db "00 at 0x0000000000000000. Hold the power key to switch off.", 13, 10
 base_broke_len  equ $ - base_broke
         db 0
+mc_text:
+        db 13, 10, "SlopOS: machine check, bank 0x"
+mc_bank:
+        db "00, status 0x"
+mc_stat:
+        db "0000000000000000. Hold the power key to switch off.", 13, 10
+mc_len  equ $ - mc_text
+        db 0
 
 bricks:                         ; every brick's handler, in bricks.inc order
 %macro BRICK 1-2 0
@@ -1767,6 +1835,7 @@ rf_line:        resb 96         ; what refuse_say says
 fs_line:        resb 96         ; and fault_say
 base_down:      resb 1          ; the base broke, and says so
 base_line:      resb base_broke_len + 25       ; what it says, with the fault filled in
+mc_line:        resb mc_len + 1         ; and what a machine check says
 unplugged:      resb NBRICKS    ; 1 for a brick that broke
 restarts:       resb NBRICKS    ; the times it was started again
         alignb 8

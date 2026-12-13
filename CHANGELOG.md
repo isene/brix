@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.195 (2026-12-13)
+
+- SlopOS catches a machine check: the CPU's own alarm for broken hardware, or for a
+  register read from a part that is switched off. It writes which bank of the CPU
+  raised it and the bank's status word on the screen, and stops. Before, the CPU
+  just stopped, and a laptop only blinked its fault light.
+
 ## 0.0.194 (2026-12-13)
 
 - On Meteor Lake the battery lasts longer while the picture stands still: the Dell

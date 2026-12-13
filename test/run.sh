@@ -1237,5 +1237,9 @@ count "slop-greet: starting" 2 && count "slop-greet: ready" 4 \
 login s l o p                           # 3 sessions and 2 greeters: 10 pictures, in 6 places
 count "tile: fork-exec: " 9 && ok "a third login finds room: each ended program gave its pictures back" \
     || bad "a third login finds room: each ended program gave its pictures back"
+echo "mce 0 1 0xb200000000000000 0x5 0 0" >&4       # the last test: SlopOS stops after it
+has "SlopOS: machine check, bank 0x01, status 0xb200000000000000" \
+    && ok "a machine check is caught, and SlopOS says which bank and its status" \
+    || bad "a machine check is caught, and SlopOS says which bank and its status"
 [ $fails = 0 ] && echo "all passed" || { echo "$fails failed"; tail -c 800 "$T/serial"; }
 exit $fails
