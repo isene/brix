@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.203 (2026-12-13)
+
+- Fix: `wifi NAME` with no password put the network first in /etc/wifi without one, ahead of
+  the saved entry, so a network that worked could no longer be joined. Now the saved
+  password is kept, and each network is in the list once.
+- `wifi NAME password=SECRET` is read as the password SECRET; before, the "password=" went
+  into the password. Idle cost: none.
+
 ## 0.0.202 (2026-12-13)
 
 - The backlight starts at 60% of full on an Intel screen chip. The boot firmware left it

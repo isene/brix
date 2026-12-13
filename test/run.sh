@@ -54,6 +54,17 @@ nasm -f elf64 -I. test/wififrames.asm -o "$T/wf.o" && ld "$T/wf.o" -o "$T/wf" \
     && python3 test/wififrames.py "$T/wf" 2> /dev/null | grep -qx "frames right" \
     && ok "the wifi brick turns frames from a cable's shape to the air's and back, and reads /etc/wifi" \
     || bad "the wifi brick turns frames from a cable's shape to the air's and back, and reads /etc/wifi"
+# the wifi command, run here with its two files in the test folder: a network named with no
+# password keeps its saved one, and "password=..." is read as the password after the "="
+sed "s|/etc/wifi|$T/wfl|g; s|/dev/wifi|$T/wd|g; s|sleep 1|:|" programs/wifi > "$T/wificmd"
+printf 'name=cafe\nname=home\npassword=fakepass1\nname=phone\npassword=fakepass2\n' > "$T/wfl"
+echo x > "$T/wd"
+dash "$T/wificmd" home > /dev/null
+echo x > "$T/wd"
+dash "$T/wificmd" phone password=newfake9 > /dev/null
+[ "$(tr '\n' ' ' < "$T/wfl")" = "name=phone password=newfake9 name=home password=fakepass1 name=cafe " ] \
+    && ok "the wifi command keeps a network's saved password, lists each network once, and takes password=..." \
+    || bad "the wifi command keeps a network's saved password, lists each network once, and takes password=..."
 # seen TEXT: wait up to 20 s for a whole serial line that reads TEXT
 seen() {
     for _ in $(seq 200); do

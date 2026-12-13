@@ -2,6 +2,7 @@
 # wifi: the network SlopOS is on, and how to get onto another.
 #   wifi                  the network it is on, and those the last scan heard
 #   wifi NAME [PASSWORD]  save that network first in /etc/wifi and join it now
+#                         (with no PASSWORD, the one /etc/wifi has for NAME is kept)
 #   wifi again            read /etc/wifi anew and join (after you changed it)
 # /dev/wifi gives the name of the network the card is on; a write to it makes the wifi
 # brick read /etc/wifi anew and join.
@@ -27,10 +28,28 @@ if [ $# = 0 ]; then
     exit 0
 fi
 if [ "$1" != again ]; then
-    old=$(cat /etc/wifi 2> /dev/null)
+    # The network moves to the top of the list. Named with no password, it keeps the one
+    # /etc/wifi has for it; "password=..." is read as the password after the "=".
+    pw=${2#password=}
+    rest=
+    cur=
+    nl='
+'
+    [ -r /etc/wifi ] && while read -r line; do
+        case "$line" in
+        name=*) cur=${line#name=} ;;
+        esac
+        if [ "$cur" = "$1" ]; then
+            case "$line" in
+            password=*) [ -z "$pw" ] && pw=${line#password=} ;;
+            esac
+            continue
+        fi
+        rest="$rest$line$nl"
+    done < /etc/wifi
     printf 'name=%s\n' "$1" > /etc/wifi
-    [ -n "$2" ] && printf 'password=%s\n' "$2" >> /etc/wifi
-    [ -n "$old" ] && printf '%s\n' "$old" >> /etc/wifi
+    [ -n "$pw" ] && printf 'password=%s\n' "$pw" >> /etc/wifi
+    [ -n "$rest" ] && printf '%s' "$rest" >> /etc/wifi
 fi
 echo join > /dev/wifi
 i=0
