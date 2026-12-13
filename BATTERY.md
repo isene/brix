@@ -209,6 +209,21 @@ puts them to sleep again. On 0.0.198, two minutes after a cold boot:
 The difference is inside the noise, so the disk may stay awake. Saving to it and
 pulling the stick would then give the stick's whole 1.4 W.
 
+## Running with no stick: 3.5 W
+
+Since 0.0.199 the saved files can live in a place on the laptop's own disk, and
+the stick is only read at boot. On 0.0.200, backlight at 30%:
+
+| Stick | Battery | Chip | PC8 |
+|---|---|---|---|
+| plugged in, link awake | 4.46 and 4.55 W | 2.4 W | 75 to 77% |
+| plugged in, link asleep by hand (30 s) | 3.51 W | 2.16 W | 77% |
+| pulled out after boot | 3.51 and 3.52 W (lowest sample 3.19 W) | 2.2 to 2.3 W | 73 to 75% |
+
+The log says "usb: disk gone", and saving goes on to the laptop's own disk.
+Until SlopOS boots from that disk (the GRUB entry), pull the stick once the
+desktop is up.
+
 ## Found by hand, not in code yet
 
 These let more parts of the chip switch off. Together they saved under 0.2 W,
