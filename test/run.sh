@@ -984,6 +984,32 @@ wait $Q 2>/dev/null
     || bad "a map whose mark is not on the disk makes the nvme brick leave the whole disk alone"
 rm -f "$T/nvs.img"
 
+# the same place ciphered: tools/mkcrypt makes it in a file of the place's size, as it
+# would in the file on the other system's disk; nvmove.py lays the file into the disk's
+# pieces. SlopOS must open it with the passphrase and read the file Linux put there, and
+# tools/slopsync must read what SlopOS wrote once the pieces are a file again.
+truncate -s 10G "$T/nvs.img"
+python3 -I test/nvplace.py "$T"
+truncate -s $((8200 * 1048576 + 4096)) "$T/place.img"
+echo "FAKE-SECRET-0123456789" > "$T/nsec"
+echo "$T/nsec => /home/slop/.secret" > "$T/nlist"
+tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$T/place.img" "$T/nlist" > /dev/null
+python3 -I test/nvmove.py "$T" lay
+g0=$(nvguards)
+NET=" " CARDS="$NVS" MAP="$T/good.map" boot "$T/bare.efi"
+has "crypt: passphrase: " && type_line "test pass 1" && has "crypt: the saved files are open" && has "slop@" \
+    && type_line "dash -c 'echo NV\"\"C1 \$(cat /home/slop/.secret); echo from-slop > /nc.txt; sync; echo NV\"\"C2'" \
+    && has "NVC1 FAKE-SECRET-0123456789" && has "NVC2" && sleep 2
+kill $Q 2>/dev/null
+wait $Q 2>/dev/null
+python3 -I test/nvmove.py "$T" gather
+echo "$T/nback => /nc.txt" > "$T/nlist2"
+HOME="$T" tools/slopsync --pass-file "$T/cpw" pull "$T/place.img" "$T/nlist2" > /dev/null
+[ "$(cat "$T/nback" 2>/dev/null)" = from-slop ] && has "NVC1 FAKE-SECRET-0123456789" && [ "$g0" = "$(nvguards)" ] \
+    && ok "a ciphered files' place in the mapped pieces opens with the passphrase, and Linux reads what SlopOS wrote there" \
+    || bad "a ciphered files' place in the mapped pieces opens with the passphrase, and Linux reads what SlopOS wrote there"
+rm -f "$T/nvs.img" "$T/place.img"
+
 # no \files on the boot disk: SlopOS starts with its own files, and /bin/sh is bare. The
 # other end of its network card is test/flood.py: it answers DHCP, then sends 20 SYNs to
 # port 9 from addresses that never answer, then a SYN and a UDP datagram with a wrong

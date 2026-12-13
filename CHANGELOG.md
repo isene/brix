@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.200 (2026-12-13)
+
+- `tools/mkstick --map` puts `build/slopmap` on the stick as `\slopmap`, so a stick boots
+  SlopOS with its files in the place on the PC's own disk.
+- New test: a ciphered files' place laid into the mapped pieces of an NVMe disk. SlopOS
+  opens it with the passphrase, and `tools/slopsync` reads what SlopOS wrote there.
+
 ## 0.0.199 (2026-12-13)
 
 - SlopOS can keep its files inside another system's disk. `tools/mkplace FILE 50` makes a

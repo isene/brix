@@ -1,5 +1,5 @@
 #!/bin/bash
-# mkstick [--home] [--crypt] [--update] DEVICE: turn a USB stick of 8 GB or more into one that boots
+# mkstick [--home] [--crypt] [--update] [--map] DEVICE: turn a USB stick of 8 GB or more into one that boots
 # the SlopOS desktop on a real PC and keeps the files programs make. It wipes the stick.
 # Partition 1 (768 MiB, FAT32) has SlopOS and \files; partition 2, the rest,
 # starts with the mark SLOPDISK and keeps the files. Run as root after
@@ -9,25 +9,29 @@
 # --crypt makes partition 2 a ciphered files' place (tools/mkcrypt): it asks for a
 # passphrase, which SlopOS asks for at each start, and puts the secret files of
 # make homefiles CRYPT=1 in it. With --update it only checks the stick is a ciphered one.
+# --map puts build/slopmap (tools/mkplace) on the stick as \slopmap: SlopOS then keeps
+# its files in the place the map names on the PC's own disk, and the stick only boots.
 set -eu
 cd "$(dirname "$0")/.."
-f=build/files u= c=
+f=build/files u= c= mp=
 while [[ ${1:-} == --* ]]; do
     case $1 in
         --home) f=build/homefiles ;;
         --update) u=1 ;;
         --crypt) c=1 ;;
-        *) echo "usage: sudo tools/mkstick [--home] [--crypt] [--update] /dev/sdX"; exit 1 ;;
+        --map) mp=1 ;;
+        *) echo "usage: sudo tools/mkstick [--home] [--crypt] [--update] [--map] /dev/sdX"; exit 1 ;;
     esac
     shift
 done
-d=${1:?usage: sudo tools/mkstick [--home] [--crypt] [--update] /dev/sdX}
+d=${1:?usage: sudo tools/mkstick [--home] [--crypt] [--update] [--map] /dev/sdX}
 n=${d##*/}
 [[ -b $d && -e /sys/block/$n ]] || { echo "mkstick: $d is not a whole disk"; exit 1; }
 [[ $(< "/sys/block/$n/removable") == 1 ]] || { echo "mkstick: $d is not removable"; exit 1; }
 ! grep -q "^$d" /proc/mounts || { echo "mkstick: $d is mounted"; exit 1; }
 (( $(< "/sys/block/$n/size") >= (1 + 768 + 4099) * 2048 )) || { echo "mkstick: $d is too small"; exit 1; }
 [[ -f slopos-desk.efi && -f $f ]] || { echo "mkstick: first make slopos-desk.efi $f"; exit 1; }
+[[ ! $mp || -f build/slopmap ]] || { echo "mkstick: first make build/slopmap (tools/mkplace)"; exit 1; }
 p=$d
 [[ $d == *[0-9] ]] && p=${d}p        # /dev/mmcblk0 has /dev/mmcblk0p1
 if [[ $u ]]; then
@@ -39,6 +43,7 @@ if [[ $u ]]; then
     mount "${p}1" "$m"
     cp slopos-desk.efi "$m/EFI/BOOT/BOOTX64.EFI"
     cp "$f" "$m/files"
+    [[ ! $mp ]] || cp build/slopmap "$m/slopmap"
     umount "$m"
     rmdir "$m"
     sync
@@ -56,6 +61,7 @@ mount "${p}1" "$m"
 mkdir -p "$m/EFI/BOOT"
 cp slopos-desk.efi "$m/EFI/BOOT/BOOTX64.EFI"
 cp "$f" "$m/files"
+[[ ! $mp ]] || cp build/slopmap "$m/slopmap"
 umount "$m"
 rmdir "$m"
 if [[ $c ]]; then

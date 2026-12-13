@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.199-blue)
+![Version](https://img.shields.io/badge/version-0.0.200-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -530,10 +530,13 @@ puts a new SlopOS and settings on a stick made before, and keeps its files.
 SlopOS can keep its files inside another system's disk, with no partition of its
 own. On Linux, `tools/mkplace FILE 50` makes FILE (50 GiB, on ext4) and writes
 `build/slopmap`: where on the disk the file's pieces are. Copy that map to the boot
-disk as `\slopmap`. At start the nvme brick reads a mark in the file's last 4 KiB; if
+disk as `\slopmap` (`tools/mkstick --map` does it for a stick).
+At start the nvme brick reads a mark in the file's last 4 KiB; if
 it matches the map, the file is SlopOS's files' place, and the brick writes nowhere
 else on the disk. Linux must never delete, shorten or move the file while a map of
 it is on a boot disk: SlopOS would then write over whatever took its room.
+`tools/mkcrypt FILE` makes the place in the file a ciphered one, and `tools/slopsync`
+carries files to and from it, as both do for a stick's second partition.
 
 ## How it boots
 
