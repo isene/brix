@@ -4,8 +4,8 @@
 ; the rings it talks through, and starts the firmware. It reads the card on each TICK
 ; until the firmware is alive, gives it the radio's settings (the PNVM), sets it up,
 ; reads the card's address and scans every channel once, naming each network it hears
-; (about 4 s). If /etc/wifi names one (a line "name=..."), it joins the best one by that
-; name. With a line "password=..." it does WPA2's four key messages (wpa.asm has the
+; (about 4 s). If /etc/wifi names one (a line "name=..."), it joins the one named first
+; in the file, the strongest by that name. With a line "password=..." it does WPA2's four key messages (wpa.asm has the
 ; sums) and gives the firmware the keys. Then it stops the firmware and puts the card to
 ; sleep (D3hot), as it does after an error or 20 s without the end. With no firmware on the boot
 ; disk the card sleeps at once. With no card, a TICK is one compare.
@@ -1558,9 +1558,10 @@ wf_sig: movzx eax, byte [rsi + 48]
 .r:     ret
 
 ; wf_pick: the network named rbx (ecx bytes) sent the frame r10 to r11, in packet rsi.
-; If /etc/wifi names it, and it is better than the one kept (the stronger, where 2.4 GHz
-; must be 15 dB stronger than 5 GHz), keep its address, channel, capability, rates,
-; fast modes and ciphers.
+; If /etc/wifi names it, and it is better than the one kept, keep its address, channel,
+; capability, rates, fast modes and ciphers. Better is the name that comes first in
+; /etc/wifi; of two with one name the stronger, where 2.4 GHz must be 15 dB stronger
+; than 5 GHz.
 ; Keeps rbx rcx r10 r11; changes rax rdx rsi rdi r8 r9.
 wf_pick:
         push rcx
@@ -1578,10 +1579,13 @@ wf_pick:
         cmp eax, 14
         ja .sc
         add ecx, 15                     ; 2.4 GHz must be 15 dB stronger to win
-.sc:    mov edx, [wf_apsc]
-        test edx, edx
-        jz .keep
-        cmp ecx, edx
+.sc:    cmp dword [wf_apsc], 0
+        je .keep
+        mov rdx, [wf_pwt]
+        cmp rdx, [wf_pwp]               ; the one /etc/wifi names first wins, however
+        jb .keep                        ; weak; the signal picks between two of one name
+        ja .out
+        cmp ecx, [wf_apsc]
         jae .out
 .keep:  mov [wf_apsc], ecx
         mov [wf_apch], al

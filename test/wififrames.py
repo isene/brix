@@ -148,9 +148,9 @@ need(ix == [900, 901, 1002] and r.count(('frame', eth(mac, 0x0800, small, peer))
 
 # the join: which of two networks with one name is picked, how wide the channel is made,
 # and what the frame that asks to join says this card can do
-def beacon(ch, sig, ies=b''):
+def beacon(ch, sig, ies=b'', name=b'Open'):
     b = os.urandom(6)
-    f = bytes([0x80, 0, 0, 0]) + ALL + b + b + bytes(10) + struct.pack('<HH', 100, 1) + bytes([0, 4]) + b'Open'
+    f = bytes([0x80, 0, 0, 0]) + ALL + b + b + bytes(10) + struct.pack('<HH', 100, 1) + bytes([0, len(name)]) + name
     f += bytes([1, 8, 0x8c, 0x12, 0x98, 0x24, 0xb0, 0x48, 0x60, 0x6c, 3, 1, ch]) + ies
     d = bytearray(72); d[0:4] = struct.pack('<I', 68 + len(f)); d[4] = 0xC1
     d[8:10] = struct.pack('<H', len(f)); d[48] = d[49] = sig; d[50] = ch
@@ -159,8 +159,8 @@ HT, VHT = bytes([45, 26]) + bytes(26), bytes([191, 12]) + bytes(12)
 WMM = bytes([221, 4, 0, 0x10, 0x18, 2, 221, 24, 0, 0x50, 0xf2, 2, 1, 1]) + bytes(18)
 htop = lambda ch, sec: bytes([61, 22, ch, sec]) + bytes(20)
 vhtop = lambda c: bytes([192, 5, 1, c, 0, 0, 0])
-def join(aps, n=1):
-    r = run(0, [rec(5, b'name=Open\n'), rec(4, bytes([15]))] + aps + [rec(9, b'')] * n)
+def join(aps, n=1, cfg=b'name=Open\n'):
+    r = run(0, [rec(5, cfg), rec(4, bytes([15]))] + aps + [rec(9, b'')] * n)
     j = [e for e in r if e[0] == 'join'][-1]
     ies, f = {}, j[2][28:]
     while len(f) >= 2: ies[f[0]] = f[2:2 + f[1]]; f = f[2 + f[1]:]
@@ -225,6 +225,9 @@ r = onfast(HTC(0x002C, 255, 0) + WMM, ch=6, sig=40)
 tlc = [e for e in r if e[0] == 'tlc']
 want = bytes.fromhex('00000000000103010000ff0fff0000000000000000000000000000000000000000000000ff0e0000')
 need(len(tlc) == 1 and tlc[0][2] == want, 'the rates command for a 20 MHz HT network on 2.4 GHz (%s)' % (tlc and tlc[0][2].hex()))
+for aps in ([beacon(100, 40, fast), beacon(6, 80, HT + WMM, b'Home')], [beacon(6, 80, HT + WMM, b'Home'), beacon(100, 40, fast)]):
+    phy, ies = join(aps, 1, b'name=Home\nname=Open\n')
+    need(phy[1] == 6, 'the network /etc/wifi names first is picked, though the second is far stronger (%r)' % (phy,))
 r = onfast(HT + htop(100, 1) + VHT + vhtop(106))
 need([e[2] for e in r if e[0] == 'tlc'] == [bytes(40)], 'a plain network gets no rates command')
 

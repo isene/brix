@@ -17,7 +17,8 @@
 # becomes /etc/greet-pass, in the ciphered place with --crypt.
 # --wifi (with --crypt only) adds the firmware for Intel's BE201 wifi card from this
 # Linux, in the clear, and /etc/wifi in the ciphered place: the name and password of
-# each wifi network NetworkManager has saved here. SlopOS joins the best one in reach.
+# each wifi network NetworkManager has saved here, the last used first and the open ones
+# last. SlopOS joins the one in reach that the file names first.
 # --deck DIR (with --claude and --crypt; once for each folder) is for going on with a
 # Claude Code session there: it adds deck, fleet, git, make, nasm, ld and python3, and
 # /etc/alias, so your home folder's name here works there too. It writes
@@ -194,17 +195,22 @@ if [[ $wifi ]]; then            # the wifi card's firmware, and the networks sav
     else echo "mkhome: no /lib/firmware/$fw here (package linux-firmware)"; exit 1; fi
     echo "$o/lib/firmware/$fw => /lib/firmware/$fw" >> "$L"
     : > "$o/etc/wifi"
+    : > "$o/etc/wifi.open"
     n=0
-    while IFS=: read -r id kind; do
+    # SlopOS joins the one in reach that the file names first: so those with a password
+    # come first, the last used on top, and the open ones (a hotel's, an airport's) last
+    while IFS=: read -r _ id kind; do
         [[ $kind == 802-11-wireless ]] || continue
         name=$(nmcli -g 802-11-wireless.ssid connection show "$id") || continue
         [[ -n $name && ${#name} -le 32 && $name != *$'\n'* ]] || continue
         pw=$(nmcli -s -g 802-11-wireless-security.psk connection show "$id" 2> /dev/null) || pw=
-        printf 'name=%s\n' "$name" >> "$o/etc/wifi"
-        [[ ${#pw} -ge 8 && ${#pw} -le 63 ]] && printf 'password=%s\n' "$pw" >> "$o/etc/wifi"
+        if [[ ${#pw} -ge 8 && ${#pw} -le 63 ]]; then printf 'name=%s\npassword=%s\n' "$name" "$pw" >> "$o/etc/wifi"
+        else printf 'name=%s\n' "$name" >> "$o/etc/wifi.open"; fi
         n=$((n + 1))
-    done < <(nmcli -g UUID,TYPE connection show)
+    done < <(nmcli -g TIMESTAMP,UUID,TYPE connection show | sort -t: -k1,1nr)
     pw=
+    cat "$o/etc/wifi.open" >> "$o/etc/wifi"
+    rm -f "$o/etc/wifi.open"
     (( $(stat -c %s "$o/etc/wifi") <= 4096 )) || echo "mkhome: /etc/wifi is over 4096 bytes: SlopOS reads the first 4096"
     echo "$o/etc/wifi => /etc/wifi" >> "$S"
     echo "mkhome: $n wifi networks in /etc/wifi, for the ciphered place"

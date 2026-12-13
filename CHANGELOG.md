@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.198 (2026-12-13)
+
+- Wifi joins the network that `/etc/wifi` names first, of those in reach. Before, the
+  strongest known network won, so an airport's open network beat a phone's hotspot.
+  The signal now picks only between two access points with one name.
+- `tools/mkhome --wifi` lists the networks with a password first, the last used on top,
+  and the open ones last.
+
 ## 0.0.197 (2026-12-13)
 
 - A new program, `ext4`, reads the files of a Linux disk: `ext4 ls /home` lists a folder,
