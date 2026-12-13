@@ -1,4 +1,4 @@
-%define VERSION "0.0.195"      ; SlopOS's version: the shell says it, and uname -v
+%define VERSION "0.0.196"      ; SlopOS's version: the shell says it, and uname -v
 
 ; The message types. Each brick hears the types its manifest names (at the end of this file).
 ; A message is 32 bytes: dd type, dd n, then three data words a, b, c.
@@ -27,6 +27,7 @@ DK_VIRTIO  equ 1 ; the disks: QEMU's virtio disks (the disk brick), its boot dis
 DK_VIRTIOS equ 2 ; two at most,
 DK_STICK   equ 3 ; and the USB stick (the usb brick)
 DK_DRIVES  equ 3
+DK_NVME    equ 4 ; the laptop's own NVMe disk (the nvme brick): read only, and never the files' place
 SOUND   equ 15  ; play: n = bytes of 16-bit stereo samples at 48 kHz, a = where (physical),
                 ; lent until ROOM gives it back
 ROOM    equ 16  ; a sound card played n of the buffers SOUND lent, in the order lent. At

@@ -8052,6 +8052,7 @@ HW_PCI   equ 28
 HW_BRICK equ 29                 ; /dev/brick: tools/swap writes a new brick here
 HW_WIFI  equ 30                 ; /dev/wifi: the network's name; a write joins anew
 HW_TICK  equ 31                 ; /dev/tick: the timer's longest period in ms; a write sets it
+HW_NVME  equ 32                 ; /dev/nvme: the laptop's own disk, whole, for reading only
 LX_SWTXT equ 51                 ; what a read of /dev/brick gives: three hex numbers
 HW_IO    equ 0xFFFF820000000000 ; where /dev/mem shows a GiB, uncached (PML4 slot 260)
 LX_BOOTB equ 65536              ; /dev/boot: the most one call reads or writes
@@ -8070,6 +8071,8 @@ lx_hwio:
         mov ecx, [rax + F_A]
         cmp ecx, HW_BOOT
         je .boot
+        cmp ecx, HW_NVME
+        je .nvme
         cmp ecx, HW_PORT
         je .port
         cmp ecx, HW_MSR
@@ -8328,8 +8331,13 @@ lx_hwio:
         jz .zero
         inc ecx
         jmp .text
+.nvme:  mov rax, -30            ; EROFS: this disk is only read
+        test r9d, r9d
+        jnz .r
+        call lx_nvio
+        jmp .took
 .boot:  call lx_bootio          ; rax = the bytes, or an error
-        test rax, rax
+.took:  test rax, rax
         js .r
         add [rbx + F_POS], rax
 .r:     pop rbx
@@ -8456,6 +8464,57 @@ lx_bootio:
         jmp .out
 .eio:   mov rax, -5
         ret
+
+; lx_nvio: /dev/nvme, the laptop's own disk through the nvme brick. Whole sectors only,
+; LX_BOOTB bytes at most. rsi = the program's buffer, rdx = bytes, r8 = the place on
+; the disk. The call waits for the disk: rax = the bytes, EAGAIN while a save or
+; /dev/boot has lx_bbk.
+lx_nvio:
+        test rdx, rdx
+        jz lx_zero
+        mov rax, rdx
+        or rax, r8
+        test eax, 511
+        jnz lx_einval
+        cmp rdx, LX_BOOTB
+        ja lx_einval
+        cmp byte [lx_fbusy], 0
+        jne lx_eagain
+        push r12
+        push r13
+        mov r12, rsi
+        mov r13, rdx
+        mov byte [lx_fbusy], 1  ; no save starts meanwhile
+        lea rax, [lx_bbk]
+        call phys
+        mov rcx, rax            ; b = the memory, the disk's until DONE
+        mov rdx, r8
+        shr rdx, 9              ; a = the first sector
+        mov r8, r13
+        mov byte [lx_bgot], 0
+        mov esi, DK_NVME * 2
+        mov edi, DISK
+        call send
+        test eax, eax
+        jnz .fail
+.w:     cmp byte [lx_bgot], 0
+        jne .got
+        call lx_sleep
+        jmp .w
+.got:   cmp dword [lx_bst], 0
+        jne .fail
+        lea rsi, [lx_bbk]
+        mov rdi, r12
+        mov rcx, r13
+        cld
+        rep movsb
+        mov rax, r13
+.out:   mov byte [lx_fbusy], 0
+        pop r13
+        pop r12
+        ret
+.fail:  mov rax, -5             ; EIO
+        jmp .out
 
 ; lx_bask: ask the files' disk itself, past the crypt brick, and wait: eax = 0 to read,
 ; 1 to write; rdx = the sector on the disk, r8 = bytes, lx_bbk the memory. ZF = 1 if
@@ -11178,7 +11237,11 @@ lx_dask:
 ; lx_done: a disk did what it was asked (n = 0 if it went well, a = which disk). A
 ; failure nobody waited for means the disk went (a stick pulled out): no more saves.
 lx_done:
-        cmp byte [lx_braw], 0   ; /dev/boot asked the disk itself
+        cmp dword [rdi + 8], DK_NVME    ; the laptop's own disk: /dev/nvme waits
+        jne .files
+        mov eax, [rdi + 4]
+        jmp lx_bdone
+.files: cmp byte [lx_braw], 0   ; /dev/boot asked the disk itself
         jne .go
         cmp byte [lx_dcr], 0    ; a ciphered place: the crypt brick asked the disk, and
         jne linux.ret           ; its VDONE is the answer
@@ -16057,6 +16120,7 @@ lx_uname_f:
         LXDEV FT_PROC + HW_BRICK * 256, "/dev/brick"
         LXDEV FT_PROC + HW_WIFI * 256, "/dev/wifi"
         LXDEV FT_PROC + HW_TICK * 256, "/dev/tick"
+        LXDEV FT_PROC + HW_NVME * 256, "/dev/nvme"
         LXDEV FT_TTY, "/dev/tty"
         LXDEV FT_PTM, "/dev/ptmx"
         LXDEV FT_DUP, "/dev/stdin"

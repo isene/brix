@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.195-blue)
+![Version](https://img.shields.io/badge/version-0.0.196-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -91,6 +91,7 @@ gained, and what is still open.
 | quiet    | At start, puts the cards no brick drives to sleep (D3hot): a laptop's second GPU, a wifi card the wifi brick does not drive, an NVMe disk. The card that shows the screen stays awake; on Meteor Lake and Arrow Lake its GPU gets RC6, so it rests when idle, and a panel that can keeps a still picture itself (self refresh), so the chip stops sending it and sleeps deeper; with Intel's screen firmware (`/lib/firmware/i915/mtl_dmc.bin`) among the files it loads that too. On one laptop, whose firmware it checks byte for byte, it cuts the NVIDIA card's power (D3cold). It also starts every core but the one SlopOS runs on and puts each in its deepest sleep, so the whole chip can sleep (comes with the linux brick) |
 | wifi     | Drives Intel's BE201 wifi card. It sleeps (D3hot) until the linux brick has read the files and sends `NETS`. Then it starts the card's firmware (`/lib/firmware/iwlwifi-bz-b0-fm-c0-c101.ucode` from linux-firmware, among the files), sets it up, prints the card's address, scans every channel once and names each network it hears, with its channel and signal. `/etc/wifi` names the networks to join, a line `name=...` each, with a line `password=...` after it for one with WPA2; it joins the best one in reach (2.4 GHz first, then the strongest). It does WPA2's four key messages (SHA-1, PBKDF2 and AES key unwrap in `bricks/wpa.asm`) and gives the card the keys; of the passwords only that network's PMK stays in memory. Then it is a network card to the linux brick, as the net brick is: `SENT` with its address, `FRAME` for each frame in, and it sends what `WIRE` lends it. The card ciphers (CCMP); the brick checks the packet numbers of frames in and drops one played back. Frames go out at 24 Mbps. After an error, or when the network sends it away, the card sleeps until the next boot (comes with the linux brick) |
 | disk     | Drives QEMU's virtio disks: says each one is there with `DRIVE`, reads or writes on `DISK`, answers `DONE` (comes with the linux brick) |
+| nvme     | Reads the laptop's own NVMe disk, as `/dev/nvme`: wakes it on the first read, answers `DISK` with `DONE`, and never writes |
 | sound    | Drives QEMU's AC97 card: plays the samples `SOUND` lends it, and gives them back with `ROOM` once played (comes with the linux brick) |
 | crypt    | Opens a ciphered files' place (AES-256-XTS) with the passphrase typed on the console or at the login screen, then ciphers what the linux brick saves and deciphers what it reads, between `VAULT` and `DISK` (comes with the linux brick) |
 | shell    | Gathers `KEY`s into a line and runs it: `help bricks mem echo clear reboot off` |

@@ -15,6 +15,7 @@ BRICK timer, RESTART    ; started again if it breaks
 BRICK quiet, RESTART    ; cards no brick drives go to sleep; started again if it breaks
 BRICK wifi, RESTART     ; Intel's BE201 wifi card; started again if it breaks
 BRICK disk, RESTART     ; QEMU's virtio disk, for the files programs make; started again if it breaks
+BRICK nvme, RESTART     ; the laptop's own NVMe disk, for reading; started again if it breaks
 BRICK sound, RESTART    ; an AC97 card, for /dev/dsp; started again if it breaks
 BRICK crypt             ; a ciphered files' place: asks for its passphrase, then stands
                         ; between linux and the disk. Not started again: its keys would be gone

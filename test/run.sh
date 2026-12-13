@@ -208,6 +208,8 @@ trap 'kill $Q $E 2>/dev/null; rm -rf "$T"' EXIT
 printf SLOPDISK > "$T/disk.img"        # a disk for the files programs make
 truncate -s 8200M "$T/disk.img"        # room for two copies: saves a power cut cannot tear
 truncate -s 1M "$T/nv.img"
+printf SLOPNVME | dd of="$T/nv.img" bs=1 seek=51200 conv=notrunc status=none      # sector 100,
+printf TAILMARK | dd of="$T/nv.img" bs=1 seek=131064 conv=notrunc status=none     # and the end of the second 64 KiB
 nap=; has "idle: the CPU sleeps by HLT, a light one" && nap=1   # QEMU hides MWAIT
 [ -z "${PM:-}" ] && [ -w /dev/kvm ] && PM="-overcommit cpu-pm=on"  # unless KVM passes it on
 HP=$((20000 + RANDOM % 20000))        # this machine's port for port 7 in SlopOS
@@ -324,6 +326,10 @@ has "PCI 12378086" && has "TSC " && ! lines | grep -qF "TSC 0000000000000000" &&
 type_line "dash -c 'a=\$(dd if=/dev/mem bs=8 skip=536870910 count=1 status=none | od -An -tx4); b=\$(dd if=/dev/mem bs=4 skip=1073741820 count=2 status=none | od -An -tx4); echo M8 \${#a} \$([ \"\$a\" = \"\$b\" ] && echo same)'"
 has "M8 18 same" && ok "8 bytes read from /dev/mem are the same as two reads of 4" \
     || bad "8 bytes read from /dev/mem are the same as two reads of 4"
+type_line "dash -c 'echo N1 \$(dd if=/dev/nvme bs=512 skip=100 count=1 status=none | head -c 8) \$(dd if=/dev/nvme bs=65536 skip=1 count=1 status=none | strings); echo hi > /dev/nvme || echo NVRO'"
+has "nvme: the laptop's own disk is awake, for reading only" && has "N1 SLOPNVME TAILMARK" && has "NVRO" \
+    && ok "the nvme brick wakes a sleeping NVMe disk and reads it (one sector, and 64 KiB), and never writes" \
+    || bad "the nvme brick wakes a sleeping NVMe disk and reads it (one sector, and 64 KiB), and never writes"
 type_line "dash -c 'echo abcdefgh > /tmp/sb; echo SB \$(dd if=/tmp/sb bs=4 iflag=skip_bytes skip=3 count=1 status=none)'"
 has "SB defg" && ok "dd iflag=skip_bytes skips bytes, not blocks" \
     || bad "dd iflag=skip_bytes skips bytes, not blocks"

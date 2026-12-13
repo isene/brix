@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.196 (2026-12-13)
+
+- A new brick, nvme, reads the laptop's own NVMe disk. A program reads the disk as
+  `/dev/nvme`, in whole sectors. The brick never writes: a write gets an error back.
+- The disk and the port in front of it stay asleep until something reads `/dev/nvme`,
+  so an idle SlopOS pays nothing for it.
+
 ## 0.0.195 (2026-12-13)
 
 - SlopOS catches a machine check: the CPU's own alarm for broken hardware, or for a
