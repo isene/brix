@@ -196,6 +196,19 @@ What it needs before it comes back:
 - No long waits inside the brick: a brick that runs 10 s at once counts as hung.
 - A rig test that sleeps and wakes a stick some hundred times.
 
+## The laptop's own disk awake: no cost measured
+
+The nvme brick (0.0.196) wakes the disk and its port on the first read and never
+puts them to sleep again. On 0.0.198, two minutes after a cold boot:
+
+| Disk and its port | Battery | Chip | PC8 |
+|---|---|---|---|
+| asleep (D3hot) | 5.16 W | 2.42 W | 77% |
+| awake (D0), idle | 5.05 and 5.06 W | 2.43 W | 76% |
+
+The difference is inside the noise, so the disk may stay awake. Saving to it and
+pulling the stick would then give the stick's whole 1.4 W.
+
 ## Found by hand, not in code yet
 
 These let more parts of the chip switch off. Together they saved under 0.2 W,
