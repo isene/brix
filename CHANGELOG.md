@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.202 (2026-12-13)
+
+- The backlight starts at 60% of full on an Intel screen chip. The boot firmware left it
+  at 30% on battery, so power numbers from SlopOS and from Linux at 60% could not be
+  compared. A backlight that is off stays off. Idle cost: none, two reads and one write
+  at start.
+
 ## 0.0.201 (2026-12-13)
 
 - Fix: a save could put a file on the disk twice, or lose it, or leave the list of files

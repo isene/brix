@@ -42,6 +42,8 @@ qt_demand:
         pop rsi
 .r:     ret
 
+QT_BLMAX equ 0xC8254            ; the backlight's full level
+QT_BLNOW equ 0xC8258            ; and its level now
 QT_PMD  equ 0x45230             ; what the screen needs from the power unit, two dwords
 QT_FW   equ 0xA188              ; Intel GT: forcewake, written with its mask bit (16)
 QT_FWACK equ 0xDFC              ; its answer in bit 0 (Meteor Lake and later)
@@ -269,6 +271,7 @@ qt_rc6: cmp r8w, 0x8086
         call qt_demand
         call qt_dmc
         call qt_psr
+        call qt_light
         mov eax, [rsi + QT_RC6CNT]
         mov [qt_rc6a], eax
         call .gt                ; the main GT
@@ -289,6 +292,33 @@ qt_rc6: cmp r8w, 0x8086
         mov dword [rsi + QT_RCCTL], 0x90040000  ; hardware control, timeout mode, RC6
         mov dword [rsi + QT_FW], 0x00010000     ; the GT may sleep again
         inc byte [qt_gts]
+        ret
+
+; qt_light: the boot firmware leaves the backlight where it likes (30% on battery on the
+; laptop this was written on). Set it to 60% of full, so the screen looks the same at
+; every start and a power number can be compared with one taken on another system.
+; A backlight that is off, or a chip without these two registers, is left alone.
+; Takes rsi = the screen chip's registers and keeps every register.
+qt_light:
+        push rax
+        push rcx
+        push rdx
+        mov eax, [rsi + QT_BLMAX]
+        test eax, eax
+        jz .r
+        mov ecx, [rsi + QT_BLNOW]
+        test ecx, ecx
+        jz .r                   ; off stays off
+        cmp ecx, eax
+        ja .r                   ; not a level: not these registers
+        mov ecx, 3
+        mul rcx
+        mov ecx, 5
+        div rcx
+        mov [rsi + QT_BLNOW], eax
+.r:     pop rdx
+        pop rcx
+        pop rax
         ret
 
 ; qt_psr: the screen's signal runs 120 times a second though the picture stands still,

@@ -14,6 +14,8 @@ CHasm desktop up. Linux on the same laptop idles at 2.7 W (1.85 W with the backl
 - Switch a setting back and forth at least twice. One run can be 0.2 W off.
 - A change under 0.3 W is not put in code until it is needed for something else.
 - Say the backlight level with every number. 30% costs 0.8 W and 62% costs 1.5 W.
+- From 0.0.202 SlopOS starts the backlight at 60%, the level Linux is measured at. Numbers
+  from before that were taken at 30% unless they say otherwise; add 0.7 W to compare.
 
 ## What is in code
 
