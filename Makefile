@@ -53,9 +53,13 @@ run: build/esp/EFI/BOOT/BOOTX64.EFI build/vars.fd $(DISK)
 window: build/esp/EFI/BOOT/BOOTX64.EFI build/vars.fd $(DISK)
 	$(QEMU) -serial stdio
 
-# the tools in /bin written in Simpler: rebuild programs/ from userland/ (needs simpler)
+# the tools in /bin written in Simpler, and ext4 in Rust: rebuild programs/ from userland/
+# (needs simpler, and rustc with the musl target)
 userland:
 	for f in userland/*.smplr; do simpler build $$f -o programs/$$(basename $$f .smplr) || exit 1; done
+	rustc --edition 2021 -C opt-level=s -C panic=abort -C strip=symbols -C relocation-model=static \
+	    -C target-feature=+crt-static --remap-path-prefix=$$HOME=/build \
+	    --target x86_64-unknown-linux-musl userland/ext4.rs -o programs/ext4
 
 # Mozilla's roots alone: this machine's bundle may hold roots added for one workplace
 build/ca-certificates.crt: $(wildcard /usr/share/ca-certificates/mozilla/*.crt)

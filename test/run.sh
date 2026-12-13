@@ -207,7 +207,12 @@ E=$!
 trap 'kill $Q $E 2>/dev/null; rm -rf "$T"' EXIT
 printf SLOPDISK > "$T/disk.img"        # a disk for the files programs make
 truncate -s 8200M "$T/disk.img"        # room for two copies: saves a power cut cannot tear
-truncate -s 1M "$T/nv.img"
+# the NVMe disk: a GPT disk whose one partition is an ext4 with two files, as a Linux disk has
+mkdir -p "$T/x4/etc/deep" && echo "hello from ext4" > "$T/x4/etc/deep/hello" && seq 1 40000 > "$T/x4/nums"
+truncate -s 6M "$T/x4.img" && PATH=$PATH:/usr/sbin mke2fs -q -t ext4 -d "$T/x4" "$T/x4.img"
+truncate -s 8M "$T/nv.img"
+echo "start=2048, size=12288, type=L" | PATH=$PATH:/usr/sbin sfdisk -q --label gpt "$T/nv.img" > /dev/null
+dd if="$T/x4.img" of="$T/nv.img" bs=1M seek=1 conv=notrunc status=none
 printf SLOPNVME | dd of="$T/nv.img" bs=1 seek=51200 conv=notrunc status=none      # sector 100,
 printf TAILMARK | dd of="$T/nv.img" bs=1 seek=131064 conv=notrunc status=none     # and the end of the second 64 KiB
 nap=; has "idle: the CPU sleeps by HLT, a light one" && nap=1   # QEMU hides MWAIT
@@ -330,6 +335,10 @@ type_line "dash -c 'echo N1 \$(dd if=/dev/nvme bs=512 skip=100 count=1 status=no
 has "nvme: the laptop's own disk is awake, for reading only" && has "N1 SLOPNVME TAILMARK" && has "NVRO" \
     && ok "the nvme brick wakes a sleeping NVMe disk and reads it (one sector, and 64 KiB), and never writes" \
     || bad "the nvme brick wakes a sleeping NVMe disk and reads it (one sector, and 64 KiB), and never writes"
+type_line "dash -c 'ext4 cat /etc/deep/hello; ext4 ls /; ext4 cat /nums | cksum'"
+has "hello from ext4" && has "nums" && has "$(cksum < "$T/x4/nums")" \
+    && ok "ext4 reads a Linux disk's files through /dev/nvme: a folder's names and two files" \
+    || bad "ext4 reads a Linux disk's files through /dev/nvme: a folder's names and two files"
 type_line "dash -c 'echo abcdefgh > /tmp/sb; echo SB \$(dd if=/tmp/sb bs=4 iflag=skip_bytes skip=3 count=1 status=none)'"
 has "SB defg" && ok "dd iflag=skip_bytes skips bytes, not blocks" \
     || bad "dd iflag=skip_bytes skips bytes, not blocks"

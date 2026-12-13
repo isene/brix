@@ -82,12 +82,12 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | sound | 160 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back |
 | crypt | 824 | a ciphered files' place: asks for the passphrase, makes the keys (PBKDF2, HMAC-SHA1), then AES-256-XTS between linux's `VAULT` and the disk's `DISK` |
 | shell | 230 | a tiny shell: `help bricks mem echo clear reboot off` |
-| linux | 16,443 | Linux programs (below) |
+| linux | 16,444 | Linux programs (below) |
 | net | 320 | QEMU's virtio network card: `FRAME` brings frames in, `WIRE` lends one out, `SENT` gives it back |
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 
-The base and the bricks come to 29,367 lines of assembly. The linux brick is
+The base and the bricks come to 29,368 lines of assembly. The linux brick is
 56% of them.
 
 ### A key press, step by step

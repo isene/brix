@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.197 (2026-12-13)
+
+- A new program, `ext4`, reads the files of a Linux disk: `ext4 ls /home` lists a folder,
+  `ext4 cat FILE` shows a file, `ext4 get PATH` copies a file or a whole folder into SlopOS.
+  It reads the first ext4 partition on `/dev/nvme` and never writes to the disk.
+- After an unclean Linux shutdown it warns that the newest changes may be missing.
+
 ## 0.0.196 (2026-12-13)
 
 - A new brick, nvme, reads the laptop's own NVMe disk. A program reads the disk as
