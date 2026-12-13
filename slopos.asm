@@ -1620,7 +1620,26 @@ hung:   mov eax, [current]
 
 ; files_load: rbx = UEFI's boot services. Read \files from the disk we booted from into
 ; memory UEFI marks as ours (files_at, files_n bytes). No such file: files_n stays 0.
+; Then the same for \slopmap (map_at, map_n): where the nvme brick's files' place is.
 files_load:
+        push r12
+        push r13
+        push r14
+        lea r12, [files_name]
+        lea r13, [files_at]
+        lea r14, [files_n]
+        call file_load
+        lea r12, [map_name]
+        lea r13, [map_at]
+        lea r14, [map_n]
+        call file_load
+        pop r14
+        pop r13
+        pop r12
+        ret
+; file_load: the file named at r12 (UTF-16), into new memory: its address to [r13], its
+; size to [r14], which stays 0 if there is no such file. UEFI keeps r12 to r14.
+file_load:
         push rbp
         mov rbp, rsp
         sub rsp, 48
@@ -1645,7 +1664,7 @@ files_load:
         jnz .r
         mov rcx, [fl_root]
         lea rdx, [fl_file]
-        lea r8, [files_name]
+        mov r8, r12
         mov r9d, 1              ; for reading
         mov qword [rsp + 32], 0
         call [rcx + 8]          ; Open
@@ -1655,27 +1674,27 @@ files_load:
         mov rdx, -1
         call [rcx + 56]         ; SetPosition: the end
         mov rcx, [fl_file]
-        lea rdx, [files_n]
+        mov rdx, r14
         call [rcx + 48]         ; GetPosition: its size
         mov rcx, [fl_file]
         xor edx, edx
         call [rcx + 56]         ; SetPosition: back to the start
-        mov r8, [files_n]
+        mov r8, [r14]
         add r8, 0xFFF
         shr r8, 12
         xor ecx, ecx            ; any pages
         mov edx, 2              ; EfiLoaderData, which no brick takes as free
-        lea r9, [files_at]
+        mov r9, r13
         call [rbx + 40]         ; AllocatePages
         test rax, rax
         jnz .no
         mov rcx, [fl_file]
-        lea rdx, [files_n]
-        mov r8, [files_at]
+        mov rdx, r14
+        mov r8, [r13]
         call [rcx + 32]         ; Read
         test rax, rax
         jz .close
-.no:    mov qword [files_n], 0
+.no:    mov qword [r14], 0
 .close: mov rcx, [fl_file]
         call [rcx + 16]         ; Close
 .root:  mov rcx, [fl_root]
@@ -1695,6 +1714,8 @@ sfs_guid:                       ; EFI_SIMPLE_FILE_SYSTEM_PROTOCOL
         db 0x8E, 0x39, 0x00, 0xA0, 0xC9, 0x69, 0x72, 0x3B
 files_name:
         dw __utf16__('\files'), 0
+map_name:
+        dw __utf16__('\slopmap'), 0
 gop_guid:
         dd 0x9042a9de
         dw 0x23dc, 0x4a38
@@ -1808,6 +1829,8 @@ efi_table:      resq 1
 gop:            resq 1
 files_at:       resq 1          ; \files from the boot disk: its physical address
 files_n:        resq 1          ; and size, 0 if there was none
+map_at:         resq 1          ; \slopmap from the boot disk, the same way: where the
+map_n:          resq 1          ; nvme brick's files' place is on the laptop's own disk
 fl_p:           resq 1
 fl_root:        resq 1
 fl_file:        resq 1

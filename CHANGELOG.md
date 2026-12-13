@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.199 (2026-12-13)
+
+- SlopOS can keep its files inside another system's disk. `tools/mkplace FILE 50` makes a
+  file on Linux and a map of where its pieces are on the disk; with the map on the boot
+  disk as `\slopmap`, the nvme brick takes the file as the files' place.
+- The brick checks a mark in the file's last 4 KiB against the map before it writes, and
+  every write is held inside one mapped piece. With no map, or a mark that does not
+  match, it writes nothing: "nvme: the files' place is not where the map says, so the
+  disk is left alone".
+- With a map the disk is woken at start (about half a second); without one it sleeps
+  until the first read, as before.
+
 ## 0.0.198 (2026-12-13)
 
 - Wifi joins the network that `/etc/wifi` names first, of those in reach. Before, the

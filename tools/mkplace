@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""mkplace FILE [GIB] [--map OUT]: make FILE a files' place for SlopOS on a Linux disk,
+and write the map that tells SlopOS's nvme brick where the file's sectors are.
+
+SlopOS has no partition of its own this way: it keeps its files inside one big file
+on a Linux ext4 disk. FILE is made GIB big (50 if not said, 9 at least) and written
+full of zeros, so that every block of it is on the disk. Its last 4 KiB get a mark,
+SLOPFILE and 32 random bytes. The map (build/slopmap, or OUT) lists the pieces of the
+disk the file has; copy it to the boot disk as \\slopmap, beside \\files. SlopOS writes
+only inside those pieces, and only if the mark is still where the map says.
+
+A FILE that is there already is kept as it is: only its map is written anew. Run it
+again after anything that may have moved the file (a copy, a restore from a backup).
+Never move, shrink or delete FILE while a map of it is on a boot disk: SlopOS would
+write over whatever Linux put in those blocks next. `sudo chattr +i FILE` stops that.
+
+The start of FILE is a files' place as tools/mkcrypt and tools/slopsync know it, so
+both work on FILE as they do on a stick's second partition. No root is needed.
+"""
+import fcntl
+import os
+import struct
+import sys
+
+MARK = 4096  # the file's last bytes: the mark
+FIEMAP = 0xC020660B
+# a piece Linux has not placed yet, packed, ciphered, not on whole sectors, kept in the
+# inode or a tail, not written, or shared with another file: none can be written from outside
+BAD = 0x0002 | 0x0004 | 0x0008 | 0x0080 | 0x0100 | 0x0200 | 0x0400 | 0x0800 | 0x2000
+
+
+def pieces(fd, size):
+    """The file's pieces as (byte in the file, byte in its partition, bytes), in order."""
+    out, at = [], 0
+    while at < size:
+        n = 512
+        buf = bytearray(struct.pack("<QQIIII", at, size - at, 1, 0, n, 0) + bytes(56 * n))
+        fcntl.ioctl(fd, FIEMAP, buf)  # flag 1: write the file out first
+        got = struct.unpack_from("<I", buf, 20)[0]
+        if got == 0:
+            sys.exit("mkplace: the file has a hole: it must be written in full")
+        for k in range(got):
+            logical, physical, length, _, _, flags = struct.unpack_from("<QQQQQI", buf, 32 + 56 * k)
+            if flags & BAD or logical != at or logical % 512 or physical % 512 or length % 512:
+                sys.exit(f"mkplace: a piece of the file cannot be used (flags {flags:#x})")
+            out.append((logical, physical, length))
+            at += length
+    return out
+
+
+def main():
+    a = sys.argv[1:]
+    out = "build/slopmap"
+    if "--map" in a:
+        k = a.index("--map")
+        out = a[k + 1]
+        del a[k : k + 2]
+    if not 1 <= len(a) <= 2:
+        sys.exit(__doc__)
+    path, gib = a[0], int(a[1]) if len(a) == 2 else 50
+    if not os.path.exists(path):
+        if gib < 9:
+            sys.exit("mkplace: 9 GiB at least: the files are kept twice, 4 GiB each")
+        free = os.statvfs(os.path.dirname(os.path.abspath(path)))
+        if free.f_bavail * free.f_frsize < (gib + 20) << 30:
+            sys.exit("mkplace: that would leave less than 20 GiB free on the disk")
+        zeros = bytes(16 << 20)
+        with open(path, "xb") as f:
+            for k in range(gib * 64):
+                f.write(zeros)
+                if k % 640 == 639:
+                    print(f"mkplace: {k // 64 + 1} of {gib} GiB written", flush=True)
+            f.seek(0)
+            f.write(b"SLOPDISK")  # an empty files' place, in the clear
+            f.seek(-MARK, os.SEEK_END)
+            f.write(b"SLOPFILE" + os.urandom(32))
+            f.flush()
+            os.fsync(f.fileno())
+    with open(path, "rb") as f:
+        size = f.seek(0, os.SEEK_END)
+        if size % MARK or size < 9 << 30:
+            sys.exit("mkplace: the file is no files' place (too small, or not whole blocks)")
+        f.seek(size - MARK)
+        mark = f.read(40)
+        if mark[:8] != b"SLOPFILE":
+            sys.exit("mkplace: the file is there but has no mark: mkplace did not make it")
+        st = os.fstat(f.fileno())
+        dev = f"/sys/dev/block/{os.major(st.st_dev)}:{os.minor(st.st_dev)}"
+        try:
+            with open(dev + "/start") as s:
+                start = int(s.read())  # the partition's first sector on its disk
+        except OSError:
+            sys.exit("mkplace: the file is not on a plain partition of a disk")
+        ext = pieces(f.fileno(), size)
+    merged = []
+    for _, physical, length in ext:
+        first, n = start + physical // 512, length // 512
+        if merged and merged[-1][0] + merged[-1][1] == first:
+            merged[-1][1] += n
+        else:
+            merged.append([first, n])
+    if len(merged) > 4096 or merged[-1][1] < MARK // 512:
+        sys.exit(f"mkplace: the file is in {len(merged)} pieces, too many (or its end is split)")
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with open(out, "wb") as m:
+        m.write(b"SLOPMAP1" + mark[8:] + struct.pack("<Q", len(merged)))
+        for first, n in merged:
+            m.write(struct.pack("<QQ", first, n))
+    print(f"mkplace: {path}: {size >> 30} GiB in {len(merged)} pieces; the map is {out}")
+
+
+main()

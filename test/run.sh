@@ -22,6 +22,7 @@ boot() {
     mkdir -p "$T/esp/EFI/BOOT"
     cp "$1" "$T/esp/EFI/BOOT/BOOTX64.EFI"
     [ -n "${NOFILES:-}" ] || cp build/testfiles "$T/esp/files"
+    [ -z "${MAP:-}" ] || cp "$MAP" "$T/esp/slopmap"
     cp $OVMF/OVMF_VARS_4M.fd "$T/vars.fd"
     mkfifo "$T/s.in" "$T/s.out" "$T/m.in" "$T/m.out"
     # An IDE disk made one boot in three stall in the firmware; virtio does not.
@@ -945,6 +946,43 @@ HOME="$T" tools/slopsync --pass-file "$T/cpw" pull "$T/cdisk.img" "$T/clist3" > 
     && ok "tools/slopsync pull joins a log of lines that grew on both sides, and leaves another changed file alone" \
     || bad "tools/slopsync pull joins a log of lines that grew on both sides, and leaves another changed file alone"
 rm -f "$T/cdisk.img"
+
+# the files' place inside another system's disk: an NVMe disk with three pieces that a
+# map on the boot disk names, a mark in the last piece's last 4 KiB, and a guard sector
+# on each side of every piece. SlopOS must keep its files in the pieces and write
+# nowhere else; with a map whose mark does not match it must leave the disk alone.
+truncate -s 10G "$T/nvs.img"
+python3 -I test/nvplace.py "$T"
+nvguards() {
+    for s in 0 1 4095 12288 1999999 2002000 2999999 19783416; do
+        dd if="$T/nvs.img" bs=512 skip=$s count=1 status=none
+    done | sha256sum
+}
+g0=$(nvguards)
+# QEMU's firmware stalls in four boots of ten on an NVMe disk when nothing else wakes
+# QEMU's main loop (here 12 of 30 boots, for over 90 s); a network card of QEMU's own
+# network does (12 of 12 boots came up)
+NVS="-nic user,model=virtio-net-pci -drive if=none,id=nvs,format=raw,file=$T/nvs.img -device nvme,serial=slop,drive=nvs"
+NET=" " CARDS="$NVS" MAP="$T/good.map" boot "$T/bare.efi"
+has "nvme: the files' place on that disk is there, and only it is written" && has "slop@" \
+    && type_line "dash -c 'seq 600000 > /big.txt; echo kept-small > /small.txt; sync; echo NV\"\"S1 \$(cksum < /big.txt)'" \
+    && has "NVS1 3739489296 4088895" && NET=" " CARDS="$NVS" MAP="$T/good.map" boot "$T/bare.efi" && has "slop@" \
+    && type_line "dash -c 'echo NV\"\"S2 \$(cksum < /big.txt) \$(cat /small.txt)'" \
+    && has "NVS2 3739489296 4088895 kept-small" && [ "$g0" = "$(nvguards)" ] \
+    && ok "a map on the boot disk names the files' place on an NVMe disk: files come back, and no sector beside a piece is written" \
+    || bad "a map on the boot disk names the files' place on an NVMe disk: files come back, and no sector beside a piece is written"
+kill $Q 2>/dev/null
+wait $Q 2>/dev/null
+all=$(sha256sum < "$T/nvs.img")
+NET=" " CARDS="$NVS" MAP="$T/bad.map" boot "$T/bare.efi"
+has "nvme: the files' place is not where the map says, so the disk is left alone" && has "slop@" \
+    && type_line "dash -c 'echo lost > /lost.txt; sync; echo NV\"\"S3 \$?'" && has "NVS3 " && sleep 2
+kill $Q 2>/dev/null
+wait $Q 2>/dev/null
+[ "$all" = "$(sha256sum < "$T/nvs.img")" ] && has "the disk is left alone" \
+    && ok "a map whose mark is not on the disk makes the nvme brick leave the whole disk alone" \
+    || bad "a map whose mark is not on the disk makes the nvme brick leave the whole disk alone"
+rm -f "$T/nvs.img"
 
 # no \files on the boot disk: SlopOS starts with its own files, and /bin/sh is bare. The
 # other end of its network card is test/flood.py: it answers DHCP, then sends 20 SYNs to
