@@ -162,6 +162,40 @@ until the lock-up is understood; C10 over C8 saves Linux about 0.3 W.
 The lab scripts `dmcgo.py`, `aux.py` and `psr1.py` do these steps by hand. The
 firmware file is Intel's and never goes in this repo.
 
+## The USB stick: 1.4 W while its link is awake
+
+SlopOS runs from memory. The stick is read once at boot and written about once
+a second while files change. Between the writes its USB 3 link stays awake (U0),
+and an idle stick with an awake link draws 1.4 W.
+
+Measured by hand on 0.0.195 (2026-12-13), with `lab/usbu3.py 30`: the link put
+to sleep (U3: link state 3 in the port's register, with bit 16 set) for 30 s.
+
+| Stick's link | Battery | Chip |
+|---|---|---|
+| Awake (U0) | 5.05 W | 2.37 W |
+| Asleep (U3) | 3.61 W | 2.15 W |
+
+Linux's 2.4 W was measured with no stick plugged in, so this is most of the gap
+that had no name.
+
+**Written, tried live, switched off again.** The usb brick put the link to
+sleep after 5 s with nothing to save (the linux brick tells it) and woke it
+before the next write. The first rounds worked. Then one wake-up left the stick
+stuck: the first write after it got no answer, the brick waited for ever, and a
+fresh brick hung at start looking for the stick. Only pulling the stick out and
+putting it back cured it. The patch is kept as `lab/usb-rest.patch`, not in the
+repo.
+
+What it needs before it comes back:
+
+- A write that gets no answer must time out, and the brick must reset the stick
+  (the port) and try again, so a stuck stick never stops saving.
+- The wake-up as Linux does it: wait for the port's "link changed" bit, then
+  ask the stick how it is, before the first write.
+- No long waits inside the brick: a brick that runs 10 s at once counts as hung.
+- A rig test that sleeps and wakes a stick some hundred times.
+
 ## Found by hand, not in code yet
 
 These let more parts of the chip switch off. Together they saved under 0.2 W,
@@ -212,10 +246,10 @@ the sleep depth.
 1. C10 where C8 is now: about 0.3 W. It needs the firmware loaded before self
    refresh goes on, and that mix locked the Dell up once by hand. Find out why
    first (0.0.195 names a machine check on the screen).
-2. The 1.3 W outside the chip that has no name yet. The USB stick and the panel
-   are the first suspects.
+2. The USB stick's link asleep between saves: 1.4 W. See the stick's section for
+   what the usb brick needs first. The other way is to run from the laptop's own
+   disk, so no stick is plugged in.
 3. Wifi radio sleep between a network's beacons. Written once; it froze the
    machine, so it is tested in a rig first.
-4. The usb brick lets the stick's port sleep between saves.
-5. The second USB controller's idle bit and the card reader's port, in the
+4. The second USB controller's idle bit and the card reader's port, in the
    quiet brick.
