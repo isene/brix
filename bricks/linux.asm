@@ -429,7 +429,17 @@ lx_key:                         ; a typed key, for whoever reads the console
         jne .nocut                      ; stops one piece in, as a power cut would
         inc byte [lx_dhold]
         ret
-.nocut:
+.nocut: cmp dword [rdi + 4], 0x14       ; Ctrl-T: the next save waits after its first
+        jne .noslow                     ; piece; Ctrl-T again lets it end, and no save
+        cmp byte [lx_dslow], 2          ; follows it
+        je .slowgo
+        mov byte [lx_dslow], 1
+        ret
+.slowgo:
+        mov byte [lx_dslow], 3
+        xor eax, eax
+        jmp lx_fnext
+.noslow:
 %endif
         cmp byte [lx_dlock], 0  ; the crypt brick asks for the passphrase: it is
         jne linux.ret           ; no program's to read
@@ -1012,6 +1022,11 @@ lx_spawn:
 ; RESUME: run each program that can run, once, until it waits or yields.
 lx_run: push rbx
         mov byte [lx_rpend], 0
+        cmp byte [lx_shold], 0  ; a save writes again the pieces that changed under it:
+        je .may                 ; no program runs until the disk has the files as they
+        pop rbx                 ; are at one moment (lx_fnext)
+        ret
+.may:
         cmp dword [lx_lon], 0   ; frames inside this machine first (net_lo)
         je .nolo
         call lx_lodo
@@ -11266,7 +11281,11 @@ lx_doff:
 .q:     mov dword [lx_ddrive], 0
         mov qword [lx_dnext], 0
         mov byte [lx_fbusy], 0
-        mov eax, [lx_saves]
+        cmp byte [lx_shold], 0
+        je .nh
+        mov byte [lx_shold], 0  ; programs waited for a save to be whole: they run again
+        call lx_kick
+.nh:    mov eax, [lx_saves]
         cmp eax, [lx_swant]
         jb lx_wake              ; a sync waits: it hears the disk failed
         ret
@@ -11694,6 +11713,17 @@ lx_flush:
 lx_fnext:
         test eax, eax
         jnz lx_doff             ; it failed: no more saves
+%ifdef TEST
+        cmp byte [lx_dslow], 1  ; test/run.sh: the save waits after its first piece
+        jne .ns
+        cmp byte [lx_dwrote], 0
+        je .ns
+        mov byte [lx_dslow], 2
+        lea rsi, [lx_tslow]
+        mov edx, lx_tslow_len
+        jmp print
+.ns:
+%endif
         push rbx
         push r12
         mov ebx, [lx_fp]
@@ -11731,7 +11761,21 @@ lx_fnext:
         jne .hd
         cmp rax, [lx_dused]
         je .end
-.hd:    mov byte [lx_dwrote], 0
+.hd:    cmp byte [lx_shold], 0  ; programs ran while the pieces went, so one written
+        jne .hw                 ; early may have changed since: the disk would have the
+        xor ecx, ecx            ; files at two moments, and a file that moved would be
+.hs:    cmp ecx, r12d           ; there twice or not at all. Those pieces go again, and
+        jae .hw                 ; no program runs until the first sector is written
+        test byte [lx_rampd + rcx * 8], 0x40
+        jnz .again
+        inc ecx
+        jmp .hs
+.again: mov byte [lx_shold], 1
+        mov dword [lx_dnow], 0x40
+        xor ebx, ebx
+        jmp .p
+.hw:    mov rax, [lx_ram_used]
+        mov byte [lx_dwrote], 0
         mov [lx_dused], rax
         mov [lx_dsec + 8], rax
         mov rax, [lx_dtoff]     ; it names the region just written
@@ -11765,6 +11809,21 @@ lx_fnext:
 .end:   mov byte [lx_fbusy], 0
         pop r12
         pop rbx
+        cmp byte [lx_shold], 0
+        je .rel
+        mov byte [lx_shold], 0  ; the save is whole: the programs run again
+        call lx_kick
+.rel:
+%ifdef TEST
+        cmp byte [lx_dslow], 3
+        jne .tw
+        mov byte [lx_dslow], 0
+        mov byte [lx_dhold], 1
+        lea rsi, [lx_tslow2]
+        mov edx, lx_tslow2_len
+        call print
+.tw:
+%endif
         inc dword [lx_saves]
         mov eax, [lx_saves]
         cmp eax, [lx_swant]
@@ -11799,6 +11858,10 @@ lx_dpower:
         jmp lx_doff
 lx_tpower:      db "linux: test: the power goes now, one piece into a save", 10
 lx_tpower_len   equ $ - lx_tpower
+lx_tslow:       db "linux: test: one piece of a save went, and the rest waits", 10
+lx_tslow_len    equ $ - lx_tslow
+lx_tslow2:      db "linux: test: that save is whole, and no save follows", 10
+lx_tslow2_len   equ $ - lx_tslow2
 %endif
 
 ; lx_dtidy: after a load, drop the places files left behind (removed, renamed, or
@@ -11808,6 +11871,7 @@ lx_tpower_len   equ $ - lx_tpower
 ; the brick does not break.
 lx_dtidy:
         push rbx
+        xor ebx, ebx            ; the last file with a name that stays
         cld
         mov rsi, lx_ram
         mov rdi, rsi
@@ -11855,7 +11919,10 @@ lx_dtidy:
         jae .fits
         mov rcx, rax
         mov [rsi], rax
-.fits:  cmp rsi, rdi
+.fits:  cmp byte [rsi + 24], 0
+        je .nn
+        mov rbx, rdi
+.nn:    cmp rsi, rdi
         je .same
         rep movsb
         mov rsi, rdx
@@ -11872,7 +11939,23 @@ lx_dtidy:
         lea rsi, [lx_dcut]
         mov edx, lx_dcut_len
         call print
-        pop rdi
+        test rbx, rbx
+        jz .cq
+        lea rsi, [lx_dlast]     ; say where: the name of the last whole file before it
+        mov edx, lx_dlast_len
+        call print
+        lea rsi, [rbx + 24]
+        xor edx, edx
+.ln:    cmp byte [rsi + rdx], 0
+        je .lp
+        inc edx
+        cmp edx, 255
+        jb .ln
+.lp:    call print
+        lea rsi, [lx_dlast + lx_dlast_len]
+        mov edx, 1
+        call print
+.cq:    pop rdi
 .end:   mov rcx, lx_ram         ; the list ends at rdi, whatever the first sector says:
         mov rsi, rcx            ; what follows in the pieces read is zeroed, as a new file
         add rsi, [lx_ram_used]  ; expects of the room it lands in (a prepared disk could
@@ -15831,6 +15914,9 @@ lx_nodisk:      db "linux: the files on the disk will not load, so it stays as i
 lx_nodisk_len   equ $ - lx_nodisk
 lx_dcut:        db "linux: a file on the disk is damaged (a save cut short?), so it and those saved after it are gone", 10
 lx_dcut_len     equ $ - lx_dcut
+lx_dlast:       db "linux: the last whole file before it is "
+lx_dlast_len    equ $ - lx_dlast
+                db 10
 lx_nostart:     db "linux: cannot start a program", 10
 lx_nostart_len  equ $ - lx_nostart
 lx_pre:         db "linux: ", 0
@@ -16441,4 +16527,6 @@ lx_rec:         resd LX_TCBS + 1        ; segment was lost, and all up to lx_rec
 lx_sackin:      resb 1                  ; 1 if the SYN tcp_mss last read takes SACK
                 alignb 8
 lx_oos:         resb (LX_TCBS + 1) * LX_OOSZ    ; per connection: the stretches kept from past a gap
+lx_shold:       resb 1          ; 1 while a save writes again what changed under it: no program runs
+lx_dslow:       resb 1          ; test: 1 the next save waits after a piece, 2 it waits, 3 it ends
 section .text

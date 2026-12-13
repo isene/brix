@@ -855,6 +855,25 @@ d.seek(o + e + 16); d.write(struct.pack("<I", 0x21B6))' "$T/disk2.img" \
     && ok "an entry on the disk that is no file and no folder is not loaded" \
     || bad "an entry on the disk that is no file and no folder is not loaded"
 rm -f "$T/disk2.img"
+# a save writes its pieces one by one while programs run. Ctrl-T makes the next save wait
+# after its first piece, the one with /w/a.txt's entry; then /w/b.txt, whose entry is 2.6 MB
+# further on, takes its name. Without the second look that piece would be on the disk as
+# it was before the move and the other's as it is after: a.txt twice, the old one found first.
+printf SLOPDISK > "$T/wdisk.img"
+truncate -s 8200M "$T/wdisk.img"
+DISK="$T/wdisk.img" boot "$T/bare.efi" && has "slop@" \
+    && type_line "mkdir /w; seq 400000 > /w/a.txt; cp /w/a.txt /w/b.txt; dash -c 'sync && echo W\"\"1'" && has "W1" \
+    && printf '\024' >&3 && type_line "echo x >> /w/a.txt" \
+    && has "linux: test: one piece of a save went, and the rest waits" \
+    && type_line "mv /w/b.txt /w/a.txt; echo W\"\"3" && has "W3" && printf '\024' >&3 \
+    && has "linux: test: that save is whole, and no save follows" \
+    && DISK="$T/wdisk.img" boot "$T/bare.efi" && has "slop@" \
+    && type_line "sha256sum /w/a.txt" && seen "$(seq 400000 | sha256sum | cut -c1-64)  /w/a.txt" \
+    && type_line "dash -c 'echo W4 \$(find /w | grep -c txt) \$(dmesg | grep -c damaged)'" \
+    && seen "W4 1 0" \
+    && ok "a file that moves while a save runs is on the disk once, as it is after the move" \
+    || bad "a file that moves while a save runs is on the disk once, as it is after the move"
+rm -f "$T/wdisk.img"
 # a save cut short: /back.txt's entry on the disk makes no sense now; /kept.txt, saved before it, stays.
 # /back.txt is 59 KB, too big for a hole a deleted file left before /kept.txt, so it comes after it.
 # The first sector names the region in use (dword 16: 2 for the second, which starts 4 GiB on).
@@ -933,6 +952,15 @@ HOME="$T" tools/slopsync --pass-file "$T/cpw" pull "$T/cdisk.img" "$T/clist2" > 
     && seen "PUSHED-88" && seen "PLAINTEXT-77" && seen "FAKE-SECRET-0123456789" \
     && ok "tools/slopsync brings a file SlopOS made back to Linux and puts one in the place; the place's other files stay" \
     || bad "tools/slopsync brings a file SlopOS made back to Linux and puts one in the place; the place's other files stay"
+# a list that names one place twice (two folders under one CLAUDE.md) puts the file there once
+truncate -s 8200M "$T/tdisk.img"
+printf '%s\n' "$T/cpush => /home/slop/twice.txt" "$T/cpush => /home/slop/twice.txt" > "$T/clist4"
+tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$T/tdisk.img" "$T/clist" > /dev/null \
+    && HOME="$T" tools/slopsync --pass-file "$T/cpw" push "$T/tdisk.img" "$T/clist4" > /dev/null \
+    && [ "$(HOME="$T" tools/slopsync --pass-file "$T/cpw" ls "$T/tdisk.img" | grep -c ' /home/slop/twice.txt$')" = 1 ] \
+    && ok "tools/slopsync puts a file in the place once when the list names it twice" \
+    || bad "tools/slopsync puts a file in the place once when the list names it twice"
+rm -f "$T/tdisk.img"
 mkdir -p "$T/cj"
 printf 'one\ntwo\nstick\n' > "$T/cj/log.jsonl"
 printf 'stick' > "$T/cj/other.txt"

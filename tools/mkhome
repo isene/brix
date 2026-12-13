@@ -249,13 +249,15 @@ if (( ${#decks[@]} )); then     # a Claude Code session of yours, to go on with 
         for f in .cc-sessions/bookmarks.json .fleetrc .gitconfig; do
             [[ -e ~/$f ]] && echo "$HOME/$f => /home/slop/$f"
         done
+        declare -A said=()
         for d in "${decks[@]}"; do
             echo "$d => $(there "$d")"
             s=${d//[^a-zA-Z0-9]/-}                  # as Claude Code names a folder's sessions
             [[ -d ~/.claude/projects/$s ]] && echo "$HOME/.claude/projects/$s => /home/slop/.claude/projects/$s"
             p=${d%/*}
-            while [[ $p == "$HOME"/* ]]; do         # the CLAUDE.md files above it count too
-                [[ -f $p/CLAUDE.md ]] && echo "$p/CLAUDE.md => $(there "$p")/CLAUDE.md"
+            while [[ $p == "$HOME"/* ]]; do         # the CLAUDE.md files above it count too,
+                [[ -f $p/CLAUDE.md && ! ${said[$p]:-} ]] && said[$p]=1 \
+                    && echo "$p/CLAUDE.md => $(there "$p")/CLAUDE.md"       # each named once
                 p=${p%/*}
             done
         done

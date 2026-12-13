@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.201 (2026-12-13)
+
+- Fix: a save could put a file on the disk twice, or lose it, or leave the list of files
+  damaged. A save writes the files' 2 MiB pieces one by one while programs run, so a piece
+  written early could change before the last one went. Now the save looks again before it
+  writes the first sector, writes the pieces that changed once more, and no program runs
+  during that second round.
+- The warning about a damaged file on the disk also names the last whole file before it.
+- `tools/slopsync` keeps each name once in the place (the newest, else the last one), also
+  when its list names a place twice, and a pushed place keeps the files' times of change.
+- `tools/mkhome --deck` names a `CLAUDE.md` above two session folders once.
+
 ## 0.0.200 (2026-12-13)
 
 - `tools/mkstick --map` puts `build/slopmap` on the stick as `\slopmap`, so a stick boots

@@ -63,9 +63,8 @@ def load(d, pw: bytes) -> tuple[bytes, bytes, list[tuple[int, str, bytes]]]:
         if dist < mk.RAM_HDR or dist % 8 or p + dist > used or hdr != mk.RAM_HDR or size > dist - hdr:
             break
         name = b[p + 24 : p + 280].split(b"\0")[0].decode(errors="surrogateescape")
-        if name or mode == TOMB:
-            raw = b[p + 24 : p + 280] if mode == TOMB else None
-            files.append((mode, name, b[p + hdr : p + hdr + size], raw))
+        if name or mode == TOMB:  # the path's room whole: a file's time of change is in its end
+            files.append((mode, name, b[p + hdr : p + hdr + size], b[p + 24 : p + 280]))
         p += dist
     return first, key, files
 
@@ -78,7 +77,17 @@ def entry(mode: int, path: str, data: bytes, raw: bytes | None = None) -> bytes:
     return struct.pack("<QQII", mk.RAM_HDR + room, len(data), mode, mk.RAM_HDR) + name.ljust(256, b"\0") + data.ljust(room, b"\0")
 
 
+def changed(path: str, raw: bytes | None) -> int:
+    """When SlopOS last changed a file: kept in the last 8 bytes of a path's room, if free."""
+    return struct.unpack_from("<Q", raw, 248)[0] if raw and len(path.encode(errors="surrogateescape")) < 248 else 0
+
+
 def store(d, first: bytes, key: bytes, files: list) -> int:
+    last: dict[str, tuple[int, int]] = {}  # a name is in the place once: the newest, else the last
+    for i, (mode, path, _, raw) in enumerate(files):
+        if mode != TOMB and (path not in last or changed(path, raw) >= last[path][0]):
+            last[path] = (changed(path, raw), i)
+    files = [f for i, f in enumerate(files) if f[0] == TOMB or last[f[1]][1] == i]
     out, seen = [], {f[1] for f in files if f[0] == mk.DIR}
     for mode, path, data, raw in files:
         parts = path.strip("/").split("/")
