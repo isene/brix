@@ -30,7 +30,7 @@ Each line is one step, with the version that brought it.
 | 0.0.168 | The screen may wait while memory sleeps (watermarks) | 7.2 W became 6.5 W |
 | 0.0.181 | The timer's period may grow to 100 ms (`echo 100 > /dev/tick`), off at start | 0.13 W saved |
 | 0.0.192 | The screen asks for the memory speed it needs | 5.9 W became 5.3 W |
-| 0.0.194 | The panel shows a still picture itself (self refresh) | 5.6 W became 4.7 W, by hand |
+| 0.0.194 | The panel shows a still picture itself (self refresh) | 5.6 W became 4.6 W |
 
 ### Watermarks (0.0.168)
 
@@ -139,6 +139,26 @@ on 0.0.193 with the new screen brick swapped in: the panel left and entered self
 refresh 45 times in 40 s (a clock on screen ticked), was in it 92% of the time,
 and the battery read 4.8 W.
 
+**From a cold boot of 0.0.194 (2026-12-13), with no firmware file on the boot
+disk:** self refresh alone gives package C8 73 to 77% of the time and 4.56 to
+4.71 W. So the first big step needs no firmware.
+
+Then by hand, one step at a time:
+
+| Added by hand | Battery | Chip | Deepest sleep |
+|---|---|---|---|
+| Nothing (self refresh alone) | 4.56 to 4.71 W | 2.3 to 2.4 W | C8 75% |
+| Firmware loaded, steps 1 and 2 | 4.65 W | 2.4 W | C8 75% |
+| Step 3 too | 4.38 to 4.65 W | 2.1 to 2.2 W | C8 86% |
+
+C10 came only when self refresh was switched on after the firmware and step 3
+(the night before, on 0.0.193).
+
+**Trap: the Dell locked up** when self refresh was switched off and on again by
+hand with the firmware loaded and step 3 in place (fault light, no picture, power
+button). Do not repeat that by hand. The firmware file stays off the boot disk
+until the lock-up is understood; C10 over C8 saves Linux about 0.3 W.
+
 The lab scripts `dmcgo.py`, `aux.py` and `psr1.py` do these steps by hand. The
 firmware file is Intel's and never goes in this repo.
 
@@ -189,8 +209,9 @@ the sleep depth.
 
 ## Open
 
-1. Self refresh is in code since 0.0.194. Measure it from a cold boot, with and
-   without the firmware file on the boot disk.
+1. C10 where C8 is now: about 0.3 W. It needs the firmware loaded before self
+   refresh goes on, and that mix locked the Dell up once by hand. Find out why
+   first (0.0.195 names a machine check on the screen).
 2. The 1.3 W outside the chip that has no name yet. The USB stick and the panel
    are the first suspects.
 3. Wifi radio sleep between a network's beacons. Written once; it froze the
