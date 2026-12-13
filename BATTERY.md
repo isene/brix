@@ -82,6 +82,20 @@ Measured 2026-12-13 on battery, 20 seconds each, backlight at 60% unless said.
 | Self refresh off | 3.32 W | 1.98 W | C8 73%, C10 0% |
 | Self refresh and backlight off | 2.16 W | 1.96 W | C8 72%, C10 0% |
 
+A second run the same evening, 7 minutes after Linux started, 30 seconds each, backlight
+set to 60% and the keyboard light off. Linux was not at rest: it sat in its shallow sleep
+level (C2) 43 to 72% of the time, with Syncthing, the mail search and a browser starting up.
+
+| Linux, just started | Battery | Chip's counter | Deepest sleep |
+|---|---|---|---|
+| Backlight 60% | 3.61 to 4.05 W | 2.4 to 2.6 W | C10 19 to 29% |
+| Backlight off | 2.62 W | 2.42 W | C10 33% |
+| Wifi radio off | 3.67 W | 2.43 W | C10 16% |
+
+SlopOS the same evening, backlight 60%, wifi joined, no stick: 4.05 to 4.21 W, chip 2.1 W,
+C8 78 to 80%. So a Linux that is still starting up draws what SlopOS draws at rest, and
+a Linux at rest draws 1.4 W less. The backlight costs Linux 1.43 W at 60% in this run too.
+
 What this says:
 
 - With the backlight off Linux draws 1.85 W. SlopOS draws 4.9 W (5.7 less 0.8),
