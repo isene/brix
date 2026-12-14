@@ -1278,7 +1278,9 @@ sleep 1
 p2=$(spot "$T/p2.ppm" 7f7f7f)
 read -r x1 y1 <<< "$p1"
 read -r x2 y2 <<< "$p2"
-[ "$p1" != none ] && [ $((x2 - x1)) = 200 ] && [ $((y2 - y1)) = 100 ] \
+# programs/framerc sets the pointer's speed to 130 percent; a step may be lost in rounding
+near() { [ $(($1 - $2)) -ge -2 ] && [ $(($1 - $2)) -le 2 ]; }
+[ "$p1" != none ] && near $((x2 - x1)) 260 && near $((y2 - y1)) 130 \
     && ok "frame draws the mouse pointer, and it moves with the PS/2 mouse ($p1 -> $p2)" \
     || bad "frame draws the mouse pointer, and it moves with the PS/2 mouse ($p1 -> $p2)"
 has "usb: mouse" && mouse "HID Mouse"
@@ -1286,7 +1288,7 @@ echo "mouse_move -100 -50" >&4
 sleep 1
 p3=$(spot "$T/p3.ppm" 7f7f7f)
 read -r x3 y3 <<< "$p3"
-[ "$p2" != none ] && [ $((x3 - x2)) = -100 ] && [ $((y3 - y2)) = -50 ] \
+[ "$p2" != none ] && near $((x3 - x2)) -130 && near $((y3 - y2)) -65 \
     && ok "the pointer moves with the USB mouse too ($p2 -> $p3)" \
     || bad "the pointer moves with the USB mouse too ($p2 -> $p3)"
 # 170 rows: bare may print a tip under the welcome line, and tty's answer is the sixth line

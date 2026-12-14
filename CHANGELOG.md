@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.206 (2026-12-14)
+
+- Fix: the screen firmware's second program, the one for the picture path (pipe A), was
+  never loaded. Its place starts at 0x90000 and the loader refused all from there on. Both
+  bounds are 0x98000 now. On the Dell the chip then has all 2610 words; no gain in watts
+  or sleep depth was measured yet. QEMU has no such chip, so no test reaches this.
+- The pointer's speed on SlopOS is its own: `sensitivity = 130` in `programs/framerc`. The
+  mouse's and touchpad's plain steps move the pointer less far than on Linux. `mkhome`
+  now lets SlopOS's frame lines win over the ones copied from your `~/.framerc`.
+
 ## 0.0.205 (2026-12-14)
 
 - Fix: a save that was cut short (the power went, or a shutdown fell inside a save) left
