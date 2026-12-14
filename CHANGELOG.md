@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.208 (2026-12-14)
+
+- Fix: 0.0.207 never loaded Intel's screen firmware, so its new power step never ran. The
+  new line's text stood inside the firmware name's length, and the file was never found.
+  The build now stops if that length is not the name's.
+- The log of what the bricks print is 8192 bytes, twice what it was, so a chatty brick
+  pushes fewer of the boot's lines out. It is as much as /proc/log can hand out.
+
 ## 0.0.207 (2026-12-14)
 
 - quiet: with Intel's screen firmware loaded, the power for a second and a third screen

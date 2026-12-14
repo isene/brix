@@ -1634,9 +1634,12 @@ qt_psrm_n       equ $ - qt_psrm
 qt_dmcm:        db "quiet: the screen's firmware (DMC) runs: the screen may sleep deeper", 10
 qt_dmcm_n       equ $ - qt_dmcm
 qt_dmcn:        db "/lib/firmware/i915/mtl_dmc.bin", 0
+qt_dmcn_n       equ $ - qt_dmcn
+%if qt_dmcn_n != 31
+%error "qt_dmcn_n must be the firmware name's length with its 0: nothing may stand between"
+%endif
 qt_pwm:         db "quiet: screen power sections 0x"
 qt_pwm_n        equ $ - qt_pwm
-qt_dmcn_n       equ $ - qt_dmcn
 qt_apt:         db " other cores put to sleep", 10, 0
 qt_cut:         db " power cut (D3cold)", 0
 qt_uncut:       db " kept its power: the pad did not change", 0

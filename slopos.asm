@@ -13,7 +13,7 @@ USER_SEL equ 0x23               ; programs' data is 0x28, their code 0x30, both 
 Q_LEN   equ 4096                ; messages the queue can hold (a power of two)
 WD_TICKS equ 1000               ; a brick that runs this many 10 ms ticks at once has hung
 RESTART  equ 1                  ; in bricks.inc: start the brick again when it breaks (3 times)
-KLOG     equ 4096               ; bytes of the log of what the base and the bricks print
+KLOG     equ 8192               ; bytes of the log of what the base and the bricks print
 MM_MAX  equ 65536               ; room for UEFI's memory map
 
 %include "types.inc"
