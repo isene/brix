@@ -62,6 +62,11 @@ QT_DMCG equ 0x46530             ; clock gating: bits 15 and 14 off for the pipes
 QT_DMCP equ 0x45250             ; pipe A's DMC program: bit 0 on
 QT_DCDBG equ 0x45520            ; DC state debug: 3, as i915 leaves it
 QT_DCEN equ 0x45504             ; the screen's sleep states allowed: 2 = up to DC6
+QT_PWB  equ 0x45400             ; power sections the boot firmware asks for
+QT_PWD  equ 0x45404             ; power sections the driver asks for: bit 2i+1 asks, 2i = on
+QT_PIPEB equ 0x71008            ; pipe B's control: bit 31 = it runs
+QT_PIPEC equ 0x72008            ; pipe C's
+QT_VGA  equ 0x41000             ; the VGA plane: bit 31 = off
 QT_TRANS equ 0x70008            ; transcoder A: bit 31 on while it sends the picture
 QT_PSRC equ 0x60800             ; self refresh (PSR) control, transcoder A: bit 31 on
 QT_PSRM equ 0x60860             ; what may not end self refresh (its mask)
@@ -559,6 +564,8 @@ qt_dmc: push rbx
         jmp .e
 .end:   test r10d, r10d
         jz .out
+        mov rsi, r12
+        call qt_wells
         or dword [r12 + QT_DMCP], 1
         or dword [r12 + QT_DCDBG], 3
         mov dword [r12 + QT_DCEN], 2
@@ -580,6 +587,102 @@ qt_dmc: push rbx
         clc
         ret
 .no:    stc
+        ret
+
+; qt_wells: the boot firmware leaves the power on for a second and a third screen (the
+; sections PW_2, PW_B and PW_C), and with PW_2 on the screen never reaches its deep
+; states (DC5, DC6), so the chip never rests in package C10. Switch them off as i915 does
+; (facts, no code): only where PW_1 and PW_A are on and PW_D is not, and pipes B and C
+; and the VGA plane are off; then one section a step, C, B, 2: take its request out of
+; the firmware's register and the driver's, and wait for its "on" bit to clear. A section
+; that stays on ends it. The line it says has the register before and after, and why it
+; stopped: 0 done, 1 not this chip, 2 a pipe or VGA in use, 3 a section stayed on.
+; Called from qt_dmc alone, so only with Intel's firmware file on the boot disk.
+; rsi = the registers; keeps every register.
+qt_wells:
+        push rax
+        push rbx
+        push rcx
+        push rdx
+        push rsi
+        push rdi
+        push r12
+        push r13
+        mov r12, rsi
+        mov ebx, [r12 + QT_PWD]         ; as it was
+        mov r13d, '1'
+        mov eax, ebx
+        and eax, 0x30C03
+        cmp eax, 0xC03                  ; PW_1 and PW_A asked for and on, PW_D neither
+        jne .say
+        mov r13d, '2'
+        test dword [r12 + QT_PIPEB], 0x80000000
+        jnz .say
+        test dword [r12 + QT_PIPEC], 0x80000000
+        jnz .say
+        test dword [r12 + QT_VGA], 0x80000000
+        jz .say
+        mov r13d, '3'
+        mov ecx, 7 * 2                  ; PW_C
+        call .off
+        jc .say
+        mov ecx, 6 * 2                  ; PW_B
+        call .off
+        jc .say
+        mov ecx, 1 * 2                  ; PW_2
+        call .off
+        jc .say
+        mov r13d, '0'
+.say:   lea rdi, [qt_line]
+        lea rsi, [qt_pwm]
+        mov ecx, qt_pwm_n
+        cld
+        rep movsb
+        mov eax, ebx
+        mov ecx, 8
+        call qt_hex
+        mov eax, ' -> '
+        stosd
+        mov eax, [r12 + QT_PWD]
+        mov ecx, 8
+        call qt_hex
+        mov al, ' '
+        stosb
+        mov eax, r13d
+        stosb
+        mov al, 10
+        stosb
+        lea rsi, [qt_line]
+        mov rdx, rdi
+        sub rdx, rsi
+        call print
+        pop r13
+        pop r12
+        pop rdi
+        pop rsi
+        pop rdx
+        pop rcx
+        pop rbx
+        pop rax
+        ret
+.off:   mov edx, 2                      ; cl = twice the section's number; CF if it stays on
+        shl edx, cl                     ; its request bit
+        mov eax, edx
+        not eax
+        test [r12 + QT_PWB], edx
+        jz .d
+        and [r12 + QT_PWB], eax
+.d:     and [r12 + QT_PWD], eax
+        shr edx, 1                      ; its "on" bit
+        mov eax, 1000000                ; i915 waits 1 ms; this is more
+.w:     test [r12 + QT_PWD], edx
+        jz .gone
+        pause
+        dec eax
+        jnz .w
+        stc
+        ret
+.gone:  clc
         ret
 
 ; qt_find: find the file named r8 (r9d bytes with the 0) among the files on the boot
@@ -1531,6 +1634,8 @@ qt_psrm_n       equ $ - qt_psrm
 qt_dmcm:        db "quiet: the screen's firmware (DMC) runs: the screen may sleep deeper", 10
 qt_dmcm_n       equ $ - qt_dmcm
 qt_dmcn:        db "/lib/firmware/i915/mtl_dmc.bin", 0
+qt_pwm:         db "quiet: screen power sections 0x"
+qt_pwm_n        equ $ - qt_pwm
 qt_dmcn_n       equ $ - qt_dmcn
 qt_apt:         db " other cores put to sleep", 10, 0
 qt_cut:         db " power cut (D3cold)", 0

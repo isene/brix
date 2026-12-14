@@ -130,6 +130,9 @@ memory range).
    firmware's programs and their register lists. Without the two bits the
    firmware loads and never runs. A running one shows a value in 0x8F004
    (0x042c0408 here).
+   From 0.0.207 quiet first switches off the power sections the boot firmware leaves on
+   for a second and a third screen (PW_2, PW_B, PW_C in 0x45404), as i915 does. The deep
+   screen states need PW_2 off. Not yet measured on the Dell.
 2. **Its sleep states.** 0x45250 = 1 (pipe A's program on), 0x45520 = 3,
    0x45504 = 2 (states up to DC6 allowed).
 3. **Power sections and events as Linux has them.** 0x45400 = 0x401,

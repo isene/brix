@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.207 (2026-12-14)
+
+- quiet: with Intel's screen firmware loaded, the power for a second and a third screen
+  (the sections PW_2, PW_B and PW_C) is switched off at start, as i915 does: one section
+  a step, each waited for, and only when pipes B and C and the VGA plane are off. With
+  PW_2 on the screen never reaches its deep states. The log has one line with the
+  register before and after. Not yet run on the Dell; QEMU has no such chip, so no test
+  reaches it. Idle cost: none.
+
 ## 0.0.206 (2026-12-14)
 
 - Fix: the screen firmware's second program, the one for the picture path (pipe A), was
