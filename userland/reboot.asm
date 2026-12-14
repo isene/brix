@@ -4,7 +4,8 @@
 default rel
 section .text
 global _start
-_start: lea rsi, [saving]               ; say each step, so a machine that stays on
+_start: call keeplog                    ; the log goes to /var/log/last.log first
+        lea rsi, [saving]               ; say each step, so a machine that stays on
         mov edx, saving_len             ; shows which one it waits at
         call say
         mov eax, 162                    ; sync: every changed file is on the disk
@@ -34,6 +35,7 @@ say:    mov eax, 1
         mov edi, 1
         syscall
         ret
+%include "userland/keeplog.inc"
 section .rodata
 nap:    dq 0, 100000000
 saving: db "reboot: saving the files", 10

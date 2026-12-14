@@ -357,6 +357,10 @@ has "SB defg" && ok "dd iflag=skip_bytes skips bytes, not blocks" \
 type_line "dash -c 'echo TZ \$(dd if=/etc/localtime bs=4 count=1 status=none)'"
 has "TZ TZif" && ok "the machine's time zone file is there, so clocks show local time" \
     || bad "the machine's time zone file is there, so clocks show local time"
+type_line "brightnessctl s 50%"
+has "brightnessctl: no Intel screen backlight here" \
+    && ok "brightnessctl changes nothing on a machine with another screen chip, and says so" \
+    || bad "brightnessctl changes nothing on a machine with another screen chip, and says so"
 type_line "sh -c 'echo sh is \$0; cat /proc/self/stat'"
 has "sh is sh" && seen_re "[1-9][0-9]* \(cat\) R [1-9][0-9]* .*" \
     && ok "/bin/sh is dash, and /proc/self/stat names the program that reads it" \
@@ -843,6 +847,10 @@ seen_re "brick disk broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" &
     && type_line "dash -c 'echo B2 \$(tail -1 /back.txt)'" && has "B2 12000" \
     && ok "a disk brick that breaks is started again, and the files are saved to it again" \
     || bad "a disk brick that breaks is started again, and the files are saved to it again"
+# reboot kept the log of the run before it: the line about the disk is in the file now
+type_line "dash -c 'while read -r l; do case \$l in *disk\\ is\\ back*) echo KE\"\"PT;; esac; done < /var/log/last.log'" \
+    && has "KEPT" && ok "reboot and poweroff keep the log in /var/log/last.log" \
+    || bad "reboot and poweroff keep the log in /var/log/last.log"
 printf '\034\034\034\034' >&3  # broken four times: after three restarts it stays out
 seen_re "brick disk broke: CPU fault 6 at 0xffffffff8[0-9a-f]+" && printf '\025' >&3 \
     && type_line "dash -c 'echo x > /x; sync; echo SY\"\"NC2 \$?; cat /proc/bricks'" && seen "SYNC2 0" \
@@ -1257,6 +1265,9 @@ USB="-device qemu-xhci -device usb-kbd -device usb-mouse" boot "$T/desk.efi" 204
 login() { sleep 1; keys "$@" ret; }
 has "slop-greet: ready" && ok "the desk starts with slop-greet, its login screen" \
     || bad "the desk starts with slop-greet, its login screen"
+has "linux: the login screen's clock is at $(date +%z)" \
+    && ok "the login screen's clock runs at the time zone file's offset" \
+    || bad "the login screen's clock runs at the time zone file's offset"
 login x y z
 has "slop-greet: auth REFUSED" && ok "slop-greet refuses a wrong password" || bad "slop-greet refuses a wrong password"
 keys s l o p ret

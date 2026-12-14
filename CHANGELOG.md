@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.210 (2026-12-14)
+
+- Fix: the login screen's clock showed UTC, an hour behind in central Europe in winter. The linux
+  brick now reads the offset for the time at boot from `/etc/localtime` and hands it to
+  the greeter. The log says it: "linux: the login screen's clock is at +0100".
+- New: `reboot` and `poweroff` keep the log of the run in `/var/log/last.log` (yours
+  alone to read), so a fault that ends in a restart leaves its lines behind.
+- New: `brightnessctl`, with the words of the Linux tool: `brightnessctl s 60%`,
+  `s +10%`, `s 10%-`, and no word to read the level. It writes the Intel screen chip's
+  backlight register, never below 1%, and says so on a machine with another chip.
+- Idle cost: none. One file lookup more at each start of the login screen.
+
 ## 0.0.209 (2026-12-14)
 
 - Fix: a connection that waited for the other end's answer never noticed that the other

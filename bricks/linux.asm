@@ -811,6 +811,107 @@ lx_go:  call lx_batfind
         call lx_spawn
         jmp lx_kick
 
+%ifdef DESK
+; lx_tzfix: the greeter's "--tz +HHMM" word in lx_args gets the offset /etc/localtime
+; (TZif) gives for the time at boot: the newest change at or before it in the file's
+; 32-bit table, which lists every summer-time change up to 2037. No file, or one too
+; short for its own counts, leaves +0000 (UTC). Says the offset in the log.
+lx_tzfix:
+        push rbx
+        lea rdi, [lx_tzp]
+        call lx_findr
+        test rax, rax
+        jz .say
+        mov ecx, [rax + 16]
+        and ecx, 0xF000
+        cmp ecx, 0x8000         ; a plain file
+        jne .say
+        mov rcx, [rax + 8]      ; its length
+        mov edx, [rax + 20]
+        lea rbx, [rax + rdx]    ; rbx = its bytes
+        cmp rcx, 44
+        jb .say
+        cmp dword [rbx], 'TZif'
+        jne .say
+        mov r8d, [rbx + 32]     ; how many changes, big-endian
+        bswap r8d
+        mov r9d, [rbx + 36]     ; how many types of time
+        bswap r9d
+        test r9d, r9d
+        jz .say
+        cmp r8d, 600
+        ja .say
+        cmp r9d, 256
+        ja .say
+        lea r10, [r8 + r8 * 4]  ; 44 + 5 a change + 6 a type must fit, in the first block
+        lea r11, [r9 + r9 * 2]
+        lea r10, [r10 + r11 * 2 + 44]
+        cmp r10, rcx
+        ja .say
+        cmp r10, 4096
+        ja .say
+        mov rdi, [lx_epoch]
+        xor edx, edx            ; before the first change: type 0
+        mov rcx, r8
+.scan:  test rcx, rcx           ; the newest change first
+        jz .type
+        dec rcx
+        mov eax, [rbx + 44 + rcx * 4]
+        bswap eax
+        movsxd rax, eax
+        cmp rax, rdi
+        jg .scan
+        lea rax, [rbx + r8 * 4]
+        movzx edx, byte [rax + 44 + rcx]
+.type:  cmp rdx, r9
+        jae .say
+        lea r10, [r8 + r8 * 4]
+        lea r11, [rdx + rdx * 2]
+        lea r10, [r10 + r11 * 2]
+        mov eax, [rbx + 44 + r10]       ; seconds east of UTC, big-endian
+        bswap eax
+        lea rdi, [lx_args + lx_boot_tz]
+        test eax, eax
+        jns .east
+        mov byte [rdi], '-'
+        neg eax
+.east:  xor edx, edx
+        mov ecx, 60
+        div ecx                 ; minutes
+        xor edx, edx
+        div ecx                 ; eax hours, edx minutes
+        mov r8d, edx
+        mov ecx, 10
+        xor edx, edx
+        div ecx
+        add al, '0'
+        add dl, '0'
+        mov [rdi + 1], al
+        mov [rdi + 2], dl
+        mov eax, r8d
+        xor edx, edx
+        div ecx
+        add al, '0'
+        add dl, '0'
+        mov [rdi + 3], al
+        mov [rdi + 4], dl
+.say:   lea rsi, [lx_tzsay]
+        lea rdi, [lx_tzline]
+        mov ecx, lx_tzsay_len
+        cld
+        rep movsb
+        mov eax, [lx_args + lx_boot_tz]
+        mov [rdi], eax
+        mov al, [lx_args + lx_boot_tz + 4]
+        mov [rdi + 4], al
+        mov byte [rdi + 5], 10
+        lea rsi, [lx_tzline]
+        mov edx, lx_tzsay_len + 6
+        call print
+        pop rbx
+        ret
+%endif
+
 ; lx_rcgo: /etc/rc, when the files bring one: /bin/sh runs it beside the first program.
 lx_rcgo:
         call lx_nets
@@ -941,6 +1042,13 @@ lx_spawn:
         mov ecx, edx
         rep movsb
         mov [lx_args_end], rdi
+%ifdef DESK
+        lea rax, [lx_boot + lx_boot_len]
+        cmp rsi, rax
+        jne .notz
+        call lx_tzfix           ; the greeter: its clock is the local one
+.notz:
+%endif
         call lx_newproc
         test rax, rax
         jz .r
@@ -16106,9 +16214,14 @@ LX_ENVC  equ 13                 ; how many settings LX_ENV has; GTK draws with c
 lx_boot:                        ; what starts at boot, as lx_args keeps it
 %ifdef DESK
                 dd 3, LX_ENVC   ; slop-greet; once you prove who you are, its
-                db "/bin/slop-greet", 0, "--tz", 0, "+0000", 0  ; greet-session starts
-                db LX_ENV       ; frame and tile. The clock is in UTC, as the bar's.
+                db "/bin/slop-greet", 0, "--tz", 0  ; greet-session starts frame and tile
+lx_boot_tz      equ $ - lx_boot ; where the clock's offset stands: lx_tzfix writes it
+                db "+0000", 0
+                db LX_ENV
 lx_boot_len     equ $ - lx_boot
+lx_tzp:         db "/etc/localtime", 0
+lx_tzsay:       db "linux: the login screen's clock is at "
+lx_tzsay_len    equ $ - lx_tzsay
 %else
                 dd 1, LX_ENVC
                 db "/bin/bare", 0
@@ -16221,6 +16334,7 @@ lx_sh:  LXALIAS "/bin/sh", lx_bare      ; dash instead, when the boot disk bring
         LXF EXE, "/bin/kill", "build/kill"      ; nor send a signal (userland/kill.asm)
         LXF EXE, "/bin/aplay", "build/aplay"    ; plays sound piped to it (userland/aplay.asm)
         LXF EXE, "/bin/df", "build/df"          ; the room left for files
+        LXF EXE, "/bin/brightnessctl", "build/brightnessctl"    ; the backlight
         LXF EXE, "/bin/sync", "build/sync"      ; wait until the disk has the files (userland/*.asm)
         LXF EXE, "/bin/reboot", "build/reboot"  ; save the files, start again
 lx_poweroff_f:
@@ -16678,4 +16792,5 @@ lx_dslow:       resb 1          ; test: 1 the next save waits after a piece, 2 i
 lx_kadue:       resq LX_TCBS + 1        ; per connection: when to ask a quiet other end (ms), 0 never
 lx_katry:       resd LX_TCBS + 1        ; how many times it was asked with no answer
 lx_kaset:       resd (LX_TCBS + 1) * 3  ; the program's own quiet time, gap and count, 0 for ours
+lx_tzline:      resb 64         ; the log line that says the login screen's clock
 section .text

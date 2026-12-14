@@ -95,9 +95,10 @@ build/bigmem: LDTEST = -Ttext-segment=0x200000
 build/aslr: LDTEST = -pie --no-dynamic-linker
 
 # the tools in /bin written in asm, where Simpler has no call for the job
-ASMTOOLS = build/aplay build/mkdir build/kill build/sync build/reboot build/poweroff build/uname build/env build/ping build/clear build/welcome build/yes build/xargs build/df build/dd build/timeout build/mktemp build/realpath build/nohup build/stat build/truncate build/shuf build/stty build/tty build/chmod
+ASMTOOLS = build/brightnessctl build/aplay build/mkdir build/kill build/sync build/reboot build/poweroff build/uname build/env build/ping build/clear build/welcome build/yes build/xargs build/df build/dd build/timeout build/mktemp build/realpath build/nohup build/stat build/truncate build/shuf build/stty build/tty build/chmod
 
 build/slop-greet: userland/greetfont.inc userland/slop-wall.inc
+build/reboot build/poweroff: userland/keeplog.inc
 $(ASMTOOLS) build/greet-session build/greet-auth build/slop-greet: build/%: userland/%.asm
 	mkdir -p build
 	nasm -f elf64 $< -o $@.o && ld $@.o -o $@
