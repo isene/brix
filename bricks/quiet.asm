@@ -525,7 +525,7 @@ qt_dmc: push rbx
         call .ok
         jc .next
         lea eax, [rdx + rcx * 4]
-        cmp eax, 0x90000
+        cmp eax, 0x98000
         ja .next
         push rdi
         lea rdi, [r12 + rdx]
@@ -575,7 +575,7 @@ qt_dmc: push rbx
         ret
 .ok:    cmp edx, 0x5F000        ; CF unless register edx is one of the DMC's
         jb .no
-        cmp edx, 0x90000
+        cmp edx, 0x98000        ; pipe A's program sits at 0x90000, pipe B's at 0x98000
         jae .no
         clc
         ret
