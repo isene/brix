@@ -82,13 +82,13 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | sound | 160 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back |
 | crypt | 824 | a ciphered files' place: asks for the passphrase, makes the keys (PBKDF2, HMAC-SHA1), then AES-256-XTS between linux's `VAULT` and the disk's `DISK` |
 | shell | 230 | a tiny shell: `help bricks mem echo clear reboot off` |
-| linux | 16,559 | Linux programs (below) |
+| linux | 16,681 | Linux programs (below) |
 | net | 320 | QEMU's virtio network card: `FRAME` brings frames in, `WIRE` lends one out, `SENT` gives it back |
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 
-The base and the bricks come to 29,863 lines of assembly. The linux brick is
-55% of them.
+The base and the bricks come to 29,985 lines of assembly. The linux brick is
+56% of them.
 
 ### A key press, step by step
 
@@ -150,12 +150,12 @@ when it ends. `reboot` and `poweroff` wait the same way, then call the base's
 | Channels | 64 KiB rings of bytes under pipes, sockets and terminals | 9755 |
 | Terminals and line mode | `/dev/ptmx`, `/dev/pts/N`, Enter and Backspace | 10229 |
 | Sockets | Unix sockets, and TCP and UDP when there is a network card | 10580 |
-| The files on disk | loads them at start, saves each changed 2 MiB piece, through `DISK` | 11142 |
-| Sound | `/dev/dsp`: full buffers go to the sound brick by `SOUND` | 12030 |
-| The network | IPv4, TCP and UDP, over frames the net brick carries | 12167 |
-| Waiting on many files | `poll` and `epoll` | 14856 |
-| Device settings | `ioctl` for terminals, the screen and input | 15282 |
-| `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 15555 |
+| The files on disk | loads them at start, saves each changed 2 MiB piece, through `DISK` | 11172 |
+| Sound | `/dev/dsp`: full buffers go to the sound brick by `SOUND` | 12060 |
+| The network | IPv4, TCP and UDP, over frames the net brick carries | 12197 |
+| Waiting on many files | `poll` and `epoll` | 14973 |
+| Device settings | `ioctl` for terminals, the screen and input | 15399 |
+| `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 15672 |
 
 ## Memory
 
