@@ -183,6 +183,33 @@ until the lock-up is understood; C10 over C8 saves Linux about 0.3 W.
 The lab scripts `dmcgo.py`, `aux.py` and `psr1.py` do these steps by hand. The
 firmware file is Intel's and never goes in this repo.
 
+## The very deepest sleep (PC10): the screen's unused power sections
+
+Measured 2026-12-14 on 0.0.208, started from GRUB with no stick, backlight at 60%.
+
+The boot firmware leaves the power on for a second and a third screen that are not there
+(the sections PW_2, PW_B and PW_C). With PW_2 on, the screen never reaches its own deep
+states, and the chip stops at PC8. Two faults hid this for days:
+
+- The loader refused pipe A's half of Intel's screen firmware: its address check stopped
+  at 0x90000, which is where that half goes. Fixed in 0.0.206.
+- The sections were never switched off. 0.0.207 and 0.0.208 do it at boot, in the order
+  C, B, 2, and print "quiet: screen power sections 0x0000fc0f -> 00000c03 0".
+
+| | Battery | PC8 | PC10 |
+|---|---|---|---|
+| 0.0.206, firmware whole, sections on | 3.88 and 3.99 W | 77% | 0% |
+| 0.0.208, sections off | 3.75, 3.82 and 3.86 W | 1% | 75-76% |
+
+The gain is about 0.1 W. The screen's own counter of deep states (register 0x8F054) stood
+at 0 before and counts now.
+
+Trap: changing these registers by hand on a running screen froze the Dell twice
+(2026-12-13 and 2026-12-14). They are set at boot by the quiet brick only.
+
+Trap: with the card reader missing at boot the chip stays in PC2 at 4.8 W, whatever the
+screen does. The reader was missing on three of six cold boots on 2026-12-14.
+
 ## The USB stick: 1.4 W while its link is awake
 
 SlopOS runs from memory. The stick is read once at boot and written about once
