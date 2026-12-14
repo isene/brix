@@ -1853,7 +1853,7 @@ lx_calls:                       ; the Linux system calls answered here
         LXSYS 51, lx_sockname, 6
         LXSYS 52, lx_peername, 6
         LXSYS 53, lx_socketpair, 8
-        LXSYS 54, lx_zero      ; setsockopt
+        LXSYS 54, lx_setsockopt, 8
         LXSYS 55, lx_getsockopt, 24
         LXSYS 56, lx_clone
         LXSYS 57, lx_fork
@@ -11102,6 +11102,36 @@ lx_names:
         mov [rdx], ecx
         jmp lx_zero
 
+lx_setsockopt:                  ; setsockopt(fd, level, name, val, len): nothing, but
+        cmp esi, 6              ; how a quiet TCP connection asks whether the other end
+        jne lx_zero             ; is there: TCP_KEEPIDLE, TCP_KEEPINTVL and TCP_KEEPCNT
+        lea ecx, [rdx - 4]
+        cmp ecx, 2
+        ja lx_zero
+        test r10, r10
+        jz lx_zero
+        cmp r8d, 4
+        jb lx_zero
+        push rcx
+        call lx_fd
+        pop rcx
+        test rax, rax
+        jz lx_zero
+        mov eax, [rax + F_TCB]
+        test eax, eax
+        jz lx_zero
+        dec eax
+        mov edx, [r10]
+        cmp edx, 1
+        jl lx_zero
+        cmp edx, 32767
+        ja lx_zero
+        lea eax, [rax + rax*2]
+        add eax, ecx
+        mov [lx_kaset + rax*4], edx
+        xor eax, eax
+        ret
+
 lx_getsockopt:                  ; getsockopt(fd, level, name, val, len): zeros, but
         test r8, r8             ; a TCP socket's SO_ERROR
         jz lx_zero
@@ -13228,6 +13258,7 @@ net_tcpin:
         mov [rbx + TC_FLAGS + 3], al
         mov byte [rbx + TC_FLAGS + 2], LX_WS
 .nows:  mov dword [rbx + TC_STATE], TS_EST
+        call tcp_heard
         mov dword [rbx + TC_TRIES], 0
         mov qword [rbx + TC_DUE], 0
         movzx eax, word [r13 + 14]
@@ -13243,7 +13274,8 @@ net_tcpin:
         mov al, 111             ; ECONNREFUSED
 .fail:  call tcp_fail
         jmp .out
-.est:   test al, 0x10           ; an ACK: bytes the other end has
+.est:   call tcp_heard          ; it is there: ask again only after a quiet minute
+        test al, 0x10           ; an ACK: bytes the other end has
         jz .data
         mov eax, [r13 + 8]
         bswap eax
@@ -14193,18 +14225,98 @@ tcp_timer:
         mov qword [rbx + TC_DUE], 0
         call tcp_again          ; it starts its timer again itself
         jmp .n
-.later: mov rdx, [lx_tcpdue]
-        test rdx, rdx
-        jz .set
-        cmp rax, rdx
-        jae .n
-.set:   mov [lx_tcpdue], rax
-.n:     add rbx, TC_SIZE
+.later: call tcp_first
+.n:     cmp dword [rbx + TC_STATE], TS_EST
+        jne .n2
+        call tcp_ix             ; a quiet connection: is the other end still there?
+        mov rax, [lx_kadue + rdx*8]
+        test rax, rax
+        jz .n2
+        cmp rax, [lx_now]
+        ja .kl
+        call tcp_quiet
+        cmp dword [rbx + TC_STATE], TS_EST
+        jne .n2
+        call tcp_ix
+        mov rax, [lx_kadue + rdx*8]
+        test rax, rax
+        jz .n2
+.kl:    call tcp_first
+.n2:    add rbx, TC_SIZE
         lea rcx, [lx_tcbs + LX_TCBS * TC_SIZE]
         cmp rbx, rcx
         jb .t
         pop rbx
         ret
+
+; tcp_first: a timer is due at rax: lx_tcpdue is the first of them. Changes rdx.
+tcp_first:
+        mov rdx, [lx_tcpdue]
+        test rdx, rdx
+        jz .s
+        cmp rax, rdx
+        jae .r
+.s:     mov [lx_tcpdue], rax
+.r:     ret
+
+; A connection that waits for the other end's answer has nothing of its own to send
+; again, so a dead one waited for ever: a program once sat 32 minutes on an answer that
+; could not come. So after a quiet minute a connection sends a segment with no bytes
+; and a number one too low; a live other end answers it. Five of them with no answer,
+; 10 s apart, and the connection ends with ETIMEDOUT. A program sets its own times with
+; TCP_KEEPIDLE, TCP_KEEPINTVL and TCP_KEEPCNT (lx_kaset, in seconds, 0 for ours).
+
+; tcp_heard: connection rbx heard from the other end: it is there. Changes nothing.
+tcp_heard:
+        push rax
+        push rcx
+        push rdx
+        call tcp_ix
+        mov dword [lx_katry + rdx*4], 0
+        mov qword [lx_kadue + rdx*8], 0
+        cmp byte [rbx + TC_RIP], 127    ; this machine itself is always there
+        je .r
+        lea rcx, [rdx + rdx*2]
+        mov eax, [lx_kaset + rcx*4]
+        imul eax, eax, 1000
+        test eax, eax
+        jnz .t
+        mov eax, 60000
+.t:     add rax, [lx_now]
+        mov [lx_kadue + rdx*8], rax
+        call tcp_first
+.r:     pop rdx
+        pop rcx
+        pop rax
+        ret
+
+; tcp_quiet: connection rbx heard nothing for its quiet time: ask, or give it up.
+tcp_quiet:
+        cmp qword [rbx + TC_DUE], 0
+        jne tcp_heard           ; it sends bytes again: that timer judges it
+        call tcp_ix
+        lea rcx, [rdx + rdx*2]
+        mov eax, [lx_kaset + rcx*4 + 8]
+        test eax, eax
+        jnz .c
+        mov eax, 5
+.c:     cmp [lx_katry + rdx*4], eax
+        jae .give
+        inc dword [lx_katry + rdx*4]
+        mov eax, [lx_kaset + rcx*4 + 4]
+        imul eax, eax, 1000
+        test eax, eax
+        jnz .g
+        mov eax, 10000
+.g:     add rax, [lx_now]
+        mov [lx_kadue + rdx*8], rax
+        mov r8d, 0x10           ; an ACK,
+        xor r9d, r9d            ; no bytes,
+        mov r10d, -1            ; the number before the first one not acked
+        jmp tcp_send
+.give:  mov qword [lx_kadue + rdx*8], 0
+        mov eax, 110            ; ETIMEDOUT
+        jmp tcp_fail
 
 ; tcp_again: connection rbx heard nothing back in time: send the oldest thing not
 ; acked again, or give up after six times.
@@ -14317,6 +14429,11 @@ tcp_new:
         mov dword [lx_cwnd + rcx*4], 14600      ; ten segments to start with, as Linux
         mov dword [lx_ssth + rcx*4], 0x7FFFFFFF
         mov dword [lx_dups + rcx*4], 0
+        mov dword [lx_katry + rcx*4], 0
+        mov qword [lx_kadue + rcx*8], 0
+        lea rcx, [rcx + rcx*2]
+        mov qword [lx_kaset + rcx*4], 0
+        mov dword [lx_kaset + rcx*4 + 8], 0
         ret
 
 ; A connection sends no more at once than lx_cwnd says. It starts at ten segments and
@@ -16191,6 +16308,7 @@ lx_uname_f:
         LXF EXE, "/bin/lo", "build/lo"          ; a test of connections by 127.0.0.1
         LXF EXE, "/bin/many", "build/many"      ; a test of many pipes and connections
         LXF EXE, "/bin/flood", "build/flood"    ; a test of forged SYNs
+        LXF EXE, "/bin/probe", "build/probe"    ; a test of a quiet other end
         LXF EXE, "/bin/unix", "build/unix"      ; a test of Unix socket names
         LXF EXE, "/bin/nlink", "build/nlink"    ; a test of netlink
         LXF EXE, "/bin/crange", "build/crange"  ; a test of close_range
@@ -16556,4 +16674,8 @@ lx_sackin:      resb 1                  ; 1 if the SYN tcp_mss last read takes S
 lx_oos:         resb (LX_TCBS + 1) * LX_OOSZ    ; per connection: the stretches kept from past a gap
 lx_shold:       resb 1          ; 1 while a save writes again what changed under it: no program runs
 lx_dslow:       resb 1          ; test: 1 the next save waits after a piece, 2 it waits, 3 it ends
+                alignb 8
+lx_kadue:       resq LX_TCBS + 1        ; per connection: when to ask a quiet other end (ms), 0 never
+lx_katry:       resd LX_TCBS + 1        ; how many times it was asked with no answer
+lx_kaset:       resd (LX_TCBS + 1) * 3  ; the program's own quiet time, gap and count, 0 for ours
 section .text

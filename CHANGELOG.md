@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.209 (2026-12-14)
+
+- Fix: a connection that waited for the other end's answer never noticed that the other
+  end was gone. A program on the laptop once waited 32 minutes for an answer that could
+  not come. Now a connection that hears nothing for a minute asks whether the other end
+  is there; five asks with no answer, 10 s apart, and it ends with ETIMEDOUT.
+- A program sets its own times with TCP_KEEPIDLE, TCP_KEEPINTVL and TCP_KEEPCNT.
+- Cost: one small packet a minute for each connection that sits quiet; none with no
+  connection open, and none for connections to the machine itself.
+
 ## 0.0.208 (2026-12-14)
 
 - Fix: 0.0.207 never loaded Intel's screen firmware, so its new power step never ran. The

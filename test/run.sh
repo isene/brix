@@ -5,7 +5,7 @@ set -u
 cd "$(dirname "$0")/.."
 V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # SlopOS's version, as uname -r says it
 nasm -f bin slopos.asm -o slopos.efi || exit 1
-make -s build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/poll build/excl build/alarm build/atcalls build/segv build/edge build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/unix build/nlink build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
+make -s build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/poll build/excl build/alarm build/atcalls build/segv build/edge build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
 OVMF=/usr/share/OVMF
 T=$(mktemp -d /tmp/slopos-test.XXXX)
 nasm -f bin -dTEST slopos.asm -o "$T/test.efi" || exit 1
@@ -1123,6 +1123,16 @@ grep -qx "flood: a full queue: 34 SYN, ACKs and 0 resets" "$T/flood" \
 grep -qx "flood: the reset to a stray ACK has 0 in its ack field" "$T/flood" \
     && ok "a reset to a stray ACK tells nothing of another connection's numbers" \
     || bad "a reset to a stray ACK tells nothing of another connection's numbers ($(grep reset "$T/flood"))"
+
+# the other end of the card is test/probe.py: it answers probe's SYN, acks its one byte
+# and then says nothing of its own. SlopOS must ask whether it is still there; probe.py
+# answers the first two asks and no more: probe's read must end, with ETIMEDOUT as the reason.
+NOFILES=1 NET="-netdev dgram,id=n0,local.type=inet,local.host=127.0.0.1,local.port=$((HP + 3)),remote.type=inet,remote.host=127.0.0.1,remote.port=$((HP + 2)) -device virtio-net-pci,netdev=n0,mac=52:54:00:12:34:56" boot "$T/bare.efi"
+has "slop@" && type_line "probe"
+python3 test/probe.py $((HP + 2)) $((HP + 3)) > "$T/probe"
+grep -qx "probe: 5 asks" "$T/probe" && seen "probe: timed out" \
+    && ok "a quiet connection asks whether the other end is there, and ends when three asks get no answer" \
+    || bad "a quiet connection asks whether the other end is there, and ends when three asks get no answer ($(cat "$T/probe"))"
 
 # a USB stick and no virtio disk: the files go on the stick's second partition
 truncate -s 4200M "$T/stick.img"
