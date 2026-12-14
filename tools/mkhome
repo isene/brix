@@ -101,7 +101,8 @@ if [[ -f ~/.tilerc ]]; then       # your binds and colours; programs in ~/bin fo
       merge "$t" programs/tilerc; } > "$t.rc"
     put "$t.rc" .tilerc
 fi
-[[ -f ~/.framerc ]] && { merge ~/.framerc programs/framerc > "$t"; put "$t" .framerc; }
+# frame: SlopOS's own lines win (the pointer's speed, the wallpaper), the rest is yours
+[[ -f ~/.framerc ]] && { merge programs/framerc ~/.framerc > "$t"; put "$t" .framerc; }
 if [[ -f ~/.glassrc ]]; then      # your fonts come along
     merge ~/.glassrc programs/glassrc > "$t"
     put "$t" .glassrc

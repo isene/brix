@@ -6,3 +6,6 @@ background = /home/slop/.astro/wall.bgrx
 # Esc sends F12, which opens the launcher (tile binds it); Caps Lock is Esc
 keycode 9 = F12
 keycode 66 = Escape
+# the pointer's speed in percent: SlopOS hands frame the mouse's and touchpad's plain steps,
+# which move the pointer less far than the same number does on Linux
+sensitivity = 130
