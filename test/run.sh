@@ -982,8 +982,11 @@ printf 'here' > "$T/cj/other.txt"
 touch -d '+5 seconds' "$T/cj/log.jsonl" "$T/cj/other.txt"
 HOME="$T" tools/slopsync --pass-file "$T/cpw" pull "$T/cdisk.img" "$T/clist3" > /dev/null
 [ "$(cat "$T/cj/log.jsonl")" = "$(printf 'one\ntwo\nhere\nstick')" ] && [ "$(cat "$T/cj/other.txt")" = here ] \
-    && ok "tools/slopsync pull joins a log of lines that grew on both sides, and leaves another changed file alone" \
-    || bad "tools/slopsync pull joins a log of lines that grew on both sides, and leaves another changed file alone"
+    && [ "$(cat "$T/cj/other.txt.from-slopos")" = stick ] \
+    && HOME="$T" tools/slopsync --pass-file "$T/cpw" push "$T/cdisk.img" "$T/clist3" > /dev/null \
+    && [ "$(HOME="$T" tools/slopsync --pass-file "$T/cpw" ls "$T/cdisk.img" | grep -c 'from-slopos')" = 0 ] \
+    && ok "tools/slopsync pull joins a log of lines that grew on both sides; another changed file stays, with the stick's copy beside it" \
+    || bad "tools/slopsync pull joins a log of lines that grew on both sides; another changed file stays, with the stick's copy beside it"
 rm -f "$T/cdisk.img"
 
 # the files' place inside another system's disk: an NVMe disk with three pieces that a

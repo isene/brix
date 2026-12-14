@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.204 (2026-12-14)
+
+- Fix: `tools/slopsync pull` left a file alone when it had changed on both sides, and the
+  copy from SlopOS stayed in the place where nobody read it. Notes written on SlopOS were
+  lost that way. Now that copy is put beside the file as NAME.from-slopos, and a push
+  never carries such a copy back.
+
 ## 0.0.203 (2026-12-13)
 
 - Fix: `wifi NAME` with no password put the network first in /etc/wifi without one, ahead of

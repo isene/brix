@@ -9,7 +9,8 @@ LIST has a line per file or folder, "/here/on/linux => /there/on/slopos". A line
 push  puts what LIST names on the stick, in place of what the stick had there. The
       stick's other files stay.
 pull  brings the same files back. A file changed here since the last push is left
-      alone and named, so work done on both sides is never lost without a word. A log
+      alone and named, and the stick's copy is put beside it as NAME.from-slopos, so
+      work done on both sides is never lost. A log
       of lines (.jsonl) that grew on both sides is joined: this side's lines, then the
       stick's.
 ls    lists the stick's files.
@@ -129,7 +130,12 @@ def pairs(path: str) -> tuple[list[tuple[str, str]], set[str]]:
     return out, skip
 
 
+KEPT = ".from-slopos"
+
+
 def out(name: str, skip: set[str], folder: bool) -> bool:
+    if name.endswith(KEPT):
+        return True  # the other side's copy of a file changed on both sides stays where it is
     return any(fnmatch.fnmatchcase(name, x.rstrip("/")) for x in skip if folder or not x.endswith("/"))
 
 
@@ -206,6 +212,12 @@ def pull(files, lst) -> None:
                     both = joined(old, data) if here.endswith(".jsonl") else b""
                     if not both:
                         left.append(here)
+                        # git's own work files are of no use beside each other; its
+                        # branch names are: the copy shows up as a branch to merge
+                        if "/.git/" not in here or "/.git/refs/" in here:
+                            with open(here + KEPT, "wb") as f:
+                                f.write(data)
+                            os.chown(here + KEPT, uid, gid)
                         break
                     data = both
                     print(f"slopsync: grew on both sides, joined: {here}")
@@ -223,6 +235,8 @@ def pull(files, lst) -> None:
     print(f"slopsync: {n} files came back changed or new")
     for x in left:
         print(f"slopsync: left alone, changed here since the last push: {x}")
+    if left:
+        print(f"slopsync: the stick's copy of each is beside it, with {KEPT} after its name")
 
 
 def main() -> None:
