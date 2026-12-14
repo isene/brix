@@ -3648,7 +3648,13 @@ lx_reboot:
         jmp lx_einval
 .go:    push rax
         call lx_sync            ; a disk that fails meanwhile takes no more anyway
-        pop rdi
+.b:     cmp byte [lx_fbusy], 0  ; a timed save may have begun since: the power goes
+        je .off                 ; between two saves, never inside one
+        mov rax, [lx_now]
+        add rax, 10             ; look again in 10 ms
+        call lx_nap
+        jmp .b
+.off:   pop rdi
         jmp power
 
 ; lx_sync: sync, syncfs. Wait until the disk has every change made
@@ -11616,6 +11622,8 @@ lx_dpiece:                      ; the last piece came (eax = 0): on to the next
         lea rdx, [rax + 0x83]   ; present, writable, 2 MiB
         cmp dword [lx_dsec + 16], 0
         je .lacks               ; one region till now: the other has none of it
+        cmp dword [lx_dsec + 20], 0
+        jne .lacks              ; a save to the other was cut short: none of it counts
         bt [lx_dsec + 24], ecx
         jnc .set
 .lacks: or rdx, 0x200           ; the region not in use lacks it
@@ -11736,6 +11744,24 @@ lx_fnext:
         inc ebx
         test eax, [lx_dnow]     ; dirty (written to since its last save), or lacking
         jz .p
+        cmp byte [lx_dpp], 0    ; before the first piece goes to the region not in use, the
+        je .nm                  ; first sector says a save to it began. If the power goes
+        cmp dword [lx_dsec + 20], 0 ; now, that region has pieces newer than the one in
+        jne .nm                 ; use, and the next start must not take it for a copy
+        dec ebx
+        mov dword [lx_dsec + 20], 1
+        lea rax, [lx_dsec]
+        call phys
+        mov rsi, rax
+        mov edx, [lx_dhs]
+        mov ecx, 512
+        mov [lx_fp], ebx
+        pop r12
+        pop rbx
+        mov eax, 1
+        lea r9, [lx_fnext]
+        jmp lx_dask
+.nm:
         mov rcx, rax            ; after this save the other region lacks it if it changed
         and rcx, ~0x240
         test al, 0x40
@@ -11786,6 +11812,7 @@ lx_fnext:
         cmp rax, 1              ; 1 for the first region, 2 for the second
         sbb ecx, -2
 .fmt:   mov [lx_dsec + 16], ecx
+        mov dword [lx_dsec + 20], 0     ; this save is whole
         call lx_dlacks
         lea rax, [lx_dsec]
         call phys

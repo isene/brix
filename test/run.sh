@@ -785,6 +785,9 @@ has "CUT1" && printf '\007' >&3
 type_line "seq 2 400001 > /cut.txt; echo CUT\"\"2"
 has "CUT2" && printf '\007' >&3
 has "linux: test: the power goes now, one piece into a save"
+[ "$(python3 -c 'import struct, sys; print(struct.unpack_from("<I", open(sys.argv[1], "rb").read(512), 20)[0])' "$T/disk.img")" = 1 ] \
+    && ok "before a save's first piece goes, the first sector says a save to the spare region began" \
+    || bad "before a save's first piece goes, the first sector says a save to the spare region began"
 type_line exit
 has "[bare has ended]" && ok "exit ends bare" || bad "exit ends bare"
 # no PIT, so the HPET must tick; no screen checks, since QEMU's screen dumps sometimes go
@@ -885,6 +888,34 @@ DISK="$T/wdisk.img" boot "$T/bare.efi" && has "slop@" \
     && ok "a file that moves while a save runs is on the disk once, as it is after the move" \
     || bad "a file that moves while a save runs is on the disk once, as it is after the move"
 rm -f "$T/wdisk.img"
+# a save cut short after some pieces went: the region not in use has a piece newer than the
+# one in use, and the first sector says a save to it began (dword 20). The next start must
+# write that region anew; else its next save would keep the newer piece, and the start
+# after that would read files at two moments. Staged here by hand: one byte of /c/a.txt.
+printf SLOPDISK > "$T/kdisk.img"
+truncate -s 8200M "$T/kdisk.img"
+DISK="$T/kdisk.img" boot "$T/bare.efi" && has "slop@" \
+    && type_line "mkdir /c; seq 400000 > /c/pad.txt; seq 400000 > /c/a.txt; seq 400000 > /c/b.txt; dash -c 'sync && echo K\"\"0'" && has "K0" \
+    && DISK="$T/kdisk.img" boot "$T/bare.efi" && has "slop@" \
+    && type_line "echo x > /c/e.txt; dash -c 'sync && echo K\"\"1'" && has "K1" \
+    && type_line "echo y > /c/f.txt; dash -c 'sync && echo K\"\"2'" && has "K2" \
+    && { kill $Q; wait $Q 2>/dev/null; python3 -c '
+import struct, sys
+d = open(sys.argv[1], "r+b"); h = bytearray(d.read(512))
+assert struct.unpack_from("<I", h, 20)[0] == 0      # the last save was whole
+use = (4 << 30) if struct.unpack_from("<I", h, 16)[0] == 2 else 0
+d.seek(use + (2 << 21)); p = bytearray(d.read(1 << 21))  # piece 1: inside /c/a.txt
+p[1 << 20] = ord("X")
+d.seek((4 << 30) - use + (2 << 21)); d.write(p)
+struct.pack_into("<I", h, 20, 1); d.seek(0); d.write(h)' "$T/kdisk.img"; } \
+    && DISK="$T/kdisk.img" boot "$T/bare.efi" && has "slop@" \
+    && type_line "echo z > /c/g.txt; dash -c 'sync && echo K\"\"3'" && has "K3" \
+    && DISK="$T/kdisk.img" boot "$T/bare.efi" && has "slop@" \
+    && type_line "dash -c 'echo K4 \$(dmesg | grep -c damaged) \$(sha256sum /c/a.txt | cut -c1-64)'" \
+    && seen "K4 0 $(seq 400000 | sha256sum | cut -c1-64)" \
+    && ok "a save cut short leaves nothing behind that a later save takes for a copy" \
+    || bad "a save cut short leaves nothing behind that a later save takes for a copy"
+rm -f "$T/kdisk.img"
 # a save cut short: /back.txt's entry on the disk makes no sense now; /kept.txt, saved before it, stays.
 # /back.txt is 59 KB, too big for a hole a deleted file left before /kept.txt, so it comes after it.
 # The first sector names the region in use (dword 16: 2 for the second, which starts 4 GiB on).

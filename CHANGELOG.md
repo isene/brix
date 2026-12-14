@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.205 (2026-12-14)
+
+- Fix: a save that was cut short (the power went, or a shutdown fell inside a save) left
+  newer pieces in the region not in use. A later save took that region for a copy and kept
+  them, and the start after that read files at two moments: "a file on the disk is
+  damaged", or a file with old and new parts. Now the first sector says a save began
+  before its first piece goes, and a start after a cut save writes that region anew.
+- Fix: `shutdown` and `reboot` switch the power between two saves, never inside one.
+
 ## 0.0.204 (2026-12-14)
 
 - Fix: `tools/slopsync pull` left a file alone when it had changed on both sides, and the
