@@ -210,6 +210,26 @@ Trap: changing these registers by hand on a running screen froze the Dell twice
 Trap: with the card reader missing at boot the chip stays in PC2 at 4.8 W, whatever the
 screen does. The reader was missing on three of six cold boots on 2026-12-14.
 
+## The timer at rest: 13 wake-ups a second, 0.3 W
+
+Measured 2026-12-15 on 0.0.217 with `lab/tickwatts.sh`: no Claude Code running, the
+laptop left alone, 60 s a step. The screen may have been dark (lid closed) for all
+four steps, so read the difference, not the level.
+
+| Longest timer period | Battery | PC10 | Timer wake-ups in 60 s |
+|---|---|---|---|
+| 100 ms | 3.30 W | 95% | 900 |
+| 10 ms | 3.60 W | 85% | 6002 |
+| 100 ms | 3.31 W | 95% | 954 |
+| 10 ms | 3.60 W | 85% | 6000 |
+
+The longest period is 100 ms from the start now (`/dev/tick` still sets it). A brick
+that needs a tick sooner asks for one, so nothing waits longer than before.
+
+Why the earlier tests showed nothing: Claude Code ran during them. Two of its threads
+sleep about ten times a second each, which kept the timer at 62 wake-ups a second with
+the long period allowed. `lab/tickwho.sh` names the programs that do this.
+
 ## The USB stick: 1.4 W while its link is awake
 
 SlopOS runs from memory. The stick is read once at boot and written about once

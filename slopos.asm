@@ -2025,7 +2025,7 @@ tick_apic:      resb 1          ; 1 once the timer brick lets the APIC's own tim
                 alignb 4
 tick_step:      resd 1          ; the timer's period now, in ms: 10, or more while all is quiet
 tick_w:         resd 1          ; the same in tens
-tick_max:       resd 1          ; the longest period it may have (/dev/tick): 10 keeps it fixed
+tick_max:       resd 1          ; the longest period it may have (/dev/tick; 100 at start): 10 keeps it fixed
 tick_ask:       resd 1          ; the shortest wait a brick asked for since the last tick
 tick_due:       resd 1          ; ms that passed and are not sent as TICKs yet
 tick_cnt:       resd 1          ; the APIC timer's counts in 10 ms
