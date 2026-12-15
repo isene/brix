@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.219 (2026-12-15)
+
+- Claude Code no longer stops for ever on the first request after some quiet minutes. The
+  server ends a quiet connection after 400 s; from then on only an eventfd wakes the thread
+  that opens a new one. That thread never reads the eventfd, and SlopOS reported its
+  writes to an epoll set with EPOLLET once only. Each write is now reported, as on Linux.
+- `getsockopt` answers SO_TYPE: python's TLS refused every connection without it.
+- The touch key row stays lit on the Dell now that the controller's event words are read.
+
 ## 0.0.218 (2026-12-15)
 
 - The timer's longest period is 100 ms from the start, where it was 10 ms. Measured on

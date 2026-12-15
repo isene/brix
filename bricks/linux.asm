@@ -7860,6 +7860,10 @@ lx_evwrite:                     ; add to the count, and wake whoever waits for i
         jb lx_einval
         mov rcx, [rsi]
         add [rax + F_POS], rcx
+        mov rcx, rax            ; for EPOLLET each write is news, also when nobody read the
+        sub rcx, lx_ofiles      ; count: Bun wakes its network thread so and never reads it
+        shr ecx, 7
+        and byte [lx_fseen + rcx * 2], ~0x41 & 0xFF     ; POLLIN, POLLRDNORM
         call lx_wake
         mov eax, 8
         ret
@@ -11424,6 +11428,8 @@ lx_getsockopt:                  ; getsockopt(fd, level, name, val, len): zeros, 
         ret
 .so:    cmp esi, 1              ; SOL_SOCKET
         jne .zero
+        cmp edx, 3              ; SO_TYPE
+        je .type
         cmp edx, 4              ; SO_ERROR
         jne .zero
         call lx_fd
@@ -11435,6 +11441,21 @@ lx_getsockopt:                  ; getsockopt(fd, level, name, val, len): zeros, 
         shl eax, 6
         mov eax, [lx_tcbs + rax - TC_SIZE + TC_ERR]
         mov [r10], eax
+        mov dword [r8], 4
+        xor eax, eax
+        ret
+.type:  call lx_fd              ; python's TLS asks, and takes a stream only
+        test rax, rax
+        jz .zero
+        mov edx, 1              ; SOCK_STREAM
+        mov eax, [rax + F_TCB]
+        test eax, eax
+        jz .ty
+        shl eax, 6
+        cmp dword [lx_tcbs + rax - TC_SIZE + TC_STATE], TS_UDP
+        jne .ty
+        inc edx                 ; SOCK_DGRAM
+.ty:    mov [r10], edx
         mov dword [r8], 4
         xor eax, eax
         ret

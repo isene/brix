@@ -48,6 +48,22 @@ _start:
         jnz fail
         cmp dword [err], 0
         jne fail
+        mov r15b, 't'
+        mov edi, [pfd]                  ; SO_TYPE: a stream
+        call type
+        cmp eax, 1
+        jne fail
+        mov eax, 41                     ; and a UDP socket: datagrams
+        mov edi, 2
+        mov esi, 2
+        xor edx, edx
+        syscall
+        mov edi, eax
+        call type
+        cmp eax, 2
+        jne fail
+        mov eax, 3                      ; close it
+        syscall
         mov r15b, 'n'
         mov eax, 52                     ; getpeername: 10.0.2.100 port 80
         mov edi, [pfd]
@@ -345,6 +361,16 @@ ready:  mov eax, 7
         syscall
         cmp rax, 1
         jne fail
+        ret
+
+; type: eax = getsockopt(edi, SOL_SOCKET, SO_TYPE). Keeps edi.
+type:   mov eax, 55
+        mov esi, 1
+        mov edx, 3
+        lea r10, [err]
+        lea r8, [len]
+        syscall
+        mov eax, [err]
         ret
 
 fail:   mov [no + no_len - 2], r15b

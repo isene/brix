@@ -2,9 +2,10 @@
 ; change is said once: room to write, then data to read, then new data after a read
 ; that found none, and new data after a read that found some (crossterm reads one
 ; key, then waits). A set takes more than five fds. It prints "edge: " and one
-; letter a check, y when right and n when not. Last come three checks of EPOLLONESHOT,
+; letter a check, y when right and n when not. Then come three checks of EPOLLONESHOT,
 ; as Bun uses it on the terminal: room to write is said once, not again, and again
-; after EPOLL_CTL_MOD. The right answer is "edge: yyyyyyyyyyy".
+; after EPOLL_CTL_MOD. Then three of an eventfd that is written and never read, as Bun
+; wakes its network thread: each write is said. The right answer is "edge: yyyyyyyyyyyyyy".
 ; Build: nasm -f elf64 edge.asm -o edge.o && ld edge.o -o edge
 default rel
 EPOLLIN  equ 1
@@ -98,6 +99,29 @@ _start:
         call ask                        ; asked for anew: said again
         cmp eax, 1
         call put
+        mov eax, 291                    ; a new set, with an eventfd in it
+        xor edi, edi
+        syscall
+        mov r12d, eax
+        mov eax, 290                    ; eventfd2(0, EFD_NONBLOCK)
+        xor edi, edi
+        mov esi, 0x800
+        syscall
+        mov r14d, eax
+        mov dword [ev], EPOLLIN | EPOLLET
+        mov edi, eax
+        call add
+        call count                      ; a write: said once
+        call ask
+        cmp eax, 1
+        call put
+        call ask                        ; and not again
+        test eax, eax
+        call put
+        call count                      ; the next write is said too, though nobody
+        call ask                        ; read the count
+        cmp eax, 1
+        call put
         mov byte [r15], 10
         lea rdx, [r15 + 1]
         lea rsi, [msg]
@@ -132,6 +156,13 @@ write:  mov eax, 1                      ; one byte into the pipe
         syscall
         ret
 
+count:  mov eax, 1                      ; add 1 to the eventfd's count
+        mov edi, r14d
+        lea rsi, [one]
+        mov edx, 8
+        syscall
+        ret
+
 read:   xor eax, eax                    ; read up to 16 bytes from it
         mov edi, [fds]
         lea rsi, [buf]
@@ -147,7 +178,8 @@ put:    mov cl, 'y'                     ; the next letter: y when ZF is set
         ret
 
 section .data
-msg:    db "edge: nnnnnnnnnnn", 10
+one:    dq 1
+msg:    db "edge: nnnnnnnnnnnnnn", 10
 
 section .bss
 fds:    resd 2
