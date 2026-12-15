@@ -9585,8 +9585,88 @@ lx_batfind:
 lx_batis:       db "linux: the laptop's battery can be read", 10
 lx_batis_len    equ $ - lx_batis
 
+; lx_lid: the lid, looked at where the bar reads the battery (every 30 s), so it costs no
+; wake-up of its own. A closed lid makes the screen dark and nothing more; SlopOS never
+; suspends. Bit 4 of the controller's byte 0 is 1 while the lid is open (Dell's _LID).
+; When it closes, the backlight's level is kept and set to 0; when it opens, the level
+; comes back. The backlight is register 0xC8258 of an Intel screen chip at 00:02.0; with
+; another chip there, nothing is done. Keeps every register.
+LX_BLNOW equ 0xC8258
+lx_lid: push rax
+        push rbx
+        push rcx
+        push rdx
+        push rsi
+        push rdi
+        cmp byte [lx_bat], 0    ; only where the battery's controller answered
+        je .r
+        xor ebx, ebx
+        call lx_ecrd
+        jc .r
+        not al
+        shr al, 4
+        and al, 1               ; 1 = closed
+        cmp al, [lx_lidshut]
+        je .r
+        movzx ebx, al
+        mov eax, 0x80001000     ; 00:02.0: whose chip,
+        call .cfg
+        cmp ax, 0x8086
+        jne .r
+        mov eax, 0x80001008     ; and is it a screen chip
+        call .cfg
+        shr eax, 24
+        cmp eax, 3
+        jne .r
+        mov eax, 0x80001014     ; where its registers are
+        call .cfg
+        mov ecx, eax
+        shl rcx, 32
+        mov eax, 0x80001010
+        call .cfg
+        and eax, -16
+        or rax, rcx
+        jz .r
+        add rax, LX_BLNOW
+        call lx_hwmap
+        lea rsi, [lx_lidup]
+        mov edx, lx_lidup_len
+        test ebx, ebx
+        jz .open
+        lea rsi, [lx_liddn]
+        mov edx, lx_liddn_len
+        mov ecx, [rax]
+        test ecx, ecx           ; dark already: the level kept stays
+        jz .set
+        mov [lx_lidbl], ecx
+        mov dword [rax], 0
+        jmp .set
+.open:  mov ecx, [lx_lidbl]
+        test ecx, ecx
+        jz .set
+        mov [rax], ecx
+.set:   mov [lx_lidshut], bl
+        call print
+.r:     pop rdi
+        pop rsi
+        pop rdx
+        pop rcx
+        pop rbx
+        pop rax
+        ret
+.cfg:   mov edx, 0xCF8          ; eax = the setting at address eax of the PCI space
+        out dx, eax
+        mov edx, 0xCFC
+        in eax, dx
+        ret
+lx_liddn:       db "linux: the lid closed: the screen is dark", 10
+lx_liddn_len    equ $ - lx_liddn
+lx_lidup:       db "linux: the lid opened: the screen is lit", 10
+lx_lidup_len    equ $ - lx_lidup
+
 lx_pbcap:                       ; BAT0/capacity: the charge now, in % of a full one
         push rbx
+        call lx_lid
         call lx_batsel
         jc .r
         mov bl, 0x1E
@@ -9611,6 +9691,7 @@ lx_pbcap:                       ; BAT0/capacity: the charge now, in % of a full 
         ret
 lx_pbstat:                      ; BAT0/status: bit 0 of byte 0x10 says it loses charge,
         push rbx                ; bit 1 that it gains
+        call lx_lid
         call lx_batsel
         jc .r
         mov bl, 0x10
@@ -16636,6 +16717,8 @@ lx_vbusy:       resb 1          ; a write to /dev/vault waits for its answer,
 lx_vres:        resd 1          ; which is this: 0 none yet, 1 yes, else an error
 lx_vpw:         resb 64         ; the passphrase meanwhile: a count, then the bytes
 lx_bat:         resb 1          ; a Dell's battery can be read (lx_batfind)
+lx_lidshut:     resb 1          ; the lid was closed at the last look (lx_lid)
+lx_lidbl:       resd 1          ; the backlight's level from before it closed
 lx_dcr:         resb 1          ; the files' place is ciphered: the crypt brick is asked
 lx_dlock:       resb 1          ; it asks for the passphrase: keys go to no program
                 alignb 8
