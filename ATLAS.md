@@ -77,7 +77,7 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | usb | 1,759 | the xHCI USB chip: keyboards, mice, hubs, one stick |
 | timer | 249 | the CPU's own timer, else the PIT chip, or the HPET when the PIT stands still: a `TICK` 100 times a second |
 | quiet | 1,670 | cards no brick drives: asleep from the start; RC6 for Intel graphics (0x7Dxx); NVIDIA power cut (D3cold) on one laptop's firmware; started again if it breaks |
-| wifi | 3,462 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); no data path yet |
+| wifi | 3,563 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); no data path yet |
 | disk | 219 | QEMU's virtio disk: `DISK` asks, `DONE` answers |
 | sound | 160 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back |
 | crypt | 824 | a ciphered files' place: asks for the passphrase, makes the keys (PBKDF2, HMAC-SHA1), then AES-256-XTS between linux's `VAULT` and the disk's `DISK` |
@@ -87,7 +87,7 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 
-The base and the bricks come to 30,100 lines of assembly. The linux brick is
+The base and the bricks come to 30,201 lines of assembly. The linux brick is
 56% of them.
 
 ### A key press, step by step
