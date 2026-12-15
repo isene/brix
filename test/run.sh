@@ -5,7 +5,7 @@ set -u
 cd "$(dirname "$0")/.."
 V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # SlopOS's version, as uname -r says it
 nasm -f bin slopos.asm -o slopos.efi || exit 1
-make -s build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/poll build/excl build/alarm build/atcalls build/segv build/edge build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
+make -s build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/poll build/excl build/alarm build/atcalls build/segv build/edge build/naps build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
 OVMF=/usr/share/OVMF
 T=$(mktemp -d /tmp/slopos-test.XXXX)
 nasm -f bin -dTEST slopos.asm -o "$T/test.efi" || exit 1
@@ -759,6 +759,15 @@ sys.exit(not (m == 100 and n < 120 and 2.9 < v - u < 3.4 and 2.9 < h2 - h1 < 5.5
     && has "TL 10" && has "TS 100" \
     && ok "with /dev/tick at 100 the timer wakes an idle CPU far less, and the clock stays right (${tk#TK }: longest period, wake-ups in 3 s, uptime before and after)" \
     || bad "with /dev/tick at 100 the timer wakes an idle CPU far less, and the clock stays right (${tk:-nothing}: longest period, wake-ups in 3 s, uptime before and after)"
+# A short sleep costs one timer wake-up, not three, and a stopped program costs none.
+type_line "dash -c 'echo 100 > /dev/tick; read a b c < /dev/tick; naps; read d e f < /dev/tick; yes > /dev/null & p=\$!; sleep 1; kill -STOP \$p; read g h j < /dev/tick; sleep 3; read k l m < /dev/tick; kill -9 \$p; echo 10 > /dev/tick; echo S\"\"W \$((f - c)) \$((m - j)) end'"
+seen_re "SW [0-9]+ [0-9]+ end"
+sw=$(lines | grep -a '^SW ' | tail -1)
+python3 -c 'import sys
+s, t = map(int, sys.argv[1:3])
+sys.exit(not (20 <= s < 45 and t < 60))' ${sw#SW } 2>/dev/null \
+    && ok "twenty short sleeps wake the CPU about once each, and a stopped program not at all (${sw#SW }: wake-ups in 2 s, in 3 s)" \
+    || bad "twenty short sleeps wake the CPU about once each, and a stopped program not at all (${sw:-nothing}: wake-ups in 2 s, in 3 s)"
 type_line "dash -c 'while read a b c; do echo I\"\"N \$a \$b \$c; done < /proc/interrupts'"
 seen_re "IN 0: [0-9]+ timer" && seen_re "IN 1: [0-9]+ keyboard" \
     && ok "/proc/interrupts counts each interrupt line and names its brick" \

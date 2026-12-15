@@ -70,6 +70,7 @@ timer:  mov eax, [rdi]
         mov eax, [tick_ask]     ; no brick asked for a tick sooner than this, so the
         mov ecx, [tick_max]     ; period may grow to it
         mov [tick_ask], ecx
+        mov byte [tick_oth], 0
         cmp eax, ecx
         cmova eax, ecx
         cmp eax, [tick_step]

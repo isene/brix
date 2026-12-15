@@ -1415,6 +1415,7 @@ apic_rd:
 ; grows to tick_max ms when no brick asks for less; this cuts a longer one short at once.
 ; With the PIT or the HPET ticking, the period is always 10 ms. Changes nothing.
 tick_want:
+        mov byte [tick_oth], 1  ; tick_own may not lengthen the period now
         cmp byte [tick_apic], 0
         je .r
         pushfq
@@ -1434,10 +1435,108 @@ tick_want:
 .p:     popfq
 .r:     ret
 
+; tick_own: the linux brick's own ask, eax ms from now; each new one replaces its last. So
+; the period can grow again as soon as no program runs, with no interrupt in between: a
+; program's short sleep costs one wake-up of the CPU, not three. When another brick asked
+; since the last timer interrupt, it only cuts, as tick_want does. A TICK still comes
+; within tick_max of the last one.
+tick_own:
+        cmp byte [tick_apic], 0
+        je .r
+        pushfq
+        cli
+        push rax
+        push rcx
+        push rdx
+        push rbx
+        mov ebx, eax
+        cmp eax, 10             ; a program runs and the period is the shortest already:
+        ja .ask                 ; the common case while the CPU is busy
+        cmp dword [tick_step], 10
+        jne .ask
+        mov [tick_ask], eax
+        jmp .done
+.ask:   call tick_run
+        mov ecx, [tick_max]
+        sub ecx, [tick_due]
+        sub ecx, eax            ; the last moment for the next TICK
+        jns .m
+        xor ecx, ecx
+.m:     cmp ebx, ecx
+        cmova ebx, ecx
+        mov ecx, [tick_step]
+        sub ecx, eax            ; what is left of the running period
+        mov eax, ebx            ; in whole tens, 10 at least
+        add eax, 9
+        xor edx, edx
+        mov ebx, 10
+        div ebx
+        imul eax, eax, 10
+        cmp eax, ebx
+        cmovb eax, ebx
+        cmp byte [tick_oth], 0
+        jne .cut
+        mov [tick_ask], eax
+        lea edx, [rcx + 10]     ; longer, but never for a program that runs (10 ms): its
+        cmp eax, edx            ; asks come so often that the interrupt would never fire
+        jg .set
+.cut:   cmp eax, [tick_ask]
+        jae .c
+        mov [tick_ask], eax
+.c:     cmp eax, ecx
+        jge .done
+.set:   call tick_set
+.done:  pop rbx
+        pop rdx
+        pop rcx
+        pop rax
+        popfq
+.r:     ret
+
+; tick_gone: eax = the ms since the last TICK the timer sent. Changes nothing else.
+tick_gone:
+        xor eax, eax
+        cmp byte [tick_apic], 0
+        je .r
+        pushfq
+        cli
+        push rcx
+        push rdx
+        call tick_run
+        add eax, [tick_due]
+        pop rdx
+        pop rcx
+        popfq
+.r:     ret
+
+; tick_run: eax = the ms gone of the running period, edx = the tenths of a count left over.
+; Interrupts off. Changes rcx.
+tick_run:
+        mov ecx, 0x390
+        call apic_rd            ; the counts left of it
+        mov edx, [tick_frac]    ; what the last cut left over
+        mov ecx, [tick_w]
+        imul ecx, [tick_cnt]    ; of this many
+        sub ecx, eax
+        mov eax, 0
+        jbe .r
+        lea rax, [rcx + rcx * 4]
+        add rax, rax            ; the counts gone, times 10,
+        add rax, rdx
+        xor edx, edx
+        mov ecx, [tick_cnt]
+        div rcx                 ; are this many ms
+.r:     ret
+
 ; tick_set: the timer's period becomes eax ms (in whole tens, 10 at least) from now. What
 ; has passed of the running period goes to tick_due, so no time is lost. Interrupts off.
+; When the running period has just ended and its interrupt waits, that one comes first.
 ; Changes rax, rcx, rdx.
 tick_set:
+        push rax
+        call .due
+        pop rax
+        jnz .r
         xor edx, edx
         mov ecx, 10
         div ecx
@@ -1445,29 +1544,26 @@ tick_set:
         jnz .w
         inc eax
 .w:     push rax
-        mov ecx, 0x390
-        call apic_rd            ; the counts left of the running period
-        mov ecx, [tick_w]
-        imul ecx, [tick_cnt]    ; of this many
-        sub ecx, eax
-        jbe .set
-        lea rax, [rcx + rcx * 4]
-        add rax, rax            ; the counts gone, times 10,
-        mov ecx, [tick_frac]
-        add rax, rcx            ; with what the last cut left over,
-        xor edx, edx
-        mov ecx, [tick_cnt]
-        div rcx                 ; are this many ms
+        call tick_run
         mov [tick_frac], edx
         add [tick_due], eax
-.set:   pop rax
+        pop rax
         mov [tick_w], eax
         lea ecx, [rax + rax * 4]
         add ecx, ecx
         mov [tick_step], ecx
         imul eax, [tick_cnt]
         mov ecx, 0x380
-        jmp apic_wr
+        call apic_wr
+        call .due               ; it ended in the moment between: its interrupt will add
+        jz .r                   ; the new period's ms, which have not passed
+        mov eax, [tick_step]
+        sub [tick_due], eax
+.r:     ret
+.due:   mov ecx, 0x210          ; the interrupts that wait, from 32 on: 32 is the timer
+        call apic_rd
+        test al, 1
+        ret
 
 ; A hardware line fired: say so with an IRQ message, and tell the 8259 we heard it. The
 ; timer's tick may come from the APIC's own timer instead (tick_apic); then tell the APIC.
@@ -2001,6 +2097,7 @@ cpu_idle:       resq 1          ; those that found the CPU asleep,
 cpu_user:       resq 1          ; and those that found it in a program
 apic_at:        resq 1          ; the local APIC: 0 none, 1 by MSR (x2APIC), else its address
 tick_apic:      resb 1          ; 1 once the timer brick lets the APIC's own timer tick
+tick_oth:       resb 1          ; 1: a brick other than linux asked since the last timer interrupt
                 alignb 4
 tick_step:      resd 1          ; the timer's period now, in ms: 10, or more while all is quiet
 tick_w:         resd 1          ; the same in tens

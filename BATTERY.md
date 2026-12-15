@@ -233,6 +233,17 @@ Why the earlier tests showed nothing: Claude Code ran during them. Two of its th
 sleep about ten times a second each, which kept the timer at 62 wake-ups a second with
 the long period allowed. `lab/tickwho.sh` names the programs that do this.
 
+An open deck cost about 0.5 W on 0.0.219: 3.25 W without, 3.75 W with, at 70 wake-ups a
+second. Linux pays 0.03 to 0.07 W for an idle Claude Code (its CPU time, October 2026).
+0.0.220 takes two causes away, counted in QEMU:
+
+| What | Before | 0.0.220 |
+|---|---|---|
+| Twenty sleeps of 100 ms, wake-ups in 2 s | 60 | 22 |
+| A stopped program (SIGSTOP), wake-ups in 3 s | 299 | 30 |
+
+The deck stops Claude Code after ten idle minutes, so the second one ran for hours.
+
 ## The USB stick: 1.4 W while its link is awake
 
 SlopOS runs from memory. The stick is read once at boot and written about once

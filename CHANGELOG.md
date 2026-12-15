@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.220 (2026-12-15)
+
+- A program's short sleep costs one wake-up of the CPU, not three. The timer's period
+  could grow only at a timer interrupt, so each sleep had its own wake-up, one 10 ms
+  later and one more to grow again. The linux brick now sets the period to the next
+  thing due as soon as no program runs. Twenty sleeps of 100 ms: 60 wake-ups, now 22.
+- A stopped program (SIGSTOP) costs none. It counted as one that runs, which kept the
+  timer at 100 wake-ups a second. The deck stops Claude Code after ten idle minutes, so
+  a laptop left alone with a deck open paid for this all the time.
+- The programs' clock is right between two ticks too, where it was up to 100 ms behind
+  when something else than the timer woke the CPU.
+- Idle cost: fewer timer wake-ups; one more read of the CPU's timer for each run of the
+  programs. Not measured on the Dell yet.
+
 ## 0.0.219 (2026-12-15)
 
 - Claude Code no longer stops for ever on the first request after some quiet minutes. The

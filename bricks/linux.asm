@@ -330,7 +330,8 @@ lx_size:
 lx_tick:                        ; wake the programs whose time has come
         mov rax, [rdi + 8]
         add rax, [lx_tbase]
-        mov [lx_now], rax
+        mov [lx_tlast], rax
+        call lx_fresh
         mov rcx, [lx_tcpdue]    ; and send again what TCP heard nothing back about
         test rcx, rcx
         jz .p0
@@ -378,21 +379,33 @@ lx_tick:                        ; wake the programs whose time has come
         lea rdx, [lx_procs + LX_PROCS * P_SIZE]
         cmp rcx, rdx
         jb .p
-        call lx_tneed
         jmp lx_kick
 
-; lx_tneed: tell the timer when this brick needs its next TICK: in 10 ms while a program
-; can run, else when the first sleeper, alarm or resend is due. With nothing due the
-; timer may take its longest period.
+; lx_fresh: rax = lx_now = the time now: the last TICK's and the ms since. A long timer
+; period would else leave the programs' clock up to 100 ms behind. It never goes back.
+lx_fresh:
+        call tick_gone
+        add rax, [lx_tlast]
+        cmp rax, [lx_now]
+        cmovb rax, [lx_now]
+        mov [lx_now], rax
+        ret
+
+; lx_tneed: no program can run: tell the timer when this brick needs its next TICK, when
+; the first sleeper, alarm or resend is due. With nothing due the timer may take its
+; longest period. A stopped program needs none.
 lx_tneed:
-        mov rax, [lx_now]
+        push rdx
+        push r8
+        push r9
+        call lx_fresh
         lea r8, [rax + 10000]   ; the first thing due
         lea rcx, [lx_procs]
         lea rdx, [lx_procs + LX_PROCS * P_SIZE]
-.p:     cmp dword [rcx + P_STATE], RUN
-        je .now
-        cmp dword [rcx + P_STATE], SLEEP
+.p:     cmp dword [rcx + P_STATE], SLEEP
         jne .n
+        test byte [rcx + P_FLAGS], 32
+        jnz .n
         mov r9, [rcx + P_WAKE]
         call .min
 .n:     add rcx, P_SIZE
@@ -407,12 +420,12 @@ lx_tneed:
         mov r9, [lx_dhdue]
         call .min
         sub r8, rax
-        ja .ms
-.now:   mov r8d, 10
-.ms:    mov eax, 10
-        cmp r8, rax
+        mov eax, 10
         cmova eax, r8d
-        jmp tick_want
+        pop r9
+        pop r8
+        pop rdx
+        jmp tick_own
 .min:   test r9, r9             ; 0: not set
         jz .m
         cmp r9, r8
@@ -1130,6 +1143,7 @@ lx_spawn:
 ; RESUME: run each program that can run, once, until it waits or yields.
 lx_run: push rbx
         mov byte [lx_rpend], 0
+        call lx_fresh
         cmp byte [lx_shold], 0  ; a save writes again the pieces that changed under it:
         je .may                 ; no program runs until the disk has the files as they
         pop rbx                 ; are at one moment (lx_fnext)
@@ -1160,7 +1174,8 @@ lx_run: push rbx
         cmp rbx, rax
         jb .p
         pop rbx
-lx_kick:                        ; if a program can run, run them again after the queue
+lx_kick:                        ; if a program can run, run them again after the queue;
+                                ; if none can, the timer may wait for the next thing due
         cmp byte [lx_rpend], 0
         jne .r
 %ifdef DESK
@@ -1176,10 +1191,11 @@ lx_kick:                        ; if a program can run, run them again after the
 .fn:    add rax, P_SIZE
         cmp rax, rcx
         jb .f
+        jmp lx_tneed
 .r:     ret
 .go:    mov byte [lx_rpend], 1
         mov eax, 10             ; a program runs: the timer ticks every 10 ms
-        call tick_want
+        call tick_own
         mov edi, RESUME
         xor esi, esi
         jmp send
@@ -11820,6 +11836,7 @@ lx_scfault:
 lx_tmfault:
         mov rax, [lx_now]
         mov [lx_tbase], rax
+        mov [lx_tlast], rax
         ret
 
 ; lx_pbricks: /proc/bricks: a line per brick, in the order they hear a message, with why
@@ -16604,6 +16621,7 @@ lx_uname_f:
         LXF EXE, "/bin/atcalls", "build/atcalls"        ; a test of the *at calls
         LXF EXE, "/bin/segv", "build/segv"      ; a test of a fault's signal
         LXF EXE, "/bin/edge", "build/edge"      ; a test of epoll's EPOLLET
+        LXF EXE, "/bin/naps", "build/naps"      ; a test of short sleeps
         LXF EXE, "/bin/modes", "build/modes"    ; a test of umask, chmod and open's mode
         LXF EXE, "/bin/creds", "build/creds"    ; a test of user ids and chroot
         LXF EXE, "/bin/chld", "build/chld"      ; a test of SIGCHLD's handler and ppoll's mask
@@ -16988,4 +17006,6 @@ lx_tzline:      resb 64         ; the log line that says the login screen's cloc
 lx_lidbl:       resd 1          ; the backlight's level from before the lid closed
 lx_lidshut:     resb 1          ; the lid was closed at the last look (lx_lid)
 lx_ecqn:        resb 1          ; on loan: how many of the controller's events the log has said
+                alignb 8
+lx_tlast:       resq 1          ; the last TICK's time, where lx_now is the time now
 section .text
