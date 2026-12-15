@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.217-blue)
+![Version](https://img.shields.io/badge/version-0.0.218-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -252,9 +252,10 @@ is the whole laptop; the gap between the two is the screen and the
 cards. `cat /proc/interrupts` shows how often each interrupt line
 has fired since boot and which brick owns it, so one read at rest
 names what wakes the CPU.
-`echo 100 > /dev/tick` lets the timer's period grow from 10 ms to
-100 ms while nothing is due, so an idle machine is woken 10 times a
-second; `echo 10 > /dev/tick` keeps it fixed, which is how it starts.
+The timer's period grows from 10 ms to 100 ms while nothing is due,
+so an idle machine is woken about 10 times a second; `echo 10 >
+/dev/tick` keeps the period fixed, and `echo 100 > /dev/tick` lets it
+grow again.
 `cat /dev/tick` gives the longest period, the one running now, and
 how often the timer has woken the CPU.
 `wifi` tells which network the machine is on and lists those the last

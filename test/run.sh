@@ -750,13 +750,13 @@ seen_re "brick serial broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again"
 # /dev/tick: the timer's period may grow to 100 ms while nothing is due. Three idle seconds
 # then take far fewer than 300 timer wake-ups, and the clock and sleep stay right.
 h1=$(date +%s.%N)
-type_line "dash -c 'echo 100 > /dev/tick; read a b c < /dev/tick; read u x < /proc/uptime; sleep 3; read d e f < /dev/tick; read v x < /proc/uptime; echo T\"\"K \$a \$((f - c)) \$u \$v; echo 10 > /dev/tick; read g h i < /dev/tick; echo T\"\"L \$g'"
+type_line "dash -c 'read z y x < /dev/tick; echo T\"\"S \$z; echo 100 > /dev/tick; read a b c < /dev/tick; read u x < /proc/uptime; sleep 3; read d e f < /dev/tick; read v x < /proc/uptime; echo T\"\"K \$a \$((f - c)) \$u \$v; echo 10 > /dev/tick; read g h i < /dev/tick; echo T\"\"L \$g'"
 seen_re "TL [0-9]+" && h2=$(date +%s.%N)
 tk=$(lines | grep -a '^TK ' | tail -1)
 python3 -c 'import sys
 m, n, u, v, h1, h2 = map(float, sys.argv[1:7])
 sys.exit(not (m == 100 and n < 120 and 2.9 < v - u < 3.4 and 2.9 < h2 - h1 < 5.5))' ${tk#TK } "$h1" "${h2:-0}" 2>/dev/null \
-    && has "TL 10" && has "tick: by " && lines | grep -aqE "tick: pid [0-9]+ woke [0-9]+" \
+    && has "TL 10" && has "TS 100" \
     && ok "with /dev/tick at 100 the timer wakes an idle CPU far less, and the clock stays right (${tk#TK }: longest period, wake-ups in 3 s, uptime before and after)" \
     || bad "with /dev/tick at 100 the timer wakes an idle CPU far less, and the clock stays right (${tk:-nothing}: longest period, wake-ups in 3 s, uptime before and after)"
 type_line "dash -c 'while read a b c; do echo I\"\"N \$a \$b \$c; done < /proc/interrupts'"

@@ -374,18 +374,6 @@ lx_tick:                        ; wake the programs whose time has come
         cmp rdx, rax
         ja .n
         mov dword [rcx + P_STATE], RUN
-        push rax                ; on loan: count the sleeps that ran out, per program
-        push rcx                ; (lx_pwk), so the log can say whose short sleeps keep
-        lea rdx, [lx_procs]     ; the timer short
-        mov rax, rcx
-        sub rax, rdx
-        xor edx, edx
-        mov ecx, P_SIZE
-        div rcx
-        lea rdx, [lx_pwk]
-        inc dword [rdx + rax * 4]
-        pop rcx
-        pop rax
 .n:     add rcx, P_SIZE
         lea rdx, [lx_procs + LX_PROCS * P_SIZE]
         cmp rcx, rdx
@@ -8426,11 +8414,6 @@ lx_hwio:
         jb .inval
         cmp eax, 1000
         ja .inval
-        push rax
-        push rdx
-        call lx_tickwho         ; on loan: the log says who kept the timer short
-        pop rdx
-        pop rax
         mov [tick_max], eax
         mov eax, 10             ; and the running period ends within 10 ms
         call tick_want
@@ -9401,76 +9384,6 @@ lx_ppci:
         pop rbx
         ret
 
-; lx_tickwho (on loan): a line in the log for each caller that asked for a tick sooner
-; than the longest period since the last write to /dev/tick: the address its call returns
-; to and how often it asked. Then the count starts anew. Changes rax rcx rdx rsi rdi.
-lx_tickwho:
-        push rbx
-        push r12
-        sub rsp, 64
-        lea rbx, [tick_who]
-        mov r12d, 8
-.l:     cmp qword [rbx], 0
-        je .n
-        mov rdi, rsp
-        mov rax, 'tick: by'
-        stosq
-        mov al, ' '
-        stosb
-        mov rax, [rbx]
-        mov ecx, 16
-        call lx_hex
-        mov al, ' '
-        stosb
-        mov eax, [rbx + 8]
-        call lx_dec
-        mov al, 10
-        stosb
-        mov rsi, rsp
-        mov rdx, rdi
-        sub rdx, rsi
-        call print
-        mov qword [rbx], 0
-        mov qword [rbx + 8], 0
-.n:     add rbx, 16
-        dec r12d
-        jnz .l
-        lea rbx, [lx_procs]     ; and each program whose sleeps ran out: its pid and
-        xor r12d, r12d          ; how often
-.q:     lea rax, [lx_pwk]
-        mov ecx, [rax + r12 * 4]
-        test ecx, ecx
-        jz .qn
-        mov dword [rax + r12 * 4], 0
-        mov [rsp + 56], ecx
-        mov rdi, rsp
-        mov rax, 'tick: pi'
-        stosq
-        mov ax, 'd '
-        stosw
-        mov eax, [rbx + P_PID]
-        call lx_dec
-        mov eax, ' wok'
-        stosd
-        mov ax, 'e '
-        stosw
-        mov eax, [rsp + 56]
-        call lx_dec
-        mov al, 10
-        stosb
-        mov rsi, rsp
-        mov rdx, rdi
-        sub rdx, rsi
-        call print
-.qn:    add rbx, P_SIZE
-        inc r12d
-        cmp r12d, LX_PROCS
-        jb .q
-        add rsp, 64
-        pop r12
-        pop rbx
-        ret
-
 ; lx_hex: write the low ecx hex digits of rax at rdi. Changes rax rcx rdx.
 lx_hex: mov rdx, rax
         shl ecx, 2              ; in bits
@@ -9672,29 +9585,13 @@ lx_batfind:
 lx_batis:       db "linux: the laptop's battery can be read", 10
 lx_batis_len    equ $ - lx_batis
 
-; lx_ecq (a test, on loan): answer the controller's events as an ACPI system does. On
-; the Dell two events waited unread for ever, and the touch key row went dim two minutes
-; after the start; under Linux, which reads them, it stays lit. When the status says an
-; event waits (bit 5), the controller is asked which one (command 0x84), and its event
-; words are read (bytes 0x07-0x08 and 0x0B-0x0C). Nothing is done with them; the log says
-; the first eight. Changes rax rbx rcx rdx.
-lx_ecq: mov edx, EC_SC
-        in al, dx
-        test al, 0x20
-        jz .r
-        call lx_ecfree
-        jc .r
-        mov al, 0x84
-        out dx, al
-        mov ecx, 20000
-.w:     in al, dx
-        test al, 1
-        jnz .got
-        dec ecx
-        jnz .w
-.r:     ret
-.got:   mov edx, EC_D
-        in al, dx               ; the event's number, 0x66 on this Dell
+; lx_ecq (a test, on loan): read the controller's event words as an ACPI system does
+; (bytes 0x07-0x08 and 0x0B-0x0C; reading clears them). On the Dell events waited unread
+; for ever, and the touch key row went dim two minutes after the start. The Dell's
+; controller never raises its "an event waits" status bit, so the words are read at each
+; battery read, with no question first. Nothing is done with them; the log says the
+; first eight that were not zero. Changes rax rbx rcx rdx.
+lx_ecq:
         push r8
         push r12
         push rsi
@@ -9708,6 +9605,7 @@ lx_ecq: mov edx, EC_SC
         call lx_ecrw
         jc .out
         or r12d, eax
+        jz .out
         cmp byte [lx_ecqn], 8
         jae .out
         inc byte [lx_ecqn]
@@ -17068,7 +16966,5 @@ lx_kaset:       resd (LX_TCBS + 1) * 3  ; the program's own quiet time, gap and 
 lx_tzline:      resb 64         ; the log line that says the login screen's clock
 lx_lidbl:       resd 1          ; the backlight's level from before the lid closed
 lx_lidshut:     resb 1          ; the lid was closed at the last look (lx_lid)
-                alignb 4
-lx_pwk:         resd LX_PROCS   ; on loan: per program, the sleeps that ran out (lx_tickwho)
 lx_ecqn:        resb 1          ; on loan: how many of the controller's events the log has said
 section .text

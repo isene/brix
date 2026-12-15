@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.218 (2026-12-15)
+
+- The timer's longest period is 100 ms from the start, where it was 10 ms. Measured on
+  the Dell at rest: 0.3 W less than with the fixed 10 ms period, and deep package sleep
+  95% of the time where it was 85%. `echo 10 > /dev/tick` gives the old way back.
+- The counters that named who kept the timer short (0.0.215, 0.0.216) are gone; they
+  answered: no brick, but the sleeps of a running Claude Code, about ten a second a thread.
+- The test for the touch key row (0.0.217) never ran on the Dell: its controller does not
+  raise the "an event waits" bit. The event words are now read at each battery read,
+  with no question first. Still a test, on loan. No test reaches it: QEMU has no controller.
+- Idle cost: four more reads of the controller each 30 s on a laptop; fewer timer wake-ups.
+
 ## 0.0.217 (2026-12-15)
 
 - A test for the laptop's touch key row, which goes dim two minutes after SlopOS starts and
