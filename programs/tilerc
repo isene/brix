@@ -32,3 +32,5 @@ ws_color_7       = #bfb1a9
 ws_color_8       = #a88c7a
 ws_color_9       = #916a51
 ws_color_10      = #fced87
+bind Ctrl+F6               exec brightnessctl s 10%-   # brightness down: the Dell's own keys send no key here
+bind Ctrl+F7               exec brightnessctl s +10%   # brightness up
