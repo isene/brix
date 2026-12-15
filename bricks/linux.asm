@@ -374,6 +374,18 @@ lx_tick:                        ; wake the programs whose time has come
         cmp rdx, rax
         ja .n
         mov dword [rcx + P_STATE], RUN
+        push rax                ; on loan: count the sleeps that ran out, per program
+        push rcx                ; (lx_pwk), so the log can say whose short sleeps keep
+        lea rdx, [lx_procs]     ; the timer short
+        mov rax, rcx
+        sub rax, rdx
+        xor edx, edx
+        mov ecx, P_SIZE
+        div rcx
+        lea rdx, [lx_pwk]
+        inc dword [rdx + rax * 4]
+        pop rcx
+        pop rax
 .n:     add rcx, P_SIZE
         lea rdx, [lx_procs + LX_PROCS * P_SIZE]
         cmp rcx, rdx
@@ -9423,6 +9435,37 @@ lx_tickwho:
 .n:     add rbx, 16
         dec r12d
         jnz .l
+        lea rbx, [lx_procs]     ; and each program whose sleeps ran out: its pid and
+        xor r12d, r12d          ; how often
+.q:     lea rax, [lx_pwk]
+        mov ecx, [rax + r12 * 4]
+        test ecx, ecx
+        jz .qn
+        mov dword [rax + r12 * 4], 0
+        mov [rsp + 56], ecx
+        mov rdi, rsp
+        mov rax, 'tick: pi'
+        stosq
+        mov ax, 'd '
+        stosw
+        mov eax, [rbx + P_PID]
+        call lx_dec
+        mov eax, ' wok'
+        stosd
+        mov ax, 'e '
+        stosw
+        mov eax, [rsp + 56]
+        call lx_dec
+        mov al, 10
+        stosb
+        mov rsi, rsp
+        mov rdx, rdi
+        sub rdx, rsi
+        call print
+.qn:    add rbx, P_SIZE
+        inc r12d
+        cmp r12d, LX_PROCS
+        jb .q
         add rsp, 64
         pop r12
         pop rbx
@@ -16962,4 +17005,6 @@ lx_kaset:       resd (LX_TCBS + 1) * 3  ; the program's own quiet time, gap and 
 lx_tzline:      resb 64         ; the log line that says the login screen's clock
 lx_lidbl:       resd 1          ; the backlight's level from before the lid closed
 lx_lidshut:     resb 1          ; the lid was closed at the last look (lx_lid)
+                alignb 4
+lx_pwk:         resd LX_PROCS   ; on loan: per program, the sleeps that ran out (lx_tickwho)
 section .text

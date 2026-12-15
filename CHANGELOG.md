@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.216 (2026-12-15)
+
+- On loan, with 0.0.215's lines: the laptop named the linux brick as the caller that keeps
+  the timer short, since some program's sleep is always about to run out. A write to
+  `/dev/tick` now also logs each program whose sleeps ran out since the last write
+  (`tick: pid N woke COUNT`). It costs one division per sleep that runs out.
+
 ## 0.0.215 (2026-12-15)
 
 - On loan, to find what keeps the timer at 100 wake-ups a second on the laptop when
