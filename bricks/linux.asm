@@ -9635,10 +9635,8 @@ lx_lid: push rax
         jz .open
         lea rsi, [lx_liddn]
         mov edx, lx_liddn_len
-        mov ecx, [rax]
-        test ecx, ecx           ; dark already: the level kept stays
-        jz .set
-        mov [lx_lidbl], ecx
+        mov ecx, [rax]          ; the level now is kept, 0 too: a screen that was
+        mov [lx_lidbl], ecx     ; dark stays dark when the lid opens
         mov dword [rax], 0
         jmp .set
 .open:  mov ecx, [lx_lidbl]
@@ -16717,8 +16715,6 @@ lx_vbusy:       resb 1          ; a write to /dev/vault waits for its answer,
 lx_vres:        resd 1          ; which is this: 0 none yet, 1 yes, else an error
 lx_vpw:         resb 64         ; the passphrase meanwhile: a count, then the bytes
 lx_bat:         resb 1          ; a Dell's battery can be read (lx_batfind)
-lx_lidshut:     resb 1          ; the lid was closed at the last look (lx_lid)
-lx_lidbl:       resd 1          ; the backlight's level from before it closed
 lx_dcr:         resb 1          ; the files' place is ciphered: the crypt brick is asked
 lx_dlock:       resb 1          ; it asks for the passphrase: keys go to no program
                 alignb 8
@@ -16920,4 +16916,6 @@ lx_kadue:       resq LX_TCBS + 1        ; per connection: when to ask a quiet ot
 lx_katry:       resd LX_TCBS + 1        ; how many times it was asked with no answer
 lx_kaset:       resd (LX_TCBS + 1) * 3  ; the program's own quiet time, gap and count, 0 for ours
 lx_tzline:      resb 64         ; the log line that says the login screen's clock
+lx_lidbl:       resd 1          ; the backlight's level from before the lid closed
+lx_lidshut:     resb 1          ; the lid was closed at the last look (lx_lid)
 section .text

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.214 (2026-12-15)
+
+- A closed lid makes the screen dark, and an open lid lights it again at the level it had.
+  SlopOS never suspends. The lid is read from the laptop's controller where the bar reads
+  the battery, every 30 s, so the screen can stay lit for up to 30 s after the lid closes.
+  It costs one more read of the controller per battery read and no wake-up of its own.
+  Not run yet: QEMU has no such controller, so the first test is a lid closed on the laptop.
+
 ## 0.0.213 (2026-12-15)
 
 - The keyboard brick no longer holds the start up. It waited for each answer from the
