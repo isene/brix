@@ -226,6 +226,10 @@ four steps, so read the difference, not the level.
 With the screen lit at 60% and the lid open, Geir read 3.25 W on 0.0.219 before he
 started Claude Code (2026-12-15). Linux's true idle at 60% was 2.7 to 3.25 W.
 
+With Claude Code open and waiting, 0.0.220 reads 3.18 and 3.21 W (60 s each, PC10 94%,
+13 timer wake-ups a second). 0.0.219 read 3.75 W and 70 a second in that state: each
+short sleep of a program cost three timer wake-ups, and costs one now.
+
 The longest period is 100 ms from the start now (`/dev/tick` still sets it). A brick
 that needs a tick sooner asks for one, so nothing waits longer than before.
 
