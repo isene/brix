@@ -407,12 +407,134 @@ bus_loop:
 .skip:  mov dword [current], -1
         cmp byte [refused], 0
         jne .say
-.on:    inc ebx
+.on:    cmp byte [booted], 0    ; at boot: show what the bricks started so far said
+        jne .nx
+        call boot_show
+.nx:    inc ebx
         cmp ebx, NBRICKS
         jb .next
+        mov byte [booted], 1    ; the first message, START, has been to every brick
         jmp bus_loop
 .say:   call refuse_say
         jmp .on
+
+; boot_show: at boot, when brick ebx has started. The lines the bricks print while they
+; start wait in the queue behind START, so on a slow start the screen stayed empty for
+; seconds and then showed them all at once. This hands the TEXT messages in the queue to
+; the bricks that have started and hear them, now, and marks them as shown. Then it draws
+; one toy brick along the screen's bottom for each brick started so far.
+BUS_SHOWN equ 31                ; a message type no brick hears
+boot_show:
+        push rbx
+        push r12
+        push r13
+        mov r12d, ebx
+        mov r13d, [q_head]
+.more:  cli
+        cmp r13d, [q_tail]
+        je .draw
+        mov eax, r13d
+        inc r13d
+        and r13d, Q_LEN - 1
+        shl eax, 5
+        lea rsi, [queue + rax]
+        cmp dword [rsi], TEXT
+        jne .more
+        lea rdi, [msg2]
+        mov ecx, 4
+        cld
+        rep movsq
+        mov dword [rsi - 32], BUS_SHOWN
+        sti
+        xor ebx, ebx
+.next:  cmp byte [unplugged + rbx], 0
+        jne .skip
+        mov eax, ebx
+        shl eax, 4
+        mov eax, [manifests + rax]
+        bt eax, TEXT
+        jnc .skip
+        mov [current], ebx
+        mov dword [wd_ticks], 0
+        call wall
+        lea rdi, [msg2]
+        call [bricks + rbx*8]
+.skip:  mov dword [current], -1
+        inc ebx
+        cmp ebx, r12d
+        jbe .next
+        jmp .more
+.draw:  sti
+        cmp qword [fb_base], 0
+        je .r
+        mov eax, [fb_w]         ; each brick's width: the screen's, shared by all
+        xor edx, edx
+        mov ecx, NBRICKS
+        div ecx
+        mov r13d, eax
+        cmp eax, 16
+        jb .r
+        xor ebx, ebx
+.one:   mov eax, ebx            ; its colour, one of six in turn
+        xor edx, edx
+        mov ecx, 6
+        div ecx
+        lea rax, [boot_inks]
+        mov eax, [rax + rdx * 4]
+        cmp dword [fb_fmt], 0
+        jne .ink
+        bswap eax               ; this screen wants red in the low byte
+        shr eax, 8
+.ink:   mov r8d, r13d           ; the body: half as high as wide, a gap of 2 at each side
+        imul r8d, ebx
+        add r8d, 2
+        lea r10d, [r13 - 4]
+        mov r11d, r13d
+        shr r11d, 1
+        mov r9d, [fb_h]
+        sub r9d, r11d
+        call .fill
+        mov r8d, r13d           ; the stud on top: half as wide, a fifth as high
+        imul r8d, ebx
+        mov ecx, r13d
+        shr ecx, 2
+        add r8d, ecx
+        mov r10d, r13d
+        shr r10d, 1
+        mov r11d, r13d
+        shr r11d, 1
+        mov r9d, [fb_h]
+        sub r9d, r11d
+        mov r11d, r13d
+        mov ecx, 10
+        push rax
+        mov eax, r11d
+        xor edx, edx
+        div ecx
+        mov r11d, eax
+        pop rax
+        sub r9d, r11d
+        call .fill
+        inc ebx
+        cmp ebx, r12d
+        jbe .one
+.r:     pop r13
+        pop r12
+        pop rbx
+        ret
+.fill:  mov edi, r9d            ; r11d lines of r10d pixels in colour eax, from r8d, r9d
+        imul edi, [fb_pitch]
+        add edi, r8d
+        mov rcx, [fb_base]
+        lea rdi, [rcx + rdi * 4]
+        mov ecx, r10d
+        cld
+        rep stosd
+        inc r9d
+        dec r11d
+        jnz .fill
+        ret
+boot_inks:      dd 0xD01012, 0xF5CD2F, 0x0055BF, 0x237841, 0xFE8A18, 0xF4F4F4
 
 ; swap_apply: brick swap_due - 1 takes over, as brick_swap took it in: its entry and its
 ; manifest from the header, then START with its memory back to zeros, or SWAP with its
@@ -1907,6 +2029,8 @@ pd_high:        resq 512
 pt_high:        resq 512 * IMG_MAX
 pd_low:         resq 512
 msg:            resb 32         ; the message being handed out
+msg2:           resb 32         ; and the line boot_show hands out meanwhile
+booted:         resb 1          ; 1 once START has been to every brick
 queue:          resb Q_LEN * 32
 idt:            resb 49 * 16
 mm_buf:         resb MM_MAX

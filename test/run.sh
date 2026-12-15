@@ -155,6 +155,11 @@ for _ in $(seq 50); do mib=$(lines | grep -oE '^[0-9]+ MiB of memory$' | grep -o
 [ "${mib:-0}" -gt 200 ] && ok "mem counts the memory (${mib} MiB)" || bad "mem counts the memory (${mib:-none})"
 keys e c h o spc shift-k b d ret
 seen "Kbd" && ok "the PS/2 keyboard types, Shift too" || bad "the PS/2 keyboard types, Shift too"
+# at boot the base shows each brick's lines as it starts, and draws one toy brick per
+# started brick along the screen's bottom: the first is red
+row=$(ink "$T/r.ppm" d01012 -40)
+[ "$row" -gt 500 ] && ok "the start draws a row of toy bricks, one per brick ($row red pixels)" \
+    || bad "the start draws a row of toy bricks, one per brick ($row red pixels)"
 before=$(ink "$T/a.ppm")
 type_line clear
 sleep 0.5

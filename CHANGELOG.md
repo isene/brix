@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.212 (2026-12-15)
+
+- The start shows what it does. The lines the bricks print while they start waited in the
+  queue until every brick had started, so on the laptop the screen stayed plain blue for nine
+  seconds and then showed them all at once. The base now hands each brick's lines to the
+  screen as soon as that brick has started, and draws one toy brick per started brick along
+  the screen's bottom.
+
 ## 0.0.211 (2026-12-15)
 
 - Fix: the wifi brick takes a new group key from the network. A network hands its stations a
