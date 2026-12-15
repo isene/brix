@@ -1417,7 +1417,28 @@ apic_rd:
 tick_want:
         cmp byte [tick_apic], 0
         je .r
-        pushfq
+        cmp eax, [tick_max]     ; on loan: who asks for a tick sooner than the longest
+        jae .nw                 ; period, by the address the call returns to (tick_who).
+        push rcx                ; Cold while the period is fixed: no ask is below 10 ms
+        push rdx
+        push rsi
+        mov rdx, [rsp + 24]
+        lea rsi, [tick_who]
+        mov ecx, 8
+.wl:    cmp [rsi], rdx
+        je .wf
+        cmp qword [rsi], 0
+        je .wn
+        add rsi, 16
+        dec ecx
+        jnz .wl
+        jmp .wd
+.wn:    mov [rsi], rdx
+.wf:    inc qword [rsi + 8]
+.wd:    pop rsi
+        pop rdx
+        pop rcx
+.nw:    pushfq
         cli
         cmp eax, [tick_ask]
         jae .a
@@ -2012,6 +2033,8 @@ tick_frac:      resd 1          ; what a cut period left over, in tenths of a co
 tick_irqs:      resd 1          ; how often the timer has woken the CPU
 irq_cnt:        resd 17         ; how often each line has fired: 0 to 15, and a card's own
 mw_hint:        resd 1          ; what MWAIT is told: the deepest C-state
+                alignb 8
+tick_who:       resq 16         ; on loan: 8 callers of tick_want and how often each asked
 mw_on:          resb 1          ; 1 when the CPU has MWAIT
 mw_line:        resb 48         ; what mw_say says
 tss:            resb 104

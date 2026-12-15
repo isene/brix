@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.215 (2026-12-15)
+
+- On loan, to find what keeps the timer at 100 wake-ups a second on the laptop when
+  `/dev/tick` allows 100 ms: a write to `/dev/tick` puts a line in the log for each caller
+  that asked for a sooner tick since the last write (`tick: by ADDRESS COUNT`). It costs
+  nothing while the period is fixed at 10 ms, which is how SlopOS starts.
+
 ## 0.0.214 (2026-12-15)
 
 - A closed lid makes the screen dark, and an open lid lights it again at the level it had.

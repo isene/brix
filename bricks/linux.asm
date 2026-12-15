@@ -8414,6 +8414,11 @@ lx_hwio:
         jb .inval
         cmp eax, 1000
         ja .inval
+        push rax
+        push rdx
+        call lx_tickwho         ; on loan: the log says who kept the timer short
+        pop rdx
+        pop rax
         mov [tick_max], eax
         mov eax, 10             ; and the running period ends within 10 ms
         call tick_want
@@ -9380,6 +9385,45 @@ lx_ppci:
         cmp ebx, r13d
         jb .slot
 .out:   pop r13
+        pop r12
+        pop rbx
+        ret
+
+; lx_tickwho (on loan): a line in the log for each caller that asked for a tick sooner
+; than the longest period since the last write to /dev/tick: the address its call returns
+; to and how often it asked. Then the count starts anew. Changes rax rcx rdx rsi rdi.
+lx_tickwho:
+        push rbx
+        push r12
+        sub rsp, 64
+        lea rbx, [tick_who]
+        mov r12d, 8
+.l:     cmp qword [rbx], 0
+        je .n
+        mov rdi, rsp
+        mov rax, 'tick: by'
+        stosq
+        mov al, ' '
+        stosb
+        mov rax, [rbx]
+        mov ecx, 16
+        call lx_hex
+        mov al, ' '
+        stosb
+        mov eax, [rbx + 8]
+        call lx_dec
+        mov al, 10
+        stosb
+        mov rsi, rsp
+        mov rdx, rdi
+        sub rdx, rsi
+        call print
+        mov qword [rbx], 0
+        mov qword [rbx + 8], 0
+.n:     add rbx, 16
+        dec r12d
+        jnz .l
+        add rsp, 64
         pop r12
         pop rbx
         ret
