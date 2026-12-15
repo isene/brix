@@ -1482,6 +1482,8 @@ irq:    push rax
         push r11
         mov esi, [rsp + 72]
         sub esi, 32
+        lea rax, [irq_cnt]      ; count it by line, for /proc/interrupts
+        inc dword [rax + rsi * 4]
         mov edi, IRQ
         call post
         test esi, esi
@@ -2008,6 +2010,7 @@ tick_due:       resd 1          ; ms that passed and are not sent as TICKs yet
 tick_cnt:       resd 1          ; the APIC timer's counts in 10 ms
 tick_frac:      resd 1          ; what a cut period left over, in tenths of a count
 tick_irqs:      resd 1          ; how often the timer has woken the CPU
+irq_cnt:        resd 17         ; how often each line has fired: 0 to 15, and a card's own
 mw_hint:        resd 1          ; what MWAIT is told: the deepest C-state
 mw_on:          resb 1          ; 1 when the CPU has MWAIT
 mw_line:        resb 48         ; what mw_say says

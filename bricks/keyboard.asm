@@ -137,10 +137,14 @@ keyboard:
         call .ready
         mov al, ah
         out 0x60, al
-.byte:  mov ecx, 1 << 16        ; al = the next byte from the chip, or 0 if none comes
-.bw:    in al, 0x64
-        test al, 1
-        jnz .bgot
+.byte:  mov ecx, 1000           ; al = the next byte from the chip, or 0 if none comes
+.bw:    in al, 0x64             ; within about 0.1 s. It looks every 0.1 ms and no more
+        test al, 1              ; often: on the Dell one look at this port takes long,
+        jnz .bgot               ; and 65536 of them held the start up for seconds
+        mov edx, 100
+.bp:    out 0x80, al            ; port 0x80 takes about a microsecond to answer
+        dec edx
+        jnz .bp
         dec ecx
         jnz .bw
         xor eax, eax

@@ -759,6 +759,10 @@ sys.exit(not (m == 100 and n < 120 and 2.9 < v - u < 3.4 and 2.9 < h2 - h1 < 5.5
     && has "TL 10" \
     && ok "with /dev/tick at 100 the timer wakes an idle CPU far less, and the clock stays right (${tk#TK }: longest period, wake-ups in 3 s, uptime before and after)" \
     || bad "with /dev/tick at 100 the timer wakes an idle CPU far less, and the clock stays right (${tk:-nothing}: longest period, wake-ups in 3 s, uptime before and after)"
+type_line "dash -c 'while read a b c; do echo I\"\"N \$a \$b \$c; done < /proc/interrupts'"
+seen_re "IN 0: [0-9]+ timer" && seen_re "IN 1: [0-9]+ keyboard" \
+    && ok "/proc/interrupts counts each interrupt line and names its brick" \
+    || bad "/proc/interrupts counts each interrupt line and names its brick"
 type_line "dash -c 'read u x < /proc/uptime; echo UP1 \${u%.*}'"
 seen_re "UP1 [0-9]+" && u1=$(lines | grep -a '^UP1 ' | tail -1) && u1=${u1#UP1 }
 printf '\002' >&3            # the test image's timer brick breaks on Ctrl-B; Ctrl-U

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.213 (2026-12-15)
+
+- The keyboard brick no longer holds the start up. It waited for each answer from the
+  keyboard chip by looking at the chip's port 65536 times. On the laptop one look takes long,
+  so a mouse that never answered cost seconds: the 0.0.212 start screen stood with two toy
+  bricks for half of the wait. It now looks every 0.1 ms, for 0.1 s at most.
+- `/proc/interrupts`: a line per interrupt line that has fired since boot, with its count
+  and the brick that owns it (`0: 5123 timer`, `16: 88 wifi`). One read at rest shows who
+  wakes the CPU. Cost: one add per interrupt.
+
 ## 0.0.212 (2026-12-15)
 
 - The start shows what it does. The lines the bricks print while they start waited in the

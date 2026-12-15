@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.212-blue)
+![Version](https://img.shields.io/badge/version-0.0.213-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -248,7 +248,9 @@ seconds (its cores and its graphics apart), and how much of that time
 the chip and this core slept, by depth. It is a dash script that reads
 `/proc/power`, the CPU's own counters. The battery's number in the bar
 is the whole laptop; the gap between the two is the screen and the
-cards.
+cards. `cat /proc/interrupts` shows how often each interrupt line
+has fired since boot and which brick owns it, so one read at rest
+names what wakes the CPU.
 `echo 100 > /dev/tick` lets the timer's period grow from 10 ms to
 100 ms while nothing is due, so an idle machine is woken 10 times a
 second; `echo 10 > /dev/tick` keeps it fixed, which is how it starts.

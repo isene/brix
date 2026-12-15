@@ -8173,15 +8173,15 @@ lx_fread:                       ; a built-in file: rax = it, rsi = buf, rdx = n
 ; first 256 bytes of each; the rest is in /dev/mem). A read or write of 1, 2, 4 or 8
 ; bytes at an address that size divides is one access that wide, as device registers
 ; want; /dev/mem copies other sizes a byte at a time. Every program may use them, as root may on Linux.
-HW_MEM   equ 24                 ; the /proc numbers (F_A) of these files
-HW_MSR   equ 25
-HW_PORT  equ 26
-HW_BOOT  equ 27
-HW_PCI   equ 28
-HW_BRICK equ 29                 ; /dev/brick: tools/swap writes a new brick here
-HW_WIFI  equ 30                 ; /dev/wifi: the network's name; a write joins anew
-HW_TICK  equ 31                 ; /dev/tick: the timer's longest period in ms; a write sets it
-HW_NVME  equ 32                 ; /dev/nvme: the laptop's own disk, whole, for reading only
+HW_MEM   equ 25                 ; the /proc numbers (F_A) of these files
+HW_MSR   equ 26
+HW_PORT  equ 27
+HW_BOOT  equ 28
+HW_PCI   equ 29
+HW_BRICK equ 30                 ; /dev/brick: tools/swap writes a new brick here
+HW_WIFI  equ 31                 ; /dev/wifi: the network's name; a write joins anew
+HW_TICK  equ 32                 ; /dev/tick: the timer's longest period in ms; a write sets it
+HW_NVME  equ 33                 ; /dev/nvme: the laptop's own disk, whole, for reading only
 LX_SWTXT equ 51                 ; what a read of /dev/brick gives: three hex numbers
 HW_IO    equ 0xFFFF820000000000 ; where /dev/mem shows a GiB, uncached (PML4 slot 260)
 LX_BOOTB equ 65536              ; /dev/boot: the most one call reads or writes
@@ -8720,7 +8720,50 @@ lx_proctab: dq lx_pmem, lx_pstat, lx_pload, lx_pup, lx_pps, lx_ppcomm, lx_ppstat
         dq lx_ppstatus, lx_pmodes, lx_pbricks, lx_plog, lx_ppci, lx_presolv, lx_parp
         dq lx_pnl, lx_pbcap, lx_pbstat, lx_pbnow, lx_pbcur, lx_pbvolt, lx_pbac
         dq linux.ret            ; 22, /dev/vault: nothing to read (lx_vwrite)
-        dq lx_ppower
+        dq lx_ppower, lx_pints
+
+; lx_pints: /proc/interrupts: a line per interrupt line that has fired since boot: its
+; number, how often, and the bricks that may open it. Line 16 is a card's own message.
+lx_pints:
+        push rbx
+        push r12
+        xor ebx, ebx
+.l:     lea rax, [irq_cnt]
+        mov r12d, [rax + rbx * 4]
+        test r12d, r12d
+        jz .n
+        mov eax, ebx
+        call lx_dec
+        mov ax, ': '
+        stosw
+        mov eax, r12d
+        call lx_dec
+        lea rsi, [brick_names]
+        xor edx, edx
+.b:     mov eax, edx
+        shl eax, 4
+        lea rcx, [manifests]
+        mov eax, [rcx + rax + 8]
+        movzx ecx, byte [rsi]
+        inc rsi
+        bt eax, ebx
+        jnc .skip
+        mov al, ' '
+        stosb
+        rep movsb
+        jmp .nx
+.skip:  add rsi, rcx
+.nx:    inc edx
+        cmp edx, NBRICKS
+        jb .b
+        mov al, 10
+        stosb
+.n:     inc ebx
+        cmp ebx, 17
+        jb .l
+        pop r12
+        pop rbx
+        ret
 
 ; lx_ppower: /proc/power: the CPU's own counters, a name and a number in hex a line, for
 ; `watts`. pkg, cores and gpu count energy: a joule is 2^(bits 8-12 of unit) steps.
@@ -16489,6 +16532,7 @@ lx_uname_f:
         LXDEV FT_PROC + 11 * 256, "/proc/log"
         LXDEV FT_PROC + 12 * 256, "/proc/pci"
         LXDEV FT_PROC + 23 * 256, "/proc/power"
+        LXDEV FT_PROC + 24 * 256, "/proc/interrupts"
         LXF DIR, "/proc/net"
         LXDEV FT_PROC + 14 * 256, "/proc/net/arp"
         LXF DIR, "/sys"                 ; the one screen, which astro sizes the wallpaper to
