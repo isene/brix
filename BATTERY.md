@@ -223,6 +223,9 @@ four steps, so read the difference, not the level.
 | 100 ms | 3.31 W | 95% | 954 |
 | 10 ms | 3.60 W | 85% | 6000 |
 
+With the screen lit at 60% and the lid open, Geir read 3.25 W on 0.0.219 before he
+started Claude Code (2026-12-15). Linux's true idle at 60% was 2.7 to 3.25 W.
+
 The longest period is 100 ms from the start now (`/dev/tick` still sets it). A brick
 that needs a tick sooner asks for one, so nothing waits longer than before.
 
