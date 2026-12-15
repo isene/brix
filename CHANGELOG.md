@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.217 (2026-12-15)
+
+- A test for the laptop's touch key row, which goes dim two minutes after SlopOS starts and
+  stays lit under Linux. On SlopOS two events of the laptop's controller waited unread for
+  ever. The linux brick now answers them as an ACPI system does, where the bar reads the
+  battery (every 30 s): it asks which event waits and reads the event words. The log says
+  the first eight. Nothing is done with the events yet. QEMU has no such controller, so
+  the first test is the laptop.
+
 ## 0.0.216 (2026-12-15)
 
 - On loan, with 0.0.215's lines: the laptop named the linux brick as the caller that keeps

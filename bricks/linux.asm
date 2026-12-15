@@ -9672,6 +9672,68 @@ lx_batfind:
 lx_batis:       db "linux: the laptop's battery can be read", 10
 lx_batis_len    equ $ - lx_batis
 
+; lx_ecq (a test, on loan): answer the controller's events as an ACPI system does. On
+; the Dell two events waited unread for ever, and the touch key row went dim two minutes
+; after the start; under Linux, which reads them, it stays lit. When the status says an
+; event waits (bit 5), the controller is asked which one (command 0x84), and its event
+; words are read (bytes 0x07-0x08 and 0x0B-0x0C). Nothing is done with them; the log says
+; the first eight. Changes rax rbx rcx rdx.
+lx_ecq: mov edx, EC_SC
+        in al, dx
+        test al, 0x20
+        jz .r
+        call lx_ecfree
+        jc .r
+        mov al, 0x84
+        out dx, al
+        mov ecx, 20000
+.w:     in al, dx
+        test al, 1
+        jnz .got
+        dec ecx
+        jnz .w
+.r:     ret
+.got:   mov edx, EC_D
+        in al, dx               ; the event's number, 0x66 on this Dell
+        push r8
+        push r12
+        push rsi
+        push rdi
+        mov bl, 0x0B
+        call lx_ecrw
+        jc .out
+        mov r12d, eax
+        shl r12d, 16
+        mov bl, 0x07
+        call lx_ecrw
+        jc .out
+        or r12d, eax
+        cmp byte [lx_ecqn], 8
+        jae .out
+        inc byte [lx_ecqn]
+        sub rsp, 64
+        mov rdi, rsp
+        lea rsi, [lx_ecqis]
+        mov ecx, lx_ecqis_len
+        rep movsb
+        mov eax, r12d
+        mov ecx, 8
+        call lx_hex
+        mov al, 10
+        stosb
+        mov rsi, rsp
+        mov rdx, rdi
+        sub rdx, rsi
+        call print
+        add rsp, 64
+.out:   pop rdi
+        pop rsi
+        pop r12
+        pop r8
+        ret
+lx_ecqis:       db "linux: the controller's events were read: "
+lx_ecqis_len    equ $ - lx_ecqis
+
 ; lx_lid: the lid, looked at where the bar reads the battery (every 30 s), so it costs no
 ; wake-up of its own. A closed lid makes the screen dark and nothing more; SlopOS never
 ; suspends. Bit 4 of the controller's byte 0 is 1 while the lid is open (Dell's _LID).
@@ -9687,6 +9749,7 @@ lx_lid: push rax
         push rdi
         cmp byte [lx_bat], 0    ; only where the battery's controller answered
         je .r
+        call lx_ecq
         xor ebx, ebx
         call lx_ecrd
         jc .r
@@ -17007,4 +17070,5 @@ lx_lidbl:       resd 1          ; the backlight's level from before the lid clos
 lx_lidshut:     resb 1          ; the lid was closed at the last look (lx_lid)
                 alignb 4
 lx_pwk:         resd LX_PROCS   ; on loan: per program, the sleeps that ran out (lx_tickwho)
+lx_ecqn:        resb 1          ; on loan: how many of the controller's events the log has said
 section .text
