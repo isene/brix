@@ -27,7 +27,8 @@ it: a key login gets bare on a terminal of its own. When the boot disk
 brings `/etc/rc`, `/bin/sh` runs it at boot, so a stick can start sshd.
 
 It started as a question: can Claude Code write a working OS? The name is
-a joke on the "AI slop" fight. It does not try to save battery.
+a joke on the "AI slop" fight. At rest it draws about what Linux draws on the
+same laptop ([BATTERY.md](BATTERY.md)).
 
 It is pure NASM assembly: no C, no libc, no linker. NASM writes the UEFI
 file header itself.
