@@ -274,7 +274,9 @@ qt_rc6: cmp r8w, 0x8086
         mov [qt_mmio], rsi
         call qt_wm
         call qt_demand
-        call qt_dmc
+%ifndef NODMC                   ; nasm -dNODMC or -dNOWELLS: a test image without the
+        call qt_dmc             ; firmware load, or with it but the sections left on. On
+%endif                          ; loan, to find what dims the laptop's touch key row
         call qt_psr
         call qt_light
         mov eax, [rsi + QT_RC6CNT]
@@ -565,7 +567,9 @@ qt_dmc: push rbx
 .end:   test r10d, r10d
         jz .out
         mov rsi, r12
+%ifndef NOWELLS
         call qt_wells
+%endif
         or dword [r12 + QT_DMCP], 1
         or dword [r12 + QT_DCDBG], 3
         mov dword [r12 + QT_DCEN], 2
