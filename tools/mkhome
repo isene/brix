@@ -243,7 +243,7 @@ if (( ${#decks[@]} )); then     # a Claude Code session of yours, to go on with 
     {
         echo "# made by tools/mkhome --deck, for tools/slopsync"
         echo "$o/etc/alias => /etc/alias"
-        printf '!%s\n' build/ target/ __pycache__/ node_modules/ '*.img' '*.efi' '*.o'
+        printf '!%s\n' build/ target/ __pycache__/ node_modules/ synced/ '*.img' '*.efi' '*.o'
         for f in .credentials.json settings.json statusline.sh hooks skills output-styles phrasebook.txt battery.md CLAUDE.md; do
             [[ -e ~/.claude/$f ]] && echo "$HOME/.claude/$f => /home/slop/.claude/$f"
         done
