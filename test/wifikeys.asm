@@ -1,7 +1,9 @@
 ; wifikeys: the wifi brick's wf_eapol on this machine, for test/wifikeys.py. Reads the
 ; card's and the network's addresses, the network's cipher, the PMK, our nonce, then
 ; message 1 and message 3 (each after its length); writes message 2 and message 4 (each
-; after its length, then the state after it) and the two SEC_KEY_CMDs.
+; after its length, then the state after it) and the two SEC_KEY_CMDs. Then, on the
+; network, a message with a new group key: writes the answer and its state, the frame's
+; flags, the group's SEC_KEY_CMD, the key's number and the count of frames to all.
 BITS 64
 DEFAULT ABS
 %include "types.inc"
@@ -53,6 +55,7 @@ _start:
         movzx ecx, word [rsi]
         add rsi, 2
         lea rdi, [rsi + rcx]
+        mov [m3p], rdi
         mov byte [wf_state], WF_END - 2 ; the row that waits for key messages
         call wf_eapol
         mov edx, 1
@@ -61,6 +64,29 @@ _start:
         mov rdi, rbx
         mov ecx, 160
         rep movsb
+        mov rbx, rdi
+        ; a new group key, on the network
+        mov rsi, [m3p]
+        movzx ecx, word [rsi]
+        add rsi, 2
+        lea rdi, [rsi + rcx]
+        mov byte [wf_state], WF_ON
+        mov byte [wf_aprsn], 1
+        mov qword [wf_gpn], 77
+        call wf_rekey
+        mov edx, 2
+        call take
+        mov ax, [wf_txb + 2 * 2048 + 6]
+        mov [rbx], ax
+        add rbx, 2
+        lea rsi, [wf_gtkx]
+        mov rdi, rbx
+        mov ecx, 80
+        rep movsb
+        mov al, [wf_gid]
+        stosb
+        mov rax, [wf_gpn]
+        stosq
         mov rbx, rdi
         mov eax, 1
         mov edi, 1

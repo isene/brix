@@ -2082,6 +2082,37 @@ wf_eapol:
         and edx, 0x1040                 ; it puts keys in, and its key data is wrapped
         cmp edx, 0x1040
         jne .r
+        call wf_gkey
+        jc .bad
+        lea rdi, [wf_ptkx]              ; and for the pair's: number 0, CCMP, the TK
+        mov dword [rdi], 1
+        mov dword [rdi + 4], 1
+        mov dword [rdi + 12], 2
+        lea rsi, [wf_ptk + 32]
+        add rdi, 16
+        mov ecx, 16
+        rep movsb
+        mov eax, 0x030A                 ; message 4: a MIC, secure, the pair's key
+        xor ecx, ecx
+        xor edx, edx
+        call wf_eapo
+        inc byte [wf_state]             ; on to the next row
+        mov edx, 0x0518
+        mov ecx, 80
+        lea rsi, [wf_ptkx]
+        xor r9d, r9d
+        jmp wf_send
+.bad:   mov byte [wf_state], WF_END
+        lea rdi, [wf_line]
+        call wf_txt
+        jmp wf_say
+.r:     ret
+
+; wf_gkey: the key message at rsi (ecx bytes, its counter in r9) brings a group key:
+; check its MIC, unwrap its key data with the KEK, and fill wf_gtkx, the firmware's
+; command for that key. Carry set, with a line at rsi, when the MIC or the key data is
+; wrong.
+wf_gkey:
         mov rax, [rsi + 81]             ; its MIC, with 0s in its place for the check
         mov [wf_mic], rax
         mov rax, [rsi + 89]
@@ -2141,38 +2172,78 @@ wf_eapol:
         movzx eax, byte [rsi + 6]
         and eax, 3
         mov [rdi + 8], eax
+        mov [wf_gid], al                ; frames to all name the key they use by it
         mov dword [rdi + 12], 0x42
         add rsi, 8
         add rdi, 16
         mov ecx, 16
         rep movsb
-        lea rdi, [wf_ptkx]              ; and for the pair's: number 0, CCMP, the TK
-        mov dword [rdi], 1
-        mov dword [rdi + 4], 1
-        mov dword [rdi + 12], 2
-        lea rsi, [wf_ptk + 32]
-        add rdi, 16
-        mov ecx, 16
-        rep movsb
-        mov eax, 0x030A                 ; message 4: a MIC, secure, the pair's key
+        clc
+        ret
+.badmic:
+        lea rsi, [wf_badmic]
+        stc
+        ret
+.badkey:
+        lea rsi, [wf_badkey]
+        stc
+        ret
+
+; wf_rekey: a key message at rsi, up to rdi, while the card is on the network. A network
+; gives its stations a new group key now and then (group message 1 of 2). Check it,
+; give the firmware the key (SEC_KEY_CMD), start the numbers of frames to all anew, and
+; answer with message 2, ciphered as all frames are by now. A card that does not take
+; the key can no longer read frames to all, such as a question for its address (ARP),
+; and the network stops reaching it. Anything else is left alone.
+wf_rekey:
+        cmp byte [wf_aprsn], 0
+        je .r
+        lea rax, [rsi + 99]
+        cmp rax, rdi
+        ja .r
+        movzx ecx, word [rsi + 2]       ; the length it gives, big endian,
+        xchg cl, ch
+        add ecx, 4
+        lea rax, [rsi + rcx]
+        cmp rax, rdi
+        ja .r
+        movzx edx, word [rsi + 97]      ; and its key data's
+        xchg dl, dh
+        add edx, 99
+        cmp edx, ecx
+        ja .r
+        cmp byte [rsi + 1], 3           ; a key
+        jne .r
+        movzx edx, word [rsi + 5]       ; its key info: wrapped key data, secure, a MIC,
+        xchg dl, dh                     ; wants an answer, and not the pair's key
+        and edx, 0x1388
+        cmp edx, 0x1380
+        jne .r
+        mov r9, [rsi + 9]               ; its counter: above the last one taken
+        mov rax, r9
+        bswap rax
+        mov rdx, [wf_rc]
+        bswap rdx
+        cmp rax, rdx
+        jbe .r
+        call wf_gkey
+        jc .r
+        xor eax, eax
+        mov [wf_gpn], rax
+        lea rsi, [wf_newkey]
+        lea rdi, [wf_line]
+        call wf_txt
+        call wf_say
+        mov byte [wf_ekc], 1
+        mov eax, 0x0302                 ; message 2: a MIC, secure, the group's key
         xor ecx, ecx
         xor edx, edx
         call wf_eapo
-        inc byte [wf_state]             ; on to the next row
         mov edx, 0x0518
         mov ecx, 80
-        lea rsi, [wf_ptkx]
+        lea rsi, [wf_gtkx]
         xor r9d, r9d
         jmp wf_send
-.badmic:
-        lea rsi, [wf_badmic]
-        jmp .bad
-.badkey:
-        lea rsi, [wf_badkey]
-.bad:   mov byte [wf_state], WF_END
-        lea rdi, [wf_line]
-        call wf_txt
-        jmp wf_say
 .r:     ret
 
 ; wf_eapo: send a key message to the network: key info eax, the nonce at rdx (0: none),
@@ -2183,8 +2254,11 @@ wf_eapo:
         push rcx
         push rdx
         mov ebx, eax
-        mov eax, 0x0108                 ; data, to the network
-        lea rdi, [wf_frm]
+        mov eax, 0x0108                 ; data, to the network,
+        cmp byte [wf_ekc], 0
+        je .hd
+        mov eax, 0x4108                 ; ciphered once the card is on it
+.hd:    lea rdi, [wf_frm]
         call wf_hdr
         mov rax, 0x8E8800000003AAAA     ; LLC and SNAP, then EAPOL
         stosq
@@ -2235,7 +2309,17 @@ wf_eapo:
         mov rcx, rbx
         sub rcx, rsi
         pop rbx
-        jmp wf_tx
+        cmp byte [wf_ekc], 0
+        je wf_tx
+        mov byte [wf_ekc], 0
+        call wf_txbuf                   ; as wf_tx, but the firmware ciphers it with the
+        push rcx                        ; pair's key
+        cld
+        rep movsb
+        pop rcx
+        mov edx, 1
+        mov eax, WF_RATE
+        jmp wf_txgo
 
 ; wf_keyed: the firmware took both keys: the card is on the network.
 wf_keyed:
@@ -2581,8 +2665,13 @@ wf_in:  mov al, [rdi]
         shl r9, 16
         or r9, rax
         test r11, r11
-        jnz .pn
+        jnz .grp
         lea r11, [wf_pn + r8 * 8]
+        jmp .pn
+.grp:   movzx eax, byte [rdi + rdx + 3] ; to all: under the group key in use now (a frame
+        shr eax, 6                      ; under the one before must not move its numbers)
+        cmp al, [wf_gid]
+        jne .r
 .pn:    cmp r9, [r11]
         ja .new
         jb .old
@@ -2652,6 +2741,8 @@ wf_in:  mov al, [rdi]
         ja .r
         cmp word [rdi + rdx + 4], 0
         jne .r
+        cmp word [rdi + rdx + 6], 0x8E88        ; a key message: for this brick
+        je .key
         mov r8d, [wf_ethw]
         inc dword [wf_ethw]
         inc dword [wf_lent]
@@ -2682,6 +2773,13 @@ wf_in:  mov al, [rdi]
         xor r8d, r8d
         jmp send
 .r:     ret
+.key:   test byte [rdi + 4], 1          ; only one to this card alone, ciphered
+        jnz .r
+        test byte [rdi + 1], 0x40
+        jz .r
+        lea rsi, [rdi + rdx + 8]
+        lea rdi, [rsi + rcx]
+        jmp wf_rekey
 
 ; wf_ap: a frame heard while joining, at rdi (ecx bytes; rsi = the packet). Answers from
 ; the network to this card become events for wf_event: 0xF0B0 it said yes to the hello,
@@ -3303,6 +3401,7 @@ wf_cant:        db "wifi: this brick joins open and WPA2 networks only", 0
 wf_badmic:      db "wifi: the network's third key message failed its check (MIC)", 0
 wf_badkey:      db "wifi: the group key in the network's third key message did not unwrap", 0
 wf_keys:        db "wifi: connected; the card has the WPA2 keys", 0
+wf_newkey:      db "wifi: the network gave a new group key", 0
 %ifdef TEST
 wf_sumok:       db "wifi: the WPA2 sums are right", 0
 wf_sumbad:      db "wifi: the WPA2 sums are WRONG", 0
@@ -3459,4 +3558,6 @@ wf_redo:        resb 1          ; 1: a new /etc/wifi came while busy: stop, then
 wf_ftry:        resb 1          ; 1: the join under way asked for the fast modes
 wf_rxb:         resq 1                  ; the buffer wf_buffer reads
 wf_rxo:         resd 1                  ; where its next packet starts
+wf_gid:         resb 1          ; the number of the group key in use
+wf_ekc:         resb 1          ; 1: wf_eapo's next key message goes out ciphered
 section .text

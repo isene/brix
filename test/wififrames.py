@@ -14,7 +14,7 @@ def rec(kind, b): return struct.pack('<BH', kind, len(b)) + b
 def eth(dst, kind, data, src=None): return dst + (src or mac) + struct.pack('>H', kind) + data
 
 def pkt(to, data, kind=0x0800, pn=None, qos=True, pad=False, status=DEC | MIC, mic=8,
-        frm=None, src=None, flags2=0, tid=0, llc=LLC, ds=2, sub=0, htc=False, idx=0, own=None):
+        frm=None, src=None, flags2=0, tid=0, llc=LLC, ds=2, sub=0, htc=False, idx=0, own=None, keyid=0):
     """A frame from the network as the card hands it over: a descriptor, then the frame."""
     fc0 = 0x08 | (0x80 if qos else 0) | sub
     fc1 = ds | (0x40 if pn is not None else 0) | (0x80 if htc else 0)
@@ -23,7 +23,7 @@ def pkt(to, data, kind=0x0800, pn=None, qos=True, pad=False, status=DEC | MIC, m
     if htc: h += b'\0' * 4
     if pn is not None:
         p = struct.pack('<Q', pn)[:6]
-        h += bytes([p[0], p[1], 0, 0x20]) + p[2:6]
+        h += bytes([p[0], p[1], 0, 0x20 | keyid << 6]) + p[2:6]
     if pad: h += b'\0\0'; flags2 |= 0x20
     if own: h += own + struct.pack('>H', 8 + len(data))  # an A-MSDU piece's own to, from, length
     f = h + llc + struct.pack('>H', kind) + data + os.urandom(mic)
@@ -117,12 +117,16 @@ cases = [  # on a network with keys: the packet, and whether it passes
     (u(pn=28, llc=bytes([0xaa, 0xaa, 3, 0, 0, 1])), 0), (u(pn=29, htc=True), 1), (u(pn=200), 1), (u(pn=137), 1), (u(pn=136), 0), (u(pn=137), 0),
     (pkt(ALL, small, pn=2, kind=0x0806), 1), (pkt(ALL, small, pn=2, kind=0x0806), 0),
     (pkt(ALL, small, pn=3, src=mac), 0), (pkt(other, small, pn=30), 0),
+    # a frame to all under another group key than the one in use is dropped, and does not
+    # move the count; a key message stays in the brick
+    (pkt(ALL, small, pn=900, kind=0x0806, keyid=1), 0), (pkt(ALL, small, pn=4, kind=0x0806), 1),
+    (u(pn=240, kind=0x888E), 0),
     (pkt(mac, big, pn=231), 1), (pkt(mac, big + b'x', pn=232), 0), (pkt(mac, b'', pn=233), 1),
 ]
 r = run(1, [c[0] for c in cases])[1:]
 want = [c for c in cases if c[1]]
 need(len(r) == len(want), 'with keys %d frames pass, not %d' % (len(want), len(r)))
-exp = [eth(mac, 0x0800, small, peer)] * 7 + [eth(mac, 0x0800, small, other)] + [eth(mac, 0x0800, small, peer)] * 3 + [eth(ALL, 0x0806, small, peer), eth(mac, 0x0800, big, peer), eth(mac, 0x0800, b'', peer)]
+exp = [eth(mac, 0x0800, small, peer)] * 7 + [eth(mac, 0x0800, small, other)] + [eth(mac, 0x0800, small, peer)] * 3 + [eth(ALL, 0x0806, small, peer)] * 2 + [eth(mac, 0x0800, big, peer), eth(mac, 0x0800, b'', peer)]
 for i, e in enumerate(r):
     need(i < len(exp) and e == ('frame', exp[i]), 'frame in %d is as on a cable' % i)
 r = run(0, [u(), u(pn=1), u(qos=False, pad=True)])[1:]

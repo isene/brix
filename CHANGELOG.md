@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.211 (2026-12-15)
+
+- Fix: the wifi brick takes a new group key from the network. A network hands its stations a
+  new key for frames to all now and then; the brick dropped that message once it was on the
+  network, so from then on it could not read a question for its address and the network
+  stopped reaching it. It now checks the message, gives the firmware the key, answers, and
+  logs "wifi: the network gave a new group key". A frame to all under another key than the
+  one in use is dropped and does not move the count of such frames.
+
 ## 0.0.210 (2026-12-14)
 
 - Fix: the login screen's clock showed UTC, an hour behind in central Europe in winter. The linux

@@ -1,5 +1,7 @@
 # wifikeys.py HARNESS: play the network's side of WPA2's four key messages against the
-# wifi brick's own code (test/wifikeys.asm), 40 times right and 20 times wrong.
+# wifi brick's own code (test/wifikeys.asm), 40 times right and 20 times wrong. After a
+# right join the network gives a new group key: right, or with a wrong MIC, an old
+# counter or the pair's bit, which must all be left alone.
 import hashlib, hmac, os, struct, subprocess, sys
 from cryptography.hazmat.primitives.keywrap import aes_key_wrap
 
@@ -30,12 +32,20 @@ def run(case):
     if len(kd) % 8: kd += b'\xdd' + b'\0' * (7 - len(kd) % 8)
     wkey = kek if case != 2 else os.urandom(16)
     m3 = eapol(0x13CA, rc3, an, aes_key_wrap(wkey, kd), kck if case != 1 else os.urandom(16), rsc=os.urandom(6) + b'\0\0')
-    inp = mac + bssid + apgc + pmk + sn + struct.pack('<H', len(m1)) + m1 + struct.pack('<H', len(m3)) + m3
+    gtk2, gid2, rk = os.urandom(16), 1 + ((case + 1) % 3), run.n % 4
+    run.n += 1
+    kd2 = bytes([0xdd, 22, 0, 0x0f, 0xac, 1, gid2, 0]) + gtk2
+    if len(kd2) % 8: kd2 += b'\xdd' + b'\0' * (7 - len(kd2) % 8)
+    rc5 = struct.pack('>Q', 2 if rk == 2 else 3)
+    m5 = eapol(0x138A if rk == 3 else 0x1382, rc5, os.urandom(32), aes_key_wrap(kek, kd2), kck if rk != 1 else os.urandom(16))
+    inp = mac + bssid + apgc + pmk + sn + struct.pack('<H', len(m1)) + m1 + struct.pack('<H', len(m3)) + m3 + struct.pack('<H', len(m5)) + m5
     p = subprocess.run([sys.argv[1]], input=inp, capture_output=True)
     o = p.stdout; err = p.stderr.decode()
     n2 = struct.unpack('<H', o[:2])[0]; m2f = o[2:2 + n2]; st1 = o[2 + n2]; o = o[3 + n2:]
     n4 = struct.unpack('<H', o[:2])[0]; m4f = o[2:2 + n4]; st3 = o[2 + n4]; o = o[3 + n4:]
-    ptkx, gtkx = o[:80], o[80:160]
+    ptkx, gtkx = o[:80], o[80:160]; o = o[160:]
+    n6 = struct.unpack('<H', o[:2])[0]; m6f = o[2:2 + n6]; o = o[3 + n6:]
+    fl6, gtkx2, gidn, gpn = struct.unpack('<H', o[:2])[0], o[2:82], o[82], struct.unpack('<Q', o[83:91])[0]
     fails = []
     def need(c, what):
         if not c: fails.append(what)
@@ -54,11 +64,21 @@ def run(case):
         need(e4[17:49] == b'\0' * 32 and mic_ok(kck, e4), 'message 4 nonce and MIC')
         need(ptkx[:16] == struct.pack('<IIII', 1, 1, 0, 2) and ptkx[16:32] == tk and ptkx[32:] == b'\0' * 48, 'pair key command')
         need(gtkx[:16] == struct.pack('<IIII', 1, 1, gid, 0x42) and gtkx[16:32] == gtk and gtkx[32:] == b'\0' * 48, 'group key command')
+        if rk == 0:
+            e6 = m6f[32:]
+            need(m6f[:2] == b'\x08\x41' and m6f[24:32] == bytes([0xaa, 0xaa, 3, 0, 0, 0, 0x88, 0x8e]) and fl6 == 1, 'new group key: the answer is ciphered')
+            need(len(e6) == 99 and struct.unpack('>H', e6[5:7])[0] == 0x0302 and e6[9:17] == rc5 and mic_ok(kck, e6), 'new group key: the answer')
+            need(gtkx2[:16] == struct.pack('<IIII', 1, 1, gid2, 0x42) and gtkx2[16:32] == gtk2, 'new group key: its command')
+            need(gidn == gid2 and gpn == 0, 'new group key: number %d, count %d' % (gidn, gpn))
+            need('new group key' in err, 'new group key: says so')
+        else:
+            need(n6 == 0 and gidn == gid and gpn == 77 and gtkx2[16:32] == gtk, 'a wrong group key message (%d) is left alone' % rk)
     else:
         need(st3 == 28 and n4 == 0, 'bad message 3 stops (state %d, frame %d)' % (st3, n4))
         need(('MIC' if case == 1 else 'unwrap') in err, 'bad message 3 says why: ' + err.strip())
     return fails
 
+run.n = 0
 bad = 0
 for i in range(60):
     case = 0 if i < 40 else (1 if i < 50 else 2)
