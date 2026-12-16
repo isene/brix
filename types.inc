@@ -1,4 +1,4 @@
-%define VERSION "0.0.229"      ; SlopOS's version: the shell says it, and uname -v
+%define VERSION "0.0.230"      ; SlopOS's version: the shell says it, and uname -v
 
 ; The message types. Each brick hears the types its manifest names (at the end of this file).
 ; A message is 32 bytes: dd type, dd n, then three data words a, b, c.
@@ -61,6 +61,9 @@ BATTERY equ 25  ; the laptop's brick (dell): the battery, at START and after eac
                 ; now, mAh when full, mA (with a sign), mV (dw each), c = the brick
 LOOK    equ 26  ; the linux brick asks the laptop's brick to read the battery
 CLOCK   equ 27  ; the timer brick read the clock chip at its START: a = seconds since 1970
+VOLUME  equ 28  ; how loud the sound card plays: a = 0 (silent) to 0x7FFFFFFF (the samples as
+                ; they are). It comes after the ROOM a sound card says it is there with, and
+                ; when /dev/volume is written
 
 ; A brick's manifest says which message types it hears and sends, and which interrupt
 ; lines it may open, a bit for each: bit(KEY) | bit(TEXT). The base hands a brick only

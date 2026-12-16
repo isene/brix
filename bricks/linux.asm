@@ -272,7 +272,7 @@ linux_hears equ bit(START) | bit(KEY) | bit(FAULT) | bit(RESUME) | bit(SIZE) | b
         | bit(SCAN) | bit(MOUSE) | bit(DONE) | bit(DRIVE) | bit(ROOM) | bit(FRAME) | bit(SENT) \
         | bit(VDONE) | bit(BATTERY) | bit(CLOCK)
 linux_sends equ bit(TEXT) | bit(RESUME) | bit(DRIVE) | bit(DISK) | bit(SOUND) | bit(WIRE) | bit(PICTURE) | bit(POINTER) \
-        | bit(VAULT) | bit(NETS) | bit(LOOK)
+        | bit(VAULT) | bit(NETS) | bit(LOOK) | bit(VOLUME)
 linux_lines equ 0
 linux:  mov eax, [rdi]
         lea rcx, [lx_on]
@@ -508,7 +508,7 @@ lx_scan:
         ja .ret
         test ecx, ecx
         jz .ret
-.have:  lea rsi, [lx_down]
+.have:  lea rsi, [lx_held]
         test edx, edx
         jz .up
         bts [rsi], ecx
@@ -8217,6 +8217,7 @@ HW_BRICK equ 30                 ; /dev/brick: tools/swap writes a new brick here
 HW_WIFI  equ 31                 ; /dev/wifi: the network's name; a write joins anew
 HW_TICK  equ 32                 ; /dev/tick: the timer's longest period in ms; a write sets it
 HW_NVME  equ 33                 ; /dev/nvme: the laptop's own disk, whole, for reading only
+HW_VOL   equ 34                 ; /dev/volume: how loud, in percent; a write sets it
 LX_SWTXT equ 51                 ; what a read of /dev/brick gives: three hex numbers
 HW_IO    equ 0xFFFF820000000000 ; where /dev/mem shows a GiB, uncached (PML4 slot 260)
 LX_BOOTB equ 65536              ; /dev/boot: the most one call reads or writes
@@ -8249,6 +8250,8 @@ lx_hwio:
         je .wifi
         cmp ecx, HW_TICK
         je .tick
+        cmp ecx, HW_VOL
+        je .vol
         test rdx, rdx           ; /dev/mem
         jz .zero
         cmp rdx, 0x100000       ; a MiB at most, all in one GiB of a real address
@@ -8498,6 +8501,65 @@ lx_hwio:
         test ecx, ecx
         jz .zero
         inc ecx
+        jmp .text
+.vol:   test r9d, r9d           ; /dev/volume: " 30", or " 30[off]" when it is muted, as a
+        jz .vread               ; status bar shows it. A write takes the same
+        xor eax, eax
+        xor ecx, ecx
+        xor edi, edi            ; digits read
+.v:     cmp rcx, rdx
+        jae .vend
+        movzx r8d, byte [rsi + rcx]
+        inc rcx
+        cmp r8d, ' '
+        je .v
+        sub r8d, '0'
+        cmp r8d, 9
+        ja .vend
+        inc edi
+        cmp edi, 3
+        ja .inval
+        lea eax, [rax + rax * 4]
+        lea eax, [r8 + rax * 2]
+        jmp .v
+.vend:  test edi, edi
+        jz .inval
+        cmp r8d, '[' - '0'
+        sete [lx_voff]
+        mov ecx, 100
+        cmp eax, ecx
+        cmova eax, ecx
+        inc eax
+        mov [lx_vol], al
+        push rdx
+        call lx_volsay
+        pop rdx
+        jmp .did
+.vread: push rsi
+        push rdx
+        call lx_volnow
+        lea rdi, [lx_swtxt]
+        mov word [rdi], '  '
+        cmp eax, 100
+        jae .v3
+        inc rdi
+        cmp eax, 10
+        jae .v3
+        inc rdi
+.v3:    call lx_dec
+        cmp byte [lx_voff], 0
+        je .v4
+        mov eax, '[off'
+        stosd
+        mov al, ']'
+        stosb
+.v4:    mov al, 10
+        stosb
+        lea rcx, [lx_swtxt]
+        sub rdi, rcx
+        mov ecx, edi
+        pop rdx
+        pop rdi
         jmp .text
 .nvme:  mov rax, -30            ; EROFS: this disk is only read
         test r9d, r9d
@@ -12195,10 +12257,41 @@ lx_room:
         mov eax, [rdi + 4]
         add [lx_sdfree], eax
         mov byte [lx_sdon], 1
+        cmp eax, SD_BUFS        ; it is there, or plays again after a rest: how loud
+        jne .woke
+        call lx_volsay
+.woke:
         cmp byte [lx_sdwait], 0
         je linux.ret
         mov byte [lx_sdwait], 0
         jmp lx_wake
+
+; lx_volnow: eax = the volume, 0 to 100. It starts at 30.
+lx_volnow:
+        movzx eax, byte [lx_vol]
+        dec eax
+        jns .r
+        mov eax, 30
+.r:     ret
+
+; lx_volsay: tell the sound brick how loud. The ear hears steps of the cube as even, so
+; 50 is an eighth of the full height, as with Linux's PipeWire.
+lx_volsay:
+        call lx_volnow
+        cmp byte [lx_voff], 0
+        je .on
+        xor eax, eax
+.on:    mov ecx, eax
+        imul eax, ecx
+        imul eax, ecx
+        mov ecx, 0x7FFFFFFF
+        mul rcx
+        mov ecx, 1000000
+        div rcx
+        mov rdx, rax
+        xor esi, esi
+        mov edi, VOLUME
+        jmp send
 
 ; lx_sdfault: the sound brick broke, and the buffers lent to it went with it. Started
 ; again, its ROOM gives the whole ring back. Out for good, /dev/dsp is gone, and a
@@ -15848,7 +15941,7 @@ lx_evdev:
         jz lx_zero
         mov byte [rdx], 0xFE
         mov ecx, 1
-.k:     cmp ecx, 16
+.k:     cmp ecx, 29             ; the last one is key 231
         jae lx_zero
         cmp ecx, r8d
         jae lx_zero
@@ -16339,6 +16432,9 @@ lx_rub:         db 8, " ", 8    ; a typed byte taken back, rubbed out
 lx_e0keys:      db 0x1C, 96, 0x1D, 97, 0x35, 98, 0x37, 99, 0x38, 100, 0x47, 102
                 db 0x48, 103, 0x49, 104, 0x4B, 105, 0x4D, 106, 0x4F, 107, 0x50, 108
                 db 0x51, 109, 0x52, 110, 0x53, 111, 0x5B, 125, 0x5C, 126, 0x5D, 127
+                db 0x20, 113, 0x2E, 114, 0x30, 115      ; mute, quieter, louder
+                db 0x05, 224, 0x06, 225                 ; a Dell's darker and brighter
+                db 0x10, 165, 0x19, 163, 0x22, 164      ; the song before, the next one, play
                 db 0, 0
 lx_cols:        dw 80
 lx_rows:        dw 24
@@ -16517,6 +16613,7 @@ lx_uname_f:
         LXF EXE, "/bin/sha256sum", "programs/sha256sum"
         LXF EXE, "/bin/pgrep", "programs/pgrep"
         LXF EXE, "/bin/pkill", "programs/pkill"
+        LXF EXE, "/bin/wpctl", "programs/wpctl"
         LXF EXE, "/bin/sed", "programs/sed"
         LXF EXE, "/bin/paste", "programs/paste"
         LXF EXE, "/bin/fold", "programs/fold"
@@ -16612,6 +16709,7 @@ lx_uname_f:
         LXDEV FT_PROC + HW_WIFI * 256, "/dev/wifi"
         LXDEV FT_PROC + HW_TICK * 256, "/dev/tick"
         LXDEV FT_PROC + HW_NVME * 256, "/dev/nvme"
+        LXDEV FT_PROC + HW_VOL * 256, "/dev/volume"
         LXDEV FT_TTY, "/dev/tty"
         LXDEV FT_PTM, "/dev/ptmx"
         LXDEV FT_DUP, "/dev/stdin"
@@ -16872,7 +16970,7 @@ lx_rpend:       resb 1          ; a RESUME is on its way
 lx_last:        resb 1          ; the last byte written to the console
 lx_e0:          resb 1          ; the last scan code was 0xE0
 lx_crlf:        resb 2
-lx_down:        resb 16         ; keys held down
+lx_down:        resb 16         ; not used any more (lx_held); kept so what follows stays put
 lx_kb:          resb LX_KB      ; typed keys for the console
 lx_ldc:         resb 1          ; the typed byte line mode works on
 lx_sdon:        resb 1          ; there is a sound card: its ROOM came
@@ -16945,4 +17043,7 @@ lx_batn:        resq 1          ; its numbers, BATTERY's a, four words
 lx_batat:       resq 1          ; and when they came (ms since boot)
 lx_bwho:        resd 1          ; the brick that sent them; 0, the serial brick, for none
 lx_ptfg:        resd LX_PTYS    ; the group in front on each made terminal (TIOCSPGRP)
+lx_held:        resb 32         ; keys held down, a bit each
+lx_vol:         resb 1          ; the volume in percent + 1; 0: not set, so 30
+lx_voff:        resb 1          ; 1: muted
 section .text

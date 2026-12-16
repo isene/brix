@@ -698,6 +698,12 @@ has "10.0.2.100       0x1         0x2         52:55:0a:00:02:64     *        eth
     && has "10.0.2.2         0x1         0x2         52:55:0a:00:02:02     *        eth0" \
     && ok "a host on our own network gets an ARP question, and /proc/net/arp shows its answer" \
     || bad "a host on our own network gets an ARP question, and /proc/net/arp shows its answer"
+type_line "wpctl set-volume @DEFAULT_AUDIO_SINK@ 100%+; wpctl get-volume x"
+has "Volume: 1.00" && type_line "wpctl set-mute x toggle; cat /dev/volume" && has "100[off]" \
+    && type_line "tone; sleep 1; wpctl set-volume -l 1.0 x 10%-; wpctl set-mute x 0; wpctl get-volume x" && has "Volume: 0.90" \
+    && type_line "echo 100 > /dev/volume" \
+    && ok "wpctl sets the volume and mutes the sound (the wave below has no more than 2 s)" \
+    || bad "wpctl sets the volume and mutes the sound (the wave below has no more than 2 s)"
 type_line "tone"
 has "tone: 1 s of 440 Hz went to /dev/dsp" || bad "tone writes 1 s of sound to /dev/dsp"
 type_line "tone - | aplay -r 22050 -c 1"   # mono at 22050 Hz, as funkey's games send it
@@ -810,9 +816,10 @@ has "SYNCED" && ok "sync waits until the disk has the files that changed" \
     || bad "sync waits until the disk has the files that changed"
 # a power cut in the middle of a save: Ctrl-G holds the saves while a 2.6 MB file is
 # made over; a second Ctrl-G lets the next save write one piece, then the power goes
-type_line "seq 400000 > /cut.txt; dash -c 'sync && echo CUT\"\"1'"
+# (dd needs next to no memory; seq once took so much here that its own file had no room)
+type_line "dd if=$G4 bs=4096 count=650 status=none > /cut.txt; dash -c 'sync && echo CUT\"\"1'"
 has "CUT1" && printf '\007' >&3
-type_line "seq 2 400001 > /cut.txt; echo CUT\"\"2"
+type_line "dd if=$G4 bs=4096 skip=1 count=650 status=none > /cut.txt; echo CUT\"\"2"
 has "CUT2" && printf '\007' >&3
 has "linux: test: the power goes now, one piece into a save"
 [ "$(python3 -c 'import struct, sys; print(struct.unpack_from("<I", open(sys.argv[1], "rb").read(512), 20)[0])' "$T/disk.img")" = 1 ] \
@@ -825,7 +832,7 @@ has "[bare has ended]" && ok "exit ends bare" || bad "exit ends bare"
 CARDS="$PM -machine pc,pit=off" DISK="$T/disk.img" boot "$T/bare.efi"
 has "slop@"
 type_line "sha256sum /cut.txt"
-seen "$(seq 400000 | sha256sum | cut -c1-64)  /cut.txt" \
+seen "$(head -c $((4096 * 650)) $G4 | sha256sum | cut -c1-64)  /cut.txt" \
     && ok "a power cut one piece into a save loses that save alone: a file is as the last whole save left it" \
     || bad "a power cut one piece into a save loses that save alone: a file is as the last whole save left it"
 type_line "show /new.txt"

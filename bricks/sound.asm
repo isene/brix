@@ -7,9 +7,9 @@
 
 ; What this brick may hear and send, and the interrupt lines it may open (types.inc)
 %ifdef TEST
-sound_hears equ bit(START) | bit(TICK) | bit(SOUND) | bit(KEY)
+sound_hears equ bit(START) | bit(TICK) | bit(SOUND) | bit(VOLUME) | bit(KEY)
 %else
-sound_hears equ bit(START) | bit(TICK) | bit(SOUND)
+sound_hears equ bit(START) | bit(TICK) | bit(SOUND) | bit(VOLUME)
 %endif
 sound_sends equ bit(ROOM)
 sound_lines equ 0
@@ -26,9 +26,36 @@ sound:  mov eax, [rdi]
         je sd_tick
         cmp eax, SOUND
         je sd_take
+        cmp eax, VOLUME
+        je sd_loud
         cmp eax, START
         je sd_start
         ret
+
+; sd_loud: a VOLUME message. The mixer takes steps of 1.5 dB down from full, 31 at most,
+; and bit 15 for silence.
+sd_loud:
+        cmp dword [sd_bm], 0
+        je .r
+        mov esi, [rdi + 8]
+        mov eax, 0x8000
+        test esi, esi
+        jz .set
+        xor eax, eax
+        mov ecx, 0x7FFFFFFF
+.l:     cmp ecx, esi
+        jbe .both
+        cmp eax, 31
+        je .both
+        imul rcx, rcx, 27571    ; 1.5 dB less: times 0.8414
+        shr rcx, 15
+        inc eax
+        jmp .l
+.both:  mov ah, al              ; left and right
+.set:   mov edx, [sd_mix]
+        add edx, 2
+        out dx, ax
+.r:     ret
 
 ; sd_tick: if the card has played buffers since the last look, give them back.
 sd_tick:
@@ -146,6 +173,7 @@ sd_start:
         lea edx, [r8 + 0x10]
         out dx, eax             ; where the list is
         mov [sd_bm], r8d
+        mov [sd_mix], r9d
         mov edi, ROOM
         mov esi, SD_BUFS
         call send
@@ -158,5 +186,6 @@ sd_bdl:         resq SD_BUFS    ; the list the card reads: dd where, dw samples,
 sd_bm:          resd 1          ; the card's bus master ports
 sd_w:           resd 1          ; the next place in the list
 sd_q:           resd 1          ; buffers lent and not given back yet
+sd_mix:         resd 1          ; and its mixer's
 sd_run:         resb 1          ; the card has been told to run
 section .text

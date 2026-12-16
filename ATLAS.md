@@ -93,7 +93,7 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | dell | 385 | a Dell's embedded controller: the battery (`LOOK` asks, `BATTERY` answers), the lid, and the backlight while it is closed |
 | wifi | 3,580 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); no data path yet |
 | disk | 219 | QEMU's virtio disk: `DISK` asks, `DONE` answers |
-| sound | 162 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back |
+| sound | 162 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back, `VOLUME` says how loud |
 | cavs | 1,531 | Intel's Arrow Lake sound chip and its four amplifiers: loads their firmware, then plays what `SOUND` lends; asleep when nothing plays |
 | crypt | 824 | a ciphered files' place: asks for the passphrase, makes the keys (PBKDF2, HMAC-SHA1), then AES-256-XTS between linux's `VAULT` and the disk's `DISK` |
 | shell | 230 | a tiny shell: `help bricks mem echo clear reboot off` |

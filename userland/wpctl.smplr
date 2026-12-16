@@ -1,0 +1,124 @@
+// wpctl: the volume, with the words of PipeWire's tool of that name, so a key bound to it
+// on Linux works here too. It reads and writes /dev/volume.
+//   wpctl get-volume ID              Volume: 0.30, and [MUTED] if it is
+//   wpctl set-volume ID 40%          also 0.4, 10%+ and 10%-
+//   wpctl set-mute ID toggle         also 1 and 0
+// There is one sound card, so any ID means that one. The most is 100%, so -l is not needed.
+reads "/dev/volume"
+writes "/dev/volume"
+
+// "40" or "0.4" in percent, or -1 when it is no number.
+percent(word : Str) : Int {
+  t = word
+  if t.endsWith("%") {
+    t = t.slice(0, t.length - 1)
+    if t.reTest("^\d{1,6}$") {
+      return t.toInt
+    }
+    return -1
+  }
+  if t.reTest("^\d{1,6}(\.\d+)?$") {
+    return (t.toFloat * 100.0).round.toInt
+  }
+  -1
+}
+
+example percent("10%") == 10
+example percent("0.4") == 40
+example percent("1") == 100
+example percent("x%") == -1
+
+// The volume after the word of set-volume, or -1 when the word is none.
+after(now : Int, word : Str) : Int {
+  sign = 0
+  t = word
+  if t.endsWith("+") {
+    sign = 1
+  } else if t.endsWith("-") {
+    sign = -1
+  }
+  if sign != 0 {
+    t = t.slice(0, t.length - 1)
+  }
+  n = percent(t)
+  if n < 0 {
+    return -1
+  }
+  if sign != 0 {
+    n = now + sign * n
+  }
+  if n < 0 {
+    n = 0
+  }
+  if n > 100 {
+    n = 100
+  }
+  n
+}
+
+example after(30, "10%-") == 20
+example after(5, "10%-") == 0
+example after(30, "10%+") == 40
+example after(30, "100%+") == 100
+example after(30, "0.5") == 50
+example after(30, "loud") == -1
+
+// The words without -l and its number.
+plain(args : List[Str]) : List[Str] {
+  out : List[Str] = []
+  skip = false
+  for a in args {
+    if skip {
+      skip = false
+    } else if a == "-l" {
+      skip = true
+    } else {
+      out.push(a)
+    }
+  }
+  out
+}
+
+example plain(["set-volume", "-l", "1.0", "x", "10%+"]) == ["set-volume", "x", "10%+"]
+
+usage() {
+  fail("usage: wpctl get-volume ID | set-volume ID 40%, 10%+ or 10%- | set-mute ID 1, 0 or toggle")
+}
+
+main(sys) {
+  text = sys.files.read("/dev/volume")?.trim
+  if text == "" {
+    fail("wpctl: no /dev/volume here")
+  }
+  muted = text.endsWith("[off]")
+  now = text.replace("[off]", "").toInt
+  w = plain(sys.args)
+  if w.length == 2 && w.at(0) == "get-volume" {
+    line = "Volume: " + (now / 100).toStr + "." + (now % 100 / 10).toStr + (now % 10).toStr
+    if muted {
+      line = line + " [MUTED]"
+    }
+    sys.screen.print(line)
+    exit(0)
+  }
+  if w.length != 3 {
+    usage()
+  }
+  if w.at(0) == "set-volume" {
+    now = after(now, w.at(2))
+    if now < 0 {
+      usage()
+    }
+  } else if w.at(0) == "set-mute" && w.at(2) == "toggle" {
+    muted = !muted
+  } else if w.at(0) == "set-mute" && (w.at(2) == "1" || w.at(2) == "0") {
+    muted = w.at(2) == "1"
+  } else {
+    usage()
+  }
+  off = ""
+  if muted {
+    off = "[off]"
+  }
+  sys.files.write("/dev/volume", now.toStr + off + "\n")
+}

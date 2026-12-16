@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.229-blue)
+![Version](https://img.shields.io/badge/version-0.0.230-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -131,6 +131,7 @@ gained, and what is still open.
 | `NETS` | The linux brick has read the files: `n` is the bytes of `/etc/wifi` (0 if there is none), the first data word where they are. The wifi brick starts its card then |
 | `BATTERY` | The laptop's battery, from the dell brick, at START and after each `LOOK`: `n` is 1, plus 2 with a charger in, 4 if it loses charge, 8 if it gains; the first data word holds mAh now, mAh when full, mA and mV, the third the brick |
 | `LOOK` | The linux brick asks the laptop's brick to read the battery |
+| `VOLUME` | How loud the sound card plays: the first data word is 0 (silent) to 0x7FFFFFFF (the samples as they are). It follows the `ROOM` a sound card starts with, and a write to `/dev/volume` |
 | `CLOCK` | The timer brick read the clock chip at its START: the first data word is the seconds since 1970 |
 
 New types go in `types.inc`.
@@ -262,6 +263,10 @@ The timer's period grows from 10 ms to 100 ms while nothing is due,
 so an idle machine is woken about 10 times a second; `echo 10 >
 /dev/tick` keeps the period fixed, and `echo 100 > /dev/tick` lets it
 grow again.
+The volume keys work as on Linux: `wpctl set-volume x 10%+` (or `40%`, `10%-`),
+`wpctl set-mute x toggle` and `wpctl get-volume x` are PipeWire's words for them.
+`cat /dev/volume` gives the percent, with `[off]` when muted, and `echo 40 >
+/dev/volume` sets it. Every boot starts at 30.
 `cat /dev/tick` gives the longest period, the one running now, and
 how often the timer has woken the CPU.
 `wifi` tells which network the machine is on and lists those the last
@@ -574,7 +579,7 @@ USB only for keyboards, mice and one stick, straight into the computer or throug
 USB 2 hubs (a USB 3 hub's USB 3 half is skipped). The files stay on the disk or stick
 found at boot: one plugged in later is not used for them. No disk but QEMU's own (virtio) or that stick, and
 no sound card but QEMU's AC97 and Intel's Arrow Lake chip with Cirrus CS35L56
-amplifiers (its speakers: no headphones, no microphone, no volume keys yet). Wifi is Intel's BE201 card only, on open and WPA2
+amplifiers (its speakers: no headphones, no microphone). Wifi is Intel's BE201 card only, on open and WPA2
 networks, at one fixed speed; it does not join again when a network drops it, and
 it does not take a new key for frames to all when a network changes it. Ctrl-C in a
 terminal stops nothing: it reaches the program as a key. Power saving is the CPU's

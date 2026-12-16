@@ -65,7 +65,7 @@ CA_PAUSE equ 0x0B000002         ; and stop playing
 CA_MUTE  equ 0x3400024          ; 1 = silent
 
 ; What this brick may hear and send, and the interrupt lines it may open (types.inc)
-cavs_hears equ bit(START) | bit(TICK) | bit(NETS) | bit(SOUND)
+cavs_hears equ bit(START) | bit(TICK) | bit(NETS) | bit(SOUND) | bit(VOLUME)
 cavs_sends equ bit(TEXT) | bit(ROOM)
 cavs_lines equ 0
 cavs:   mov eax, [rdi]
@@ -73,11 +73,31 @@ cavs:   mov eax, [rdi]
         je cv_tick
         cmp eax, SOUND
         je cv_take
+        cmp eax, VOLUME
+        je cv_loud
         cmp eax, NETS
         je cv_go
         cmp eax, START
         je cv_start
 .r:     ret
+
+; cv_loud: a VOLUME message. A path that is there already (states 8 and 9) changes while it
+; plays; else the next path starts with it.
+cv_loud:
+        mov eax, [rdi + 8]
+        mov [cv_vol], eax
+        mov ecx, [cv_state]
+        sub cl, 8
+        cmp cl, 1
+        ja cavs.r
+        push r13
+        mov r13, [cv_bar4]
+        lea rsi, [cv_louder]
+        call cv_ipc
+        pop r13
+        jnc cavs.r
+        lea rsi, [cv_nolou]     ; the message and its answer are in cv_num
+        jmp cv_say
 
 ; cv_start: find the chip. Started again, or swapped in, while SlopOS runs: the files are
 ; read long ago, so go on at once.
@@ -713,10 +733,13 @@ cv_ipc: mov eax, [rsi]
         add rdi, 4
         dec ecx
         jnz .w
-        cmp r8d, 0x40000007             ; the volume starts where it was left
-        jne .send
         mov eax, [cv_vol]
+        cmp r8d, 0x40000007             ; the volume starts where it was left,
+        jne .set
         mov [r13 + CV_BOX + 44], eax
+.set:   cmp r8d, 0x44000007             ; or changes
+        jne .send
+        mov [r13 + CV_BOX + 4], eax
 .send:  mov [r13 + CV_IDDY], edx
         or r8d, 1 << 31
         mov [r13 + CV_IDR], r8d
@@ -1419,6 +1442,7 @@ cv_fwname_n     equ $ - cv_fwname
 cv_nofw:        db "cavs: no firmware for the sound chip on the boot disk, so it sleeps", 0
 cv_nores:       db "cavs: the sound chip does not reset:", 0
 cv_nopow:       db "cavs: the sound chip's DSP gets no power:", 0
+cv_nolou:       db "cavs: the sound chip did not take the volume:", 0
 cv_nostr:       db "cavs: the sound chip's stream does not reset:", 0
 cv_nocor:       db "cavs: the DSP's core does not start:", 0
 cv_norom:       db "cavs: the DSP's ROM does not answer:", 0
@@ -1485,6 +1509,9 @@ cv_build:       dd 0x11000013, 0, 0     ; a pipeline, 19 pages
                 dd 0x45000005, 0x00007, 0       ; one after the other
                 dd 0x45000007, 0x00012, 0
                 dd 0x45000012, 0x10005, 0
+                dd 0
+cv_louder:      dd 0x44000007, 0x30000018, 24   ; another volume, for all channels: cv_ipc puts
+                dd -1, 0, 2, 0, 200000, 0       ; it in, 20 ms to change
                 dd 0
 cv_run:         dd 0x13000003, 0, 0     ; the pipeline: ready,
                 dd 0x13000004, 0, 0     ; run

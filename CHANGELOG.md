@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.230 (2026-12-16)
+
+- Volume: the keys for mute, quieter and louder reach programs, and so do a Dell's two
+  brightness keys and the keys for play, next and previous song.
+- `/dev/volume` holds the volume in percent, and `wpctl` sets it with the words of
+  PipeWire's tool, so key bindings from Linux work as they are.
+- A new message, `VOLUME`, tells the sound card how loud. Both sound bricks take it while
+  they play. Every boot starts at 30, also on the AC97 card, which was at full before.
+- `tools/mkhome` brings the volume binds and the bar's volume number along.
+- Idle cost: none. The message is sent when a sound card starts and when the volume is set.
+
 ## 0.0.229 (2026-12-16)
 
 - Sound on the laptop: the new brick `cavs` drives Intel's Arrow Lake sound chip and its

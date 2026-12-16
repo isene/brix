@@ -147,7 +147,7 @@ names() {       # the line $l: a program SlopOS has gets its own place, the othe
 if [[ -f ~/.tilerc ]]; then       # your binds and colours
     while IFS= read -r l; do
         [[ $l == exec* ]] && continue
-        [[ $l == bind* ]] && { skips "$l" && continue; names "${l%% # *}"; }
+        [[ $l == bind* ]] && { skips "$l" && continue; names "${l%% # *}"; l=${l//-x strip/-x tile-strip}; }
         printf '%s\n' "$l"
     done < ~/.tilerc > "$t"
     { echo "# made by tools/mkhome: SlopOS's start lines, then your ~/.tilerc"
@@ -170,6 +170,7 @@ if [[ -f ~/.striprc ]]; then      # your status bar, with SlopOS's own segment p
                     *) if builtin_ "bits-$n"; then l=${l//"$p"/"/bin/bits-$n"}; fi ;;
                 esac
             done < <(grep -oP "\Q$HOME/\E\S*/chasm-bits/[\w-]+" <<< "$l" | sed 's,.*/\(.*\),& \1,')
+            [[ $l == *"$HOME/bin/vol-status"* ]] && l=${l/"$HOME/bin/vol-status"/"/bin/cat /dev/volume"}
             names "$l"
         fi
         printf '%s\n' "$l"
