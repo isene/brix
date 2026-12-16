@@ -35,6 +35,7 @@ Each line is one step, with the version that brought it.
 | 0.0.181 | The timer's period may grow to 100 ms (`echo 100 > /dev/tick`), off at start | 0.13 W saved |
 | 0.0.192 | The screen asks for the memory speed it needs | 5.9 W became 5.3 W |
 | 0.0.194 | The panel shows a still picture itself (self refresh) | 5.6 W became 4.6 W |
+| 0.0.222 | The wifi radio sleeps between a network's beacons | 3.20 W became 2.90 W |
 
 ### Watermarks (0.0.168)
 
@@ -248,6 +249,31 @@ second. Linux pays 0.03 to 0.07 W for an idle Claude Code (its CPU time, October
 
 The deck stops Claude Code after ten idle minutes, so the second one ran for hours.
 
+## The wifi radio asleep between beacons: 0.3 W
+
+Since 0.0.222 the wifi brick sends two more commands once the network's keys
+are in. They are the bytes Linux's driver sends to this card with this firmware.
+
+- 0x01D2: the firmware keeps the beacons that say nothing new, so they wake
+  nobody.
+- 0x01A9: the radio may sleep between beacons. It stays awake 100 ms after a
+  frame in or out, and sends a keep-alive each 25 s.
+
+Measured 2026-12-16 on 0.0.221 with `~/.cache/slopw/pmwatts.sh`: on battery, lid
+open, 60% backlight, Claude Code open and waiting. Each brick was swapped in
+live, then three readings of 30 s.
+
+| Wifi brick | Battery, three readings | PC10 | Ping after the quiet |
+|---|---|---|---|
+| plain | 3.25, 3.25, 3.17 W | 93% | 4 of 4 |
+| sleeping radio | 2.89, 2.92, 2.90 W | 94% | 4 of 4 |
+| plain again | 3.20, 3.17, 3.19 W | 94 to 95% | 4 of 4 |
+
+So 3.20 W became 2.90 W. Linux's own idle at 60% read 2.7 to 3.25 W.
+
+Check: `dmesg` has "wifi: joined" and no "card stopped" line after it, and
+`ping 9.9.9.9` answers after a quiet minute.
+
 ## The USB stick: 1.4 W while its link is awake
 
 SlopOS runs from memory. The stick is read once at boot and written about once
@@ -363,11 +389,6 @@ the sleep depth.
 2. The USB stick's link asleep between saves: 1.4 W. See the stick's section for
    what the usb brick needs first. The other way is to run from the laptop's own
    disk, so no stick is plugged in.
-3. Wifi radio sleep between a network's beacons: at most 0.37 W. It sends the two
-   commands Linux sends, byte for byte. In the rig on Linux it passes on 5 GHz and
-   on 2.4 GHz: pings after quiet spells, and a 10 MB download. Its watts are not
-   measured: both tries on the Dell swapped the wifi brick in live, and until
-   0.0.221 a swapped-in brick left the card asleep. So the 4.36 W read then was
-   for a laptop with no network, and says nothing about the radio.
+3. Done in 0.0.222: see "The wifi radio asleep between beacons".
 4. The second USB controller's idle bit and the card reader's port, in the
    quiet brick.

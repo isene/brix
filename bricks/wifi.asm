@@ -20,7 +20,7 @@ WF_DRAM  equ 124                ; and where the parts' addresses start in it: um
 WF_HOT   equ 200                ; TICKs the timer keeps its 10 ms after a frame (2 s)
 WF_WAIT  equ 2000               ; then paging, 64 each. TICKs to wait for the firmware
 WF_CMDS  equ 16                 ; commands kept, 2 KiB each
-WF_ROWS  equ 25                 ; steps in wf_talk
+WF_ROWS  equ 27                 ; steps in wf_talk
 WF_JOIN  equ 16                 ; the state once the scan has ended
 WF_END   equ WF_ROWS + 3        ; the state after the last step
 WF_ON    equ WF_ROWS + 4        ; the state on the network: frames go both ways
@@ -3301,7 +3301,11 @@ wf_talk:        dw 0x0CFE, 0x0203, 4, 0 ; PNVM taken: INIT_EXTENDED_CFG
                 dq wf_eapol             ; this row until message 3)
                 dw 0x0518, 0x0518, 80, 0        ; the pair's key taken: the group's
                 dq wf_gtkx
-                dw 0x0518, 0, 0, 0      ; both taken
+                dw 0x0518, 0x01D2, 60, 0        ; both taken: REPLY_BEACON_FILTERING_CMD
+                dq wf_bfc
+                dw 0x01D2, 0x01A9, 40, 0        ; taken: MAC_PM_POWER_TABLE
+                dq wf_pmc
+                dw 0x01A9, 0, 0, 0      ; the radio may sleep between beacons
                 dq wf_keyed
 %macro WF_LINK 2                ; LINK_CONFIG_CMD changing link 0: what changes, on or off
                 dd 2, 0, 0, 0   ; change link 0, on MAC 0, PHY context 0
@@ -3349,6 +3353,16 @@ wf_btc:         dd 1, 0x11      ; Bluetooth shares the air as the firmware decid
 wf_socc:        dd 0x0A, 12000  ; built in, low latency; the clock settles in 12 ms
 wf_scfc:        dd 0, 3, 3      ; scans send and listen on radios A and B
 wf_powc:        dd 1            ; the card may save power
+; The two below are the bytes Linux's driver sent to this card with this firmware once the
+; keys were in (read from a trace of its commands; the last of each kind).
+wf_bfc:         dd 4, 1, 0x41, 0x70     ; the firmware keeps the beacons that say nothing new
+                dd 1, 5, 1, 0, 0, 6, 1
+                dd 0, 0, 0, 0
+wf_pmc:         dd 0            ; MAC 0 may sleep between beacons:
+                dw 0x4803, 25   ; power save and power management on; a keep-alive each 25 s
+                dd 100000, 100000       ; awake 100 ms after a frame in or out
+                dd 50000, 50000
+                dd 75, 0, 0, 0
 wf_mccc:        dw 'ZZ'         ; the world's rules, until a network says the country
                 db 0x10, 0
                 times 24 db 0

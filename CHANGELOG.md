@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.222 (2026-12-16)
+
+- The wifi radio sleeps between a network's beacons. Once the keys are in, the wifi brick
+  sends the two commands Linux sends to this card: one lets the firmware keep the beacons
+  that say nothing new, one lets the radio sleep.
+- Measured on the Dell at rest, 60% backlight: 3.20 W became 2.90 W. Pings after each
+  quiet spell: 4 of 4.
+- Idle cost: none; two commands at each join.
+
 ## 0.0.221 (2026-12-16)
 
 - The wifi comes back after `tools/swap wifi`, and after the wifi brick breaks and starts
