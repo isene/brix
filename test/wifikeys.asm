@@ -46,7 +46,7 @@ _start:
         add rsi, 2
         lea rdi, [rsi + rcx]
         mov [m3p], rdi
-        mov byte [wf_state], WF_END - 2 ; the row that waits for key messages
+        mov byte [wf_state], WF_END - 4 ; the row that waits for key messages
         call wf_eapol
         mov edx, 0
         call take
@@ -56,7 +56,7 @@ _start:
         add rsi, 2
         lea rdi, [rsi + rcx]
         mov [m3p], rdi
-        mov byte [wf_state], WF_END - 2 ; the row that waits for key messages
+        mov byte [wf_state], WF_END - 4 ; the row that waits for key messages
         call wf_eapol
         mov edx, 1
         call take

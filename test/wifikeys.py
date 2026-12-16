@@ -74,7 +74,7 @@ def run(case):
         else:
             need(n6 == 0 and gidn == gid and gpn == 77 and gtkx2[16:32] == gtk, 'a wrong group key message (%d) is left alone' % rk)
     else:
-        need(st3 == 28 and n4 == 0, 'bad message 3 stops (state %d, frame %d)' % (st3, n4))
+        need(st3 == 30 and n4 == 0, 'bad message 3 stops (state %d, frame %d)' % (st3, n4))
         need(('MIC' if case == 1 else 'unwrap') in err, 'bad message 3 says why: ' + err.strip())
     return fails
 
