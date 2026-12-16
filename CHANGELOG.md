@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.226 (2026-12-16)
+
+- A brick that was swapped out gives its room back, so bricks can be swapped for as long
+  as SlopOS runs. Before, each swap used up more of the 2 MiB room until a restart.
+- A program asleep in a system call goes on in the linux brick it fell asleep in. So the
+  base first looks for addresses that still point into the old brick, and keeps it until
+  there are none.
+- `make test` swaps bricks in a running SlopOS now: five linux bricks in a room for two,
+  with the shell still answering, and a program asleep across a swap.
+- Idle cost: none. The base looks for old addresses only when `/dev/brick` is read, which
+  takes a few ms.
+
 ## 0.0.225 (2026-12-16)
 
 - The bricks call the base through 18 doors: a short jump each, through one table. First

@@ -72,7 +72,8 @@ table). The base hands it only the types it hears.
 A brick can be swapped while SlopOS runs: `tools/swap quiet` builds
 `bricks/quiet.asm` against the running build's map and writes it to
 `/dev/brick`. The base puts its code in a 2 MiB swap room and lets it take
-over between two messages. Most bricks start afresh with START; linux and
+over between two messages. A brick swapped out gives its place back once no program
+sleeps in its code any more. Most bricks start afresh with START; linux and
 crypt keep their memory as it was and get SWAP, so programs and keys survive.
 
 | Brick | Lines | What it owns |

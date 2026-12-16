@@ -21,7 +21,7 @@ boot() {
     rm -rf "$T/esp" "$T"/s.* "$T"/m.* "$T/serial"
     mkdir -p "$T/esp/EFI/BOOT"
     cp "$1" "$T/esp/EFI/BOOT/BOOTX64.EFI"
-    [ -n "${NOFILES:-}" ] || cp build/testfiles "$T/esp/files"
+    [ -n "${NOFILES:-}" ] || cp "${FILES:-build/testfiles}" "$T/esp/files"
     [ -z "${MAP:-}" ] || cp "$MAP" "$T/esp/slopmap"
     cp $OVMF/OVMF_VARS_4M.fd "$T/vars.fd"
     mkfifo "$T/s.in" "$T/s.out" "$T/m.in" "$T/m.out"
@@ -1453,6 +1453,44 @@ count "slop-greet: starting" 2 && count "slop-greet: ready" 4 \
 login s l o p                           # 3 sessions and 2 greeters: 10 pictures, in 6 places
 count "tile: fork-exec: " 9 && ok "a third login finds room: each ended program gave its pictures back" \
     || bad "a third login finds room: each ended program gave its pictures back"
+# bricks swapped in while SlopOS runs, in an image with a swap room for two linux bricks but
+# not three (test/swapblobs.py). gap N: wait until /dev/brick says the next brick goes to
+# the Nth place, 1 to 3, and take the bytes free there into $room
+gap() {
+    local at want
+    want=$(cut -d' ' -f"$1" "$T/places")
+    for _ in $(seq 20); do
+        gapn=$((${gapn:-0} + 1))
+        type_line "dash -c 'echo G$gapn \$(cat /dev/brick)'"
+        has "G$gapn 0" || return 1      # what was typed has a $ there
+        sleep 0.2
+        read -r _ _ at room < <(lines | grep -aoE "G$gapn( [0-9a-f]+){3}")
+        [ "$at" = "$want" ] && return 0
+        sleep 0.5
+    done
+    return 1
+}
+# swap_in NAME: write that brick to /dev/brick; the shell must answer after it
+swap_in() {
+    swapn=$((${swapn:-0} + 1))
+    type_line "dd if=/swap/$1 of=/dev/brick bs=256K status=none; dash -c 'echo S$swapn \$?'"
+    has "S$swapn 0"
+}
+nasm -f bin -dBARE -dTEST -dSWAP_ROOM=0x28000 -dSWAPMAP="$T/swap.map" slopos.asm -o "$T/swap.efi" \
+    && python3 test/swapblobs.py "$T/swap.map" "$T" > "$T/places" \
+    && tools/mkfiles "$T/swap.list" "$T/swapfiles.asm" && nasm -f bin "$T/swapfiles.asm" -o "$T/swapfiles" \
+    && FILES="$T/swapfiles" boot "$T/swap.efi" && has "slop@" && gap 1 && [ "$room" = 0000000000028000 ] \
+    && swap_in linux-a && has "base: brick linux swapped in" \
+    && gap 2 && swap_in linux-b \
+    && gap 1 && swap_in linux-a && gap 2 && swap_in linux-b && gap 1 && swap_in linux-a && gap 2 \
+    && count "base: brick linux swapped in" 5 \
+    && ok "a brick that was swapped out gives its room back: five linux bricks, in a room for two" \
+    || bad "a brick that was swapped out gives its room back: five linux bricks, in a room for two"
+type_line "sleep 8 &"                   # it falls asleep in linux-a, and wakes there
+swap_in linux-b && gap 3 && [ "$room" = 000000000000c000 ] && swap_in sound-c \
+    && has "base: brick sound swapped in" && gap 1 && [ "$room" = 000000000000e000 ] \
+    && ok "a linux brick's room stays its own until the last program asleep in it has woken" \
+    || bad "a linux brick's room stays its own until the last program asleep in it has woken"
 echo "mce 0 1 0xb200000000000000 0x5 0 0" >&4       # the last test: SlopOS stops after it
 has "SlopOS: machine check, bank 0x01, status 0xb200000000000000" \
     && ok "a machine check is caught, and SlopOS says which bank and its status" \

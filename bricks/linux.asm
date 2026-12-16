@@ -1187,6 +1187,42 @@ lx_enter:
         pop rbx
         ret
 
+; lx_stkclean: zero what the kernel stacks have no use for: a whole one whose slot is
+; free, and the part below where its program waits. Return addresses left there would
+; look to swap_gap as if a program still slept in an old linux brick. Changes rax rcx rdx
+; rsi rdi r8.
+lx_stkclean:
+        lea rdx, [lx_tstacks + KST]     ; the top of each
+        mov r8d, LX_PROCS
+.s:     mov rcx, rdx                    ; nobody's: all of it goes
+        lea rsi, [lx_procs]
+.p:     cmp dword [rsi + P_STATE], 0
+        je .n
+        cmp [rsi + P_KTOP], rdx
+        jne .n
+        mov rcx, [rsi + P_RSP]          ; its program's: up to where it waits
+        cmp rsi, [lx_cur]
+        jne .got
+        mov rcx, rsp                    ; or where we are now
+        jmp .got
+.n:     add rsi, P_SIZE
+        lea rax, [lx_procs + LX_PROCS * P_SIZE]
+        cmp rsi, rax
+        jb .p
+.got:   lea rdi, [rdx - KST]
+        sub rcx, rdi
+        jbe .next
+        cmp rcx, KST                    ; it waits on another stack: leave this one be
+        ja .next
+        shr ecx, 3
+        xor eax, eax
+        cld
+        rep stosq
+.next:  add rdx, KST
+        dec r8d
+        jnz .s
+        ret
+
 ; lx_leave: from inside a system call, park the program and go back to lx_run.
 lx_leave:
         push rbx
@@ -8319,25 +8355,29 @@ lx_hwio:
         pop rbx
         ret
 .bread: push rsi                ; a read: this build's stamp, where the next brick
-        push rdx                ; goes, and the room left, in hex
+        push rdx                ; goes, and the room there, in hex
+        push r8
+        call lx_stkclean
+        call swap_gap
+        push rdx
+        push rax
         lea rdi, [lx_swtxt]
         mov rax, BUILD_STAMP
         mov ecx, 16
         call lx_hex
         mov al, ' '
         stosb
-        lea rax, [swap_room]
-        add rax, [swap_used]
+        pop rax
         mov ecx, 16
         call lx_hex
         mov al, ' '
         stosb
-        mov eax, SWAP_ROOM
-        sub rax, [swap_used]
+        pop rax
         mov ecx, 16
         call lx_hex
         mov al, 10
         stosb
+        pop r8
         pop rdx
         pop rdi                 ; the program's buffer
         mov ecx, LX_SWTXT

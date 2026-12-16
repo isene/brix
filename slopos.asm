@@ -17,12 +17,17 @@ KLOG     equ 8192               ; bytes of the log of what the base and the bric
 MM_MAX  equ 65536               ; room for UEFI's memory map
 
 %include "types.inc"
+%ifndef SWAP_ROOM
 SWAP_ROOM  equ 0x200000         ; room for bricks swapped in while SlopOS runs (tools/swap)
+%endif
+SWAP_SLOTS equ 16               ; and how many may lie there at once
 SWAP_SLACK equ 16384            ; memory each brick has past its own, so one swapped in may grow
 SW_HEAD    equ 80               ; the header a swapped-in brick starts with (brick_swap)
 BUILD_STAMP equ __?UTC_DATE_NUM?__ * 1000000 + __?UTC_TIME_NUM?__ ; this build, for tools/swap
 %ifdef DESK
 [map symbols build/desk.map]    ; the addresses tools/swap builds a brick against
+%elifdef SWAPMAP
+[map symbols SWAPMAP]           ; the same for test/run.sh's image
 %endif
 
 %assign NBRICKS 0               ; count the bricks
@@ -579,7 +584,8 @@ swap_apply:
         cld
         rep stosb
         lea rdi, [start_msg]
-.go:    mov dword [msg], 31     ; no brick hears 31: should the new brick break, the
+.go:    mov qword [swap_hdr], 0
+        mov dword [msg], 31     ; no brick hears 31: should the new brick break, the
         call [bricks + rbx * 8] ; fault path hands the bricks after it nothing old
         mov dword [current], -1
         jmp bus_loop
@@ -708,8 +714,9 @@ wall_set:
 ; (a header of SW_HEAD bytes, then its code), rdx = how many. They go to the swap room
 ; now, at the place they were built for; the bus loop lets the brick take over before
 ; the next message (swap_apply). Its memory stays where the old one's is.
-; eax = 0, -EINVAL (built for another build or place, or too big), -ENOSPC (the room is
-; full: start SlopOS again), or -EBUSY (a swap waits still). Changes rcx rdx rsi rdi r8.
+; The place is the one swap_gap gave last, which serves once. eax = 0, -EINVAL (built
+; for another build or place, or too big), -ENOSPC (bigger than the gap), or -EBUSY (a
+; swap waits still). Changes rcx rdx rsi rdi r8.
 b_brick_swap:
         cmp dword [swap_due], 0
         jne .busy
@@ -724,12 +731,12 @@ b_brick_swap:
         mov eax, [rsi + 16]     ; which brick
         cmp eax, NBRICKS
         jae .inval
-        lea rdi, [swap_room]
-        add rdi, [swap_used]
+        mov rdi, [swap_at]
+        test rdi, rdi
+        jz .inval
         cmp [rsi + 24], rdi     ; built for this place
         jne .inval
-        mov rcx, SWAP_ROOM
-        sub rcx, [swap_used]
+        mov ecx, [swap_left]
         cmp rdx, rcx
         ja .full
         mov rcx, [rsi + 32]     ; its entry, inside what it brings
@@ -743,12 +750,21 @@ b_brick_swap:
         cmp r8, [brick_mem + rax * 8 + 8]
         ja .inval
         mov [swap_hdr], rdi
+        mov qword [swap_at], 0
+        lea r8, [swap_slots - 8]        ; a free slot: swap_gap saw that there is one
+.slot:  add r8, 8
+        cmp dword [r8 + 4], 0
+        jne .slot
+        lea ecx, [rdx + 4095]
+        and ecx, -4096
+        mov [r8 + 4], ecx
+        lea rcx, [swap_room]
+        sub rcx, rdi
+        neg rcx
+        mov [r8], ecx
         mov rcx, rdx
         cld
         rep movsb
-        add rdx, 4095
-        and rdx, -4096
-        add [swap_used], rdx
         inc eax
         mov [swap_due], eax
         xor eax, eax
@@ -759,6 +775,94 @@ b_brick_swap:
         ret
 .inval: mov eax, -22
         ret
+
+; swap_gap: where the next brick may go: rax = the start of the swap room's biggest gap,
+; edx = its bytes. A brick that was swapped out gives its place back here, once no address
+; inside it is left in the tables, the bricks' memory or the base's: a program asleep in a
+; system call goes on in the code it fell asleep in. Reads 20 MB, some ms, and only when
+; a swap is near. The base's own stacks are left out: between two messages nothing on them
+; is older than the brick that runs. Changes rcx rsi rdi r8 to r11.
+b_swap_gap:
+        push rbx
+        xor ebx, ebx            ; a bit for each slot that something points into
+        lea rdi, [swap_room]
+        lea rsi, [base_keep]
+        lea rcx, [base_keep_end]
+        call .scan
+        mov rsi, [brick_mem]
+        lea rcx, [swap_at]      ; swap_at and the slots come last in the base's state
+        call .scan
+        xor ecx, ecx            ; nothing points there: the slot is free
+.free:  bt ebx, ecx
+        jc .kept
+        lea rax, [swap_slots]
+        mov qword [rax + rcx * 8], 0
+.kept:  inc ecx
+        cmp ecx, SWAP_SLOTS
+        jb .free
+        xor r8d, r8d            ; r8 = the biggest gap's start, edx = its size
+        xor edx, edx
+        lea rsi, [swap_slots]
+        xor ebx, ebx            ; a free slot to put the brick in?
+        mov ecx, SWAP_SLOTS
+        xor edi, edi            ; a gap starts at the room's start or where a brick ends,
+        call .gap
+.s:     mov edi, [rsi + rcx * 8 - 4]
+        test edi, edi
+        jz .open
+        add edi, [rsi + rcx * 8 - 8]
+        call .gap
+        jmp .n
+.open:  inc ebx
+.n:     dec ecx
+        jnz .s
+        test ebx, ebx
+        jnz .got
+        xor edx, edx
+.got:   lea rax, [swap_room]
+        add rax, r8
+        mov [swap_at], rax
+        mov [swap_left], edx
+        pop rbx
+        ret
+.gap:   mov r9d, SWAP_ROOM      ; and ends at the next brick or the room's end
+        xor r10d, r10d
+.g:     cmp dword [rsi + r10 * 8 + 4], 0
+        je .gn
+        mov eax, [rsi + r10 * 8]
+        cmp eax, edi
+        jb .gn
+        cmp eax, r9d
+        cmovb r9d, eax
+.gn:    inc r10d
+        cmp r10d, SWAP_SLOTS
+        jb .g
+        sub r9d, edi
+        cmp r9d, edx
+        jbe .gr
+        mov edx, r9d
+        mov r8d, edi
+.gr:    ret
+.scan:  mov r11d, SWAP_ROOM     ; each aligned 8 bytes from rsi to rcx: into the room?
+.q:     mov rax, [rsi]
+        sub rax, rdi
+        cmp rax, r11
+        jb .in
+.qn:    add rsi, 8
+        cmp rsi, rcx
+        jb .q
+        ret
+.in:    lea r9, [swap_slots]    ; yes: which slot
+        xor r10d, r10d
+.i:     mov r8d, eax
+        sub r8d, [r9 + r10 * 8]
+        cmp r8d, [r9 + r10 * 8 + 4]
+        jae .in2
+        bts ebx, r10d
+.in2:   inc r10d
+        cmp r10d, SWAP_SLOTS
+        jb .i
+        jmp .qn
 
 ; send: put a message on the queue for the bricks that hear its type. A brick may send
 ; only the types its manifest names; the base refuses the rest and says so.
@@ -1994,6 +2098,7 @@ base_keep:
         DOOR power, b_power
         DOOR fault_go, fault.go         ; a fault that is not the linux brick's own goes on
         DOOR fault_unplug, fault.unplug ; and one that is the brick's end
+        DOOR swap_gap, b_swap_gap
 %endmacro
         align 8, db 0
 doors:
@@ -2165,18 +2270,22 @@ mw_line:        resb 48         ; what mw_say says
 tss:            resb 104
 fault_rax:      resq 1          ; rax and rcx when the last fault came
 fault_rcx:      resq 1
-swap_used:      resq 1          ; bytes of the swap room in use
-swap_hdr:       resq 1          ; the header of the brick that waits to take over
+swap_hdr:       resq 1          ; the header of the brick that waits to take over, else 0
 swap_due:       resd 1          ; that brick plus 1, 0 for none
 sw_line:        resb 48         ; what swap_say says
         alignb 8
 msg:            resb 32         ; the message being handed out
 msg2:           resb 32         ; and the line boot_show hands out meanwhile
 booted:         resb 1          ; 1 once START has been to every brick
+        alignb 8                ; swap_gap looks for addresses up to here
+swap_at:        resq 1          ; the gap it gave last, 0 once a brick took it
+swap_left:      resd 1          ; and that gap's bytes
+        alignb 8
+swap_slots:     resq SWAP_SLOTS ; the bricks in the swap room: start and bytes (dd each), 0 for none
 base_state_end:
         resb SWAP_SLACK         ; room for more. The big tables below never change shape
         alignb 4096
-swap_room:      resb SWAP_ROOM  ; bricks swapped in, one after the other until a restart
+swap_room:      resb SWAP_ROOM  ; bricks swapped in; swap_gap finds where the next one fits
         alignb 4096
 pml4:           resq 512        ; our page tables
 pdpt_low:       resq 512

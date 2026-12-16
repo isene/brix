@@ -8,7 +8,8 @@
 
 A brick is built against the symbol map of the very build that runs (maps/),
 so it calls the base and the other bricks where they are. Its code goes to the base's
-swap room; its memory stays where the old brick's is. linux and crypt keep that memory
+swap room, where the last swap's room is free again once no program sleeps in that code;
+its memory stays where the old brick's is. linux and crypt keep that memory
 as it is (their programs and keys live there), so their memory's layout must not move:
 new variables go at the end of their .bss. The other bricks start afresh with START.
 """
@@ -50,7 +51,7 @@ def save_map() -> None:
 
 
 def running() -> tuple[int, int, int]:
-    """The running build's stamp, where the next brick goes, and the room left."""
+    """The running build's stamp, where the next brick goes, and the room there."""
     try:
         text = open("/dev/brick").read().split()
     except OSError:
@@ -78,7 +79,7 @@ def owned(name: str, labels: dict[str, int], consts: dict[str, int]):
     return own, m0, m1
 
 
-def build(name: str, at: int, old_map: str) -> tuple[bytes, str]:
+def build(name: str, at: int, old_map: str, defs: str = "-dDESK") -> tuple[bytes, str]:
     labels, consts = load_map(old_map)
     own, m0, m1 = owned(name, labels, consts)
     typed = set(re.findall(r"^(\w+)\s+equ\b", open("types.inc").read(), re.M))
@@ -86,7 +87,7 @@ def build(name: str, at: int, old_map: str) -> tuple[bytes, str]:
     os.makedirs("build/swap", exist_ok=True)
     inc, asm, out, newmap = (f"build/swap/{name}.{x}" for x in ("inc", "asm", "bin", "map"))
     keep = 1 if name in KEEP else 0
-    flags = ["-dDESK", "-dSWAPPED"] + (["-dGLUON"] if os.path.exists("build/gluon") else [])
+    flags = [*defs.split(), "-dSWAPPED"] + (["-dGLUON"] if os.path.exists("build/gluon") else [])
     with open(asm, "w") as f:
         f.write(f"""[map symbols {newmap}]
 bits 64
@@ -181,7 +182,8 @@ def main() -> None:
     if name in KEEP:
         check_keep(name, old_map, newmap, force)
     if len(blob) > room:
-        sys.exit(f"swap: {len(blob)} bytes, the room has {room} left: restart")
+        sys.exit(f"swap: {len(blob)} bytes, the biggest gap in the swap room has "
+                 f"{room}: some program still sleeps in an old brick")
     if dry:
         print(f"swap: {name} built, {len(blob)} bytes, for {at:#x}; not swapped (-n)")
         return
