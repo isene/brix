@@ -363,12 +363,11 @@ the sleep depth.
 2. The USB stick's link asleep between saves: 1.4 W. See the stick's section for
    what the usb brick needs first. The other way is to run from the laptop's own
    disk, so no stick is plugged in.
-3. Wifi radio sleep between a network's beacons. Two tries, both failed on the
-   Dell. The second sent the two commands Linux sends, byte for byte, and passed
-   the rig on Linux (pings after quiet spells, a 10 MB download). On the Dell the
-   join worked, then no ping was answered (0 of 4, twice), and the battery read
-   4.36 W where it read 4.05 to 4.10 W before. Not known: why the radio hears
-   nothing here and works in the rig. Do not try it again without an unpatched
-   wifi brick ready to swap back in.
+3. Wifi radio sleep between a network's beacons: at most 0.37 W. It sends the two
+   commands Linux sends, byte for byte. In the rig on Linux it passes on 5 GHz and
+   on 2.4 GHz: pings after quiet spells, and a 10 MB download. Its watts are not
+   measured: both tries on the Dell swapped the wifi brick in live, and until
+   0.0.221 a swapped-in brick left the card asleep. So the 4.36 W read then was
+   for a laptop with no network, and says nothing about the radio.
 4. The second USB controller's idle bit and the card reader's port, in the
    quiet brick.

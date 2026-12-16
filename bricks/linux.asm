@@ -12529,11 +12529,16 @@ lx_frame:
 lx_sent:
         mov eax, [rdi + 4]
         add [lx_txfree], eax
-        cmp byte [rdi + 24], 1  ; the wifi brick lost its network and tries again: it
-        je lx_nets              ; wants /etc/wifi anew
-        cmp byte [rdi + 24], 2  ; the wifi brick is off its network: /dev/wifi is empty
-        jne .is
-        mov byte [lx_wnetn], 0
+        cmp qword [rdi + 8], 0
+        je .wifi
+        test eax, eax
+        jz .wifi
+        mov [lx_txfree], eax    ; a brick that just started holds none of our frames
+.wifi:  cmp byte [rdi + 24], 0
+        je .is
+        mov byte [lx_wnetn], 0  ; the wifi brick is off its network: /dev/wifi is empty
+        cmp byte [rdi + 24], 1  ; it tries again, or it just started: it wants
+        je lx_nets              ; /etc/wifi anew
 .is:    cmp byte [lx_neton], 0
         jne .on
 .card:  mov byte [lx_neton], 1

@@ -145,6 +145,9 @@ wf_start:
         call wf_power
         mov byte [wf_idle], 1
         mov byte [wf_have], 1
+        movzx eax, byte [booted]        ; started again, or swapped in, while SlopOS runs:
+        mov [wf_again], eax             ; ask for /etc/wifi at the next TICK (wf_tick). At
+                                        ; boot the linux brick says it on its own
 .none:  pop r12
         pop rbx
         ret

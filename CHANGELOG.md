@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.221 (2026-12-16)
+
+- The wifi comes back after `tools/swap wifi`, and after the wifi brick breaks and starts
+  again. Only a boot told the brick what /etc/wifi says, so a fresh one left the card
+  asleep for good. It now asks for the file itself.
+- `/dev/wifi` is empty until that new brick is on a network. It kept the old name, which
+  made the swap look as if it had worked.
+- A network brick that starts again is lent no more frames than it can take.
+- Idle cost: none.
+
 ## 0.0.220 (2026-12-15)
 
 - A program's short sleep costs one wake-up of the CPU, not three. The timer's period
