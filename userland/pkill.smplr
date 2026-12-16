@@ -1,34 +1,60 @@
-// pkill: sends TERM (or the signal given, as -9) to each program whose name has the
-// text given, from /proc/ps, through kill. Exit status 1 when none has it.
+// pkill: sends TERM (or the signal given, as -9 or -URG) to each program whose name has
+// the text given, from /proc/ps, through kill. -x: whose name is the text given. Exit
+// status 1 when none has it.
 reads "/proc/ps"
 runs "kill"
 
-// The pids of the programs whose name contains want, but not this one's own.
-pids(ps : Str, want : Str) : List[Str] {
+// The pids of the programs whose name contains want (or, if whole, is want), but not
+// this one's own.
+pids(ps : Str, want : Str, whole : Bool) : List[Str] {
   out : List[Str] = []
   for line in ps.split("\n") {
     w = line.split(" ")
-    if w.length >= 6 && w.at(0).isInt && w.at(5).contains(want) && w.at(5) != "pkill" {
-      out.push(w.at(0))
+    if w.length >= 6 && w.at(0).isInt && w.at(5) != "pkill" {
+      if w.at(5) == want || (!whole && w.at(5).contains(want)) {
+        out.push(w.at(0))
+      }
     }
   }
   out
 }
 
-example pids("1 0 S 4 9 bare\n7 1 R 2 0 pkill\n", "k").length == 0
-example pids("3 1 S 4 9 yes\n", "yes") == ["3"]
+example pids("1 0 S 4 9 bare\n7 1 R 2 0 pkill\n", "k", false).length == 0
+example pids("3 1 S 4 9 yes\n", "yes", false) == ["3"]
+example pids("3 1 S 4 9 tile-strip\n4 1 S 4 9 tile\n", "tile", true) == ["4"]
+
+// The signal's number, as kill takes it, from "-9" or "-URG".
+signal(a : Str) : Str {
+  names = ["-HUP", "-INT", "-KILL", "-USR1", "-USR2", "-TERM", "-CONT", "-STOP", "-URG"]
+  numbers = ["-1", "-2", "-9", "-10", "-12", "-15", "-18", "-19", "-23"]
+  for i in 0..names.length {
+    if names.at(i) == a {
+      return numbers.at(i)
+    }
+  }
+  a
+}
+
+example signal("-URG") == "-23"
+example signal("-9") == "-9"
 
 main(sys) {
-  args = sys.args
   sig : List[Str] = []
-  if args.length == 2 && args.at(0).startsWith("-") {
-    sig.push(args.at(0))
-    args = args.slice(1)
+  whole = false
+  want : List[Str] = []
+  for a in sys.args {
+    if a == "-x" {
+      whole = true
+    } else if a.startsWith("-") && want.length == 0 {
+      sig = [signal(a)]
+    } else {
+      want.push(a)
+    }
   }
-  if args.length != 1 {
-    fail("usage: pkill [-N] name")
+  if want.length != 1 {
+    fail("usage: pkill [-N] [-x] name")
   }
-  found = pids(sys.files.read("/proc/ps")?, args.at(0))
+  found = pids(sys.files.read("/proc/ps")?, want.at(0), whole)
   if found.length == 0 {
     exit(1)
   }

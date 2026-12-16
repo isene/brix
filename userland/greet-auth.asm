@@ -7,6 +7,10 @@
 ; SHA-256 hash (64 hex digits). The hash is h = SHA-256(salt + password), then
 ; h = SHA-256(h + password) for each further round, so a stolen file takes a long
 ; time to guess from. The password itself is never stored.
+;
+; It is also /usr/local/bin/bolt-auth, the gate of bolt, the screen lock, which runs it
+; with no argument and the typed password on stdin. With ciphered files in use,
+; /dev/vault is there, and their passphrase is what unlocks the screen.
 ; Build: nasm -f elf64 greet-auth.asm -o greet-auth.o && ld greet-auth.o -o greet-auth
 %ifndef PASSFILE
   %define PASSFILE "/etc/greet-pass"
@@ -18,7 +22,15 @@ section .text
 global _start
 _start:
         cld
-        cmp qword [rsp], 2
+        cmp qword [rsp], 1
+        jne .opt
+        mov rsi, [rsp + 8]              ; argv[0]: bolt's gate needs no argument
+        lea rdi, [bolt]
+        mov ecx, BOLT
+        repe cmpsb
+        jne no
+        jmp .typed
+.opt:   cmp qword [rsp], 2
         jne no
         mov rsi, [rsp + 16]             ; argv[1] must be --password
         lea rdi, [opt]
@@ -26,7 +38,7 @@ _start:
         repe cmpsb
         jne no
 
-        xor ebx, ebx                    ; read the password to its end
+.typed: xor ebx, ebx                    ; read the password to its end
 .rd:    xor eax, eax
         xor edi, edi
         lea rsi, [pw + rbx]
@@ -49,6 +61,28 @@ _start:
         jz no
 .len:   mov [pwlen], ebx
 
+        mov eax, 2                      ; a ciphered place: the crypt brick knows
+        lea rdi, [vault]
+        mov esi, 1
+        syscall
+        test eax, eax
+        js .file
+        mov r12d, eax
+.ask:   mov eax, 1
+        mov edi, r12d
+        lea rsi, [pw]
+        mov edx, ebx
+        syscall
+        cmp eax, ebx
+        je yes
+        cmp rax, -11                    ; a save has the disk: ask again in 0.1 s
+        jne no
+        mov eax, 35
+        lea rdi, [tenth]
+        xor esi, esi
+        syscall
+        jmp .ask
+.file:
         mov eax, 2                      ; open and read the pass file
         lea rdi, [passfile]
         xor esi, esi
@@ -128,7 +162,7 @@ _start:
         jb .c
         test al, al
         jnz no
-        mov eax, 60                     ; yes
+yes:    mov eax, 60
         xor edi, edi
         syscall
 no:     mov eax, 60
@@ -308,6 +342,11 @@ section .data
 opt:    db "--password", 0
 OPT     equ $ - opt
 passfile: db PASSFILE, 0
+bolt:   db "/usr/local/bin/bolt-auth", 0
+BOLT    equ $ - bolt
+vault:  db "/dev/vault", 0
+        align 8, db 0
+tenth:  dq 0, 100000000
 h0:     dd 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a
         dd 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
 k:      dd 0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5

@@ -80,9 +80,10 @@ build/testfiles: files.list test/files.list test/hosts tools/mkfiles build/ca-ce
 
 # your own settings for a stick only you use; CLAUDE=1 adds Claude Code and your login,
 # SSHD=DIR an OpenSSH server from an unpacked openssh-server .deb, CRYPT=1 keeps your
-# login and ssh key for a ciphered stick (tools/mkstick --crypt)
+# login and ssh key for a ciphered stick (tools/mkstick --crypt). SKIP="NAMES" leaves out
+# the keys and bar segments in your settings that name one of these programs
 homefiles: files.list tools/mkfiles tools/mkhome build/ca-certificates.crt
-	tools/mkhome $(if $(CLAUDE),--claude) $(if $(SSHD),--sshd $(SSHD)) $(if $(CRYPT),--crypt) $(if $(PASS),--pass) $(if $(WIFI),--wifi) $(foreach d,$(DECK),--deck $(d))
+	tools/mkhome $(if $(CLAUDE),--claude) $(if $(SSHD),--sshd $(SSHD)) $(if $(CRYPT),--crypt) $(if $(PASS),--pass) $(if $(WIFI),--wifi) $(if $(SKIP),--skip "$(SKIP)") $(foreach d,$(DECK),--deck $(d))
 	cat files.list build/home.list > build/homeall.list
 	tools/mkfiles build/homeall.list build/homefiles.asm
 	umask 077; nasm -f bin build/homefiles.asm -o build/homefiles

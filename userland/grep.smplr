@@ -3,7 +3,8 @@
 // -c gives only how many lines matched, -q prints nothing and only answers by its exit
 // status, -l names the files that have a match, -w and -x match whole words or lines,
 // -F takes the pattern as plain text, -e gives the pattern, -h and -H leave out or put
-// in the file names, -s says nothing of files that are not there. -E is the default.
+// in the file names, -s says nothing of files that are not there, -o prints only the
+// parts that match, each on its own line. -E is the default.
 reads args
 uses "opts"
 
@@ -23,19 +24,19 @@ plain(t : Str) : Str {
 example plain("a.b*") == "a\\.b\\*"
 
 main(sys) {
-  o = opts.parse(sys.args, "i v n c q|quiet|silent l E F x w s h H", "e")
+  o = opts.parse(sys.args, "i v n c q|quiet|silent l o E F x w s h H", "e")
   rest = o.rest
   // a pattern of one line never holds a newline, so "\n" says -e was not given
   p = opts.get(o, "e", "\n")
   if p == "\n" {
     if rest.length == 0 {
-      fail("usage: grep [-ivncqlwxFhHs] [-e pattern] pattern [file ...]")
+      fail("usage: grep [-ivncqloEwxFhHs] [-e pattern] pattern [file ...]")
     }
     p = rest.at(0)
     rest = rest.slice(1)
   }
   if o.bad != "" {
-    fail("usage: grep [-ivncqlwxFhHs] [-e pattern] pattern [file ...]")
+    fail("usage: grep [-ivncqloEwxFhHs] [-e pattern] pattern [file ...]")
   }
   if opts.has(o, "F") {
     p = plain(p)
@@ -107,6 +108,16 @@ main(sys) {
           }
           if opts.has(o, "n") {
             pre = pre + (i + 1).toStr + ":"
+          }
+          if opts.has(o, "o") {
+            if !opts.has(o, "v") {
+              for m in l.reAll(p) {
+                if m.at(0) != "" {
+                  sys.screen.print(pre + m.at(0))
+                }
+              }
+            }
+            continue
           }
           sys.screen.print(pre + l)
         }

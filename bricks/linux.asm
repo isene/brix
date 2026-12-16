@@ -2055,6 +2055,10 @@ lx_calls:                       ; the Linux system calls answered here
         LXSYS 316, lx_renameat2, 10
         LXSYS 302, lx_prlimit, 12
         LXSYS 271, lx_ppoll, 13
+        LXSYS 23, lx_select, 30
+        LXSYS 270, lx_pselect, 62
+        LXSYS 251, lx_zero     ; ioprio_set: one priority for all, as setpriority
+        LXSYS 252, lx_zero     ; ioprio_get
         LXSYS 436, lx_crange      ; close_range
         dd -1
 
@@ -6068,7 +6072,11 @@ lx_open:                        ; open(path, flags, mode)
         jz lx_enfile
         mov [rax + F_A], rcx
         jmp lx_install
-.none:  test esi, 0x40          ; O_CREAT
+.none:  cmp dword [lx_pbuf], "/dev"     ; /dev/fd/N: a copy of fd N (bash's <(...))
+        jne .new
+        cmp dword [lx_pbuf + 4], "/fd/"
+        je .devfd
+.new:   test esi, 0x40          ; O_CREAT
         jz .pts
 .make:  mov rcx, [lx_cur]       ; a file, with the mode asked for less the umask
         mov eax, [rcx + P_UMASK]
@@ -6098,6 +6106,20 @@ lx_open:                        ; open(path, flags, mode)
         cmp byte [lx_pbuf + 10], 0
         jne lx_enoent
         jmp lx_ptsopen
+.devfd: lea rcx, [lx_pbuf + 8]
+        xor edi, edi
+.dig:   movzx eax, byte [rcx]
+        sub eax, '0'
+        cmp eax, 9
+        ja lx_enoent
+        imul edi, edi, 10
+        add edi, eax
+        cmp edi, LX_FDS
+        jae lx_enoent
+        inc rcx
+        cmp byte [rcx], 0
+        jne .dig
+        jmp lx_dup
 .exist: mov rax, -17            ; EEXIST
 .r:     ret
 .dev:   mov eax, [rax + 8]      ; what the device is
@@ -6675,6 +6697,8 @@ lx_eisdir:
 ; the folder's path starts with the jail's folder, which lx_find puts in front again:
 ; that part is left out.
 lx_atpath:
+        cmp rsi, 4096           ; no path: Rust's library asks so whether statx is
+        jb .fault               ; there, and glibc turns that into newfstatat
         cmp edi, -100           ; AT_FDCWD
         je .as
         cmp byte [rsi], '/'
@@ -6733,6 +6757,9 @@ lx_atpath:
 .end:   stosb
         mov rsi, r11
 .as:    clc
+        ret
+.fault: mov rax, -14            ; EFAULT
+        stc
         ret
 .badf:  mov rax, -9             ; EBADF
         stc
@@ -7202,10 +7229,26 @@ lx_getdents:
 
 lx_readlink:                    ; readlink(path, buf, size): the links are
         push rsi                ; /proc/self/exe, the program's own file (launch
-        push rdx                ; hands it to glass to open its window), and
+        push rdx                ; hands it to glass to open its window),
         call lx_find            ; /proc/self/fd/N, the name of the file open on fd N
-        pop rdx                 ; (Bun's realpath opens a file and asks this)
+        pop rdx                 ; (Bun's realpath opens a file and asks this), and
+        pop rdi                 ; /proc/N/cwd, a program's folder (tile's exec-here)
+        cmp dword [lx_pbuf], "/pro"
+        jne lx_einval
+        cmp word [lx_pbuf + 4], "c/"
+        jne lx_einval
+        push rdi
+        call lx_ppnum
+        jne .nocwd
+        cmp dword [rsi], "cwd"  ; with its 0
+        jne .nocwd
+        call lx_proc
         pop rdi
+        test rax, rax
+        jz lx_enoent
+        lea rsi, [rax + P_CWD]
+        jmp .len
+.nocwd: pop rdi
         mov rax, "/proc/se"
         cmp [lx_pbuf], rax
         jne lx_einval
@@ -9044,28 +9087,8 @@ lx_presolv:                     ; /etc/resolv.conf: the name server DHCP gave
 ; lx_ppfind: lx_pbuf = a path under /proc/ that no entry has. rax = the entry
 ; for that kind of file, with lx_pppid = N, or 0. Changes rcx rdx rsi rdi.
 lx_ppfind:
-        lea rsi, [lx_pbuf + 6]  ; after "/proc/"
-        mov rax, [lx_cur]
-        mov edi, [rax + P_TGID]
-        cmp dword [rsi], "self"
-        jne .num
-        add rsi, 4
-        jmp .end
-.num:   xor edi, edi
-        mov ecx, 8              ; a pid has at most 7 digits
-.dig:   movzx eax, byte [rsi]
-        sub eax, '0'
-        cmp eax, 9
-        ja .end
-        imul edi, edi, 10
-        add edi, eax
-        inc rsi
-        dec ecx
-        jnz .dig
-        jmp .no
-.end:   cmp byte [rsi], '/'
+        call lx_ppnum
         jne .no
-        inc rsi
         xor edx, edx            ; which: 0 comm, 1 stat, 2 cmdline, 3 status
         cmp dword [rsi], "comm"
         je .four
@@ -9095,6 +9118,34 @@ lx_ppfind:
 .r:     ret
 .no:    xor eax, eax
         ret
+; lx_ppnum: lx_pbuf = a path under /proc/. If a pid or "self" and a / come next, ZF = 1,
+; edi = the pid and rsi = what stands after the /.
+lx_ppnum:
+        lea rsi, [lx_pbuf + 6]  ; after "/proc/"
+        mov rax, [lx_cur]
+        mov edi, [rax + P_TGID]
+        cmp dword [rsi], "self"
+        jne .num
+        add rsi, 4
+        jmp .end
+.num:   xor edi, edi
+        mov ecx, 8              ; a pid has at most 7 digits
+.dig:   movzx eax, byte [rsi]
+        sub eax, '0'
+        cmp eax, 9
+        ja .end
+        imul edi, edi, 10
+        add edi, eax
+        inc rsi
+        dec ecx
+        jnz .dig
+        inc ecx                 ; ZF = 0
+        ret
+.end:   cmp byte [rsi], '/'
+        jne .r
+        inc rsi
+        cmp eax, eax            ; ZF = 1
+.r:     ret
 lx_ppes: dq lx_ppe5, lx_ppe6, lx_ppe7, lx_ppe8
 
 lx_ppget:                       ; rax = the slot of the program the open file rbx
@@ -9125,7 +9176,8 @@ lx_ppcmd:                       ; /proc/N/cmdline: its name, ended by a 0
 .r:     ret
 
 lx_ppstat:                      ; /proc/N/stat: pid (name) state ppid pgid, then zeros up
-        push r12                ; to the 22nd field, but for its CPU ticks in the 14th and 15th
+        push r12                ; to the 22nd field, but for the group in front on its
+                                ; terminal in the 8th and its CPU ticks in the 14th and 15th
         call lx_ppget
         test rax, rax
         jz .r
@@ -9150,6 +9202,16 @@ lx_ppstat:                      ; /proc/N/stat: pid (name) state ppid pgid, then
         stosb
         mov eax, [r12 + P_PGID]
         call lx_dec
+        mov eax, " 0 0"
+        stosd
+        mov al, ' '
+        stosb
+        mov ecx, [r12 + P_CTTY]
+        xor eax, eax
+        dec ecx
+        js .nof
+        mov eax, [lx_ptfg + rcx * 4]
+.nof:   call lx_dec
         lea rsi, [lx_pzero]
         call lx_cat
         mov rax, [r12 + P_PD]
@@ -9165,7 +9227,7 @@ lx_ppstat:                      ; /proc/N/stat: pid (name) state ppid pgid, then
         call lx_cat
 .r:     pop r12
         ret
-lx_pzero: db " 0 0 0 0 0 0 0 0 ", 0
+lx_pzero: db " 0 0 0 0 0 ", 0
 lx_pzero2: db " 0 0 0 0 0 0 0", 10, 0
 
 lx_ppstatus:                    ; /proc/N/status: its name, pids, and in SigCgt the
@@ -10278,6 +10340,7 @@ lx_ptmx:
         mov dword [lx_chans + rax + CH_W], 1
         mov dword [lx_chans + rax + CH_R], 1
         mov word [rbx + PT_USED], 1     ; in use, its slave not opened yet
+        mov dword [lx_ptfg + r12 * 4], 0
         mov dword [rbx + PT_WS], 80 << 16 | 24
         mov dword [rbx + PT_WS + 4], 0
         lea rsi, [lx_tio0]
@@ -11415,12 +11478,24 @@ lx_dchead:
 ; passphrase of the ciphered files. While they wait (lx_vwait) it opens them and loads
 ; them; later, after a log out, the crypt brick only says if it is the passphrase. The
 ; write waits for the answer: its length, EACCES for a wrong one, EIO if the files will
-; not read, EAGAIN while a save has the disk. Only the greeter may ask.
+; not read, EAGAIN while a save has the disk. Only the greeter may ask; once
+; they are open the screen lock's gate, bolt-auth, may too. Making the keys for a guess
+; keeps the CPU busy, so no other program may.
 lx_vwrite:
         mov rcx, [lx_cur]
         test dword [rcx + P_FLAGS], 8
-        jz .acc
-        test rdx, rdx
+        jnz .may
+        cmp byte [lx_vwait], 0
+        jne .acc
+        push rsi
+        lea rsi, [rcx + P_EXE]
+        lea rdi, [lx_vgate]
+        mov ecx, LX_VGATE
+        cld
+        repe cmpsb
+        pop rsi
+        jne .acc
+.may:   test rdx, rdx
         jz lx_einval
         cmp rdx, 63
         ja .acc                 ; longer than any the crypt brick takes
@@ -11467,7 +11542,9 @@ lx_vwrite:
         ret
 .eio:   mov rax, -5             ; EIO
         ret
-; lx_vchk: the crypt brick said if the greeter's passphrase is the open place's.
+lx_vgate: db "/usr/local/bin/bolt-auth", 0
+LX_VGATE equ $ - lx_vgate
+; lx_vchk: the crypt brick said if the passphrase written is the open place's.
 lx_vchk:
         mov byte [lx_fbusy], 0
         mov ecx, 1
@@ -15230,6 +15307,118 @@ lx_ppoll:                       ; ppoll(fds, n, time, mask): poll, with the time
         jmp lx_poll
 .ever:  mov edx, -1
         jmp lx_poll
+
+lx_select:                      ; select(n, read, write, except, time): pselect6 with the
+        xor r9d, r9d            ; time in microseconds and no mask
+        test r8, r8
+        jz lx_pselect
+        imul rax, [r8 + 8], 1000
+        push rax
+        push qword [r8]
+        mov r8, rsp
+        call lx_pselect
+        add rsp, 16
+        ret
+
+; lx_pselect: pselect6(n, read, write, except, time, {mask, its size}). Each fd in one of
+; the three sets becomes an entry for poll, and what poll says goes back in the sets. The
+; time that was left is not written back.
+lx_pselect:
+        push rbx
+        push r12
+        push r13
+        push r14
+        push r15
+        sub rsp, LX_FDS * 8
+        mov r12, rsi
+        mov r13, rdx
+        mov r14, r10
+        mov eax, LX_FDS         ; more fds than that no program has
+        cmp edi, eax
+        cmova edi, eax
+        mov ebx, edi
+        xor r15d, r15d          ; r15 = how many entries
+        xor ecx, ecx
+.fd:    cmp ecx, ebx
+        jae .go
+        xor eax, eax
+        test r12, r12
+        jz .w
+        bt [r12], ecx
+        jnc .w
+        or eax, 1               ; POLLIN
+.w:     test r13, r13
+        jz .x
+        bt [r13], ecx
+        jnc .x
+        or eax, 4               ; POLLOUT
+.x:     test r14, r14
+        jz .put
+        bt [r14], ecx
+        jnc .put
+        or eax, 2               ; POLLPRI
+.put:   test eax, eax
+        jz .nx
+        mov [rsp + r15 * 8], ecx
+        mov [rsp + r15 * 8 + 4], eax
+        inc r15d
+.nx:    inc ecx
+        jmp .fd
+.go:    xor r10d, r10d
+        test r9, r9
+        jz .nm
+        mov r10, [r9]
+        test r10, r10
+        jz .nm
+        mov rax, -14            ; EFAULT
+        UPTR r10, .out
+.nm:    mov rdi, rsp
+        mov esi, r15d
+        mov rdx, r8
+        call lx_ppoll
+        test rax, rax
+        js .out
+        xor eax, eax            ; eax = how many bits stay set
+        xor edx, edx
+.b:     cmp edx, r15d
+        jae .out
+        mov ecx, [rsp + rdx * 8]
+        movzx esi, word [rsp + rdx * 8 + 4]     ; what was asked
+        movzx edi, word [rsp + rdx * 8 + 6]     ; and what poll says
+        inc edx
+        test edi, 0x20          ; POLLNVAL: no such fd
+        jnz .badf
+        test esi, 1
+        jz .bw
+        btr [r12], ecx
+        test edi, 0x19          ; POLLIN, POLLERR, POLLHUP
+        jz .bw
+        bts [r12], ecx
+        inc eax
+.bw:    test esi, 4
+        jz .bx
+        btr [r13], ecx
+        test edi, 0x1C          ; POLLOUT, POLLERR, POLLHUP
+        jz .bx
+        bts [r13], ecx
+        inc eax
+.bx:    test esi, 2
+        jz .b
+        btr [r14], ecx
+        test edi, 2
+        jz .b
+        bts [r14], ecx
+        inc eax
+        jmp .b
+.badf:  mov rax, -9             ; EBADF
+.out:   add rsp, LX_FDS * 8
+        pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbx
+        ret
+
 lx_poll:                        ; poll(fds, n, ms)
         push rbx
         push r12
@@ -15567,6 +15756,8 @@ lx_ptyctl:                      ; a terminal from /dev/ptmx
         je lx_notty
         cmp esi, 0x540F         ; TIOCGPGRP
         je .pgrp
+        cmp esi, 0x5410         ; TIOCSPGRP: the group in front here, for /proc/N/stat
+        je .front
         cmp esi, 0x541B         ; FIONREAD
         jne lx_zero
         mov ecx, [r8 + PT_S2M]
@@ -15614,6 +15805,9 @@ lx_ptyctl:                      ; a terminal from /dev/ptmx
         ret
 .ctty:  inc ecx
         jmp lx_ctty
+.front: mov eax, [rdx]
+        mov [lx_ptfg + rcx * 4], eax
+        jmp lx_zero
 .pgrp:  mov rax, [lx_cur]
         mov eax, [rax + P_PGID]
         mov [rdx], eax
@@ -16292,6 +16486,8 @@ lx_uname_f:
         LXALIAS "/bin/hostname", lx_uname_f     ; uname prints the machine's name when called so
         LXF EXE, "/bin/env", "build/env"
         LXF EXE, "/bin/ping", "build/ping"      ; does a machine answer?
+        LXF EXE, "/usr/bin/ping", "build/ping"  ; where bits-ping looks
+        LXF EXE, "/bin/bits-ping", "programs/bits-ping"         ; the same for the status bar
         LXF EXE, "/bin/watts", "programs/watts" ; a dash script: where the power goes
         LXF EXE, "/bin/wifi", "programs/wifi"   ; a dash script: which network, and join another
         LXF EXE, "/usr/bin/env", "build/env"   ; where scripts look for it: #!/usr/bin/env
@@ -16380,6 +16576,8 @@ lx_uname_f:
         LXF EXE, "/bin/slop-greet", "build/slop-greet"
         LXF EXE, "/usr/local/bin/greet-session", "build/greet-session"
         LXF EXE, "/usr/local/bin/bolt-greet-auth", "build/greet-auth"
+        LXF EXE, "/usr/local/bin/bolt", "programs/bolt"         ; the screen lock
+        LXF EXE, "/usr/local/bin/bolt-auth", "build/greet-auth" ; and its gate
         LXF TXT, "/etc/greet-pass", "programs/greet-pass"
         LXF EXE, "/bin/frame", "programs/frame"
         LXF EXE, "/bin/tile", "programs/tile"
@@ -16746,4 +16944,5 @@ lx_tlast:       resq 1          ; the last TICK's time, where lx_now is the time
 lx_batn:        resq 1          ; its numbers, BATTERY's a, four words
 lx_batat:       resq 1          ; and when they came (ms since boot)
 lx_bwho:        resd 1          ; the brick that sent them; 0, the serial brick, for none
+lx_ptfg:        resd LX_PTYS    ; the group in front on each made terminal (TIOCSPGRP)
 section .text

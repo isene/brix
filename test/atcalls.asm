@@ -1,7 +1,7 @@
 ; atcalls: a test of the *at calls with a real folder fd, as Go's os package makes them:
 ; mkdirat, openat, renameat, faccessat, newfstatat and unlinkat. It prints "atcalls: "
 ; and one letter a step, y when the call gave what it should and n when not. The right
-; answer is "atcalls: yyyyyyyyyy".
+; answer is "atcalls: yyyyyyyyyyy"; the last is newfstatat with no path.
 ; Build: nasm -f elf64 atcalls.asm -o atcalls.o && ld atcalls.o -o atcalls
 default rel
 section .text
@@ -84,6 +84,14 @@ _start:
         xor edx, edx
         syscall
         add eax, 2
+        call zero
+        mov eax, 262                    ; newfstatat(0, no path, buf, 0): EFAULT
+        xor edi, edi
+        xor esi, esi
+        lea rdx, [buf]
+        xor r10d, r10d
+        syscall
+        add eax, 14
         call zero
         mov byte [r15], 10
         lea rdx, [r15 + 1]

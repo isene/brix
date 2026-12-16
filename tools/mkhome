@@ -1,9 +1,13 @@
 #!/bin/bash
-# mkhome [--claude] [--sshd DIR] [--crypt] [--pass] [--wifi] [--deck DIR]: your own settings, for a SlopOS stick only you use.
+# mkhome [--claude] [--sshd DIR] [--crypt] [--pass] [--wifi] [--deck DIR] [--skip NAMES]:
+# your own settings, for a SlopOS stick only you use.
 # Copies them from this Linux into build/home, with your home folder renamed /home/slop
 # (SlopOS's home), and writes build/home.list for mkfiles. Run it as yourself: make
 # homefiles [CLAUDE=1] [SSHD=DIR]. tile keeps SlopOS's start lines; tile, frame and glass
-# keep the SlopOS settings you have no line for. --claude adds Claude Code, bash and your
+# keep the SlopOS settings you have no line for. Each program in ~/bin that a key in
+# ~/.tilerc or a segment in ~/.striprc names comes along, with those its script names.
+# --skip "vpn-up mic" leaves out the keys and segments that name one of these, for what
+# SlopOS cannot do. --claude adds Claude Code, bash and your
 # login to it, in plain text on the stick. build/ is never committed.
 # --sshd DIR adds an OpenSSH server from DIR, an unpacked openssh-server .deb
 # (dpkg-deb -x). /etc/rc starts it at boot and makes the machine's host key the first
@@ -76,7 +80,7 @@ merge() {   # merge MINE THEIRS: my lines, then the settings in THEIRS I have no
     return 0
 }
 
-claude= sshd= crypt= pass= wifi=
+claude= sshd= crypt= pass= wifi= skip=
 decks=()
 while (( $# )); do
     case $1 in
@@ -86,20 +90,89 @@ while (( $# )); do
         --pass) pass=1 ;;
         --deck) decks+=("$(readlink -f "${2:?mkhome: --deck needs a folder}")"); shift ;;
         --sshd) sshd=${2:?mkhome: --sshd needs a folder}; shift ;;
-        *) echo "usage: mkhome [--claude] [--sshd DIR] [--crypt] [--pass] [--wifi] [--deck DIR]"; exit 1 ;;
+        --skip) skip=$2; shift ;;
+        *) echo "usage: mkhome [--claude] [--sshd DIR] [--crypt] [--pass] [--wifi] [--deck DIR] [--skip NAMES]"; exit 1 ;;
     esac
     shift
 done
 
 t=$o/tmp
-if [[ -f ~/.tilerc ]]; then       # your binds and colours; programs in ~/bin found on PATH
+declare -A taken=()
+take() {    # take NAME: ~/bin/NAME comes along, and the programs its script names
+    [[ ${taken[$1]+x} ]] && return
+    local f n
+    f=$(readlink -f "$HOME/bin/$1")
+    [[ -f $f ]] || { echo "mkhome: no ~/bin/$1, which your settings name"; return 0; }
+    taken[$1]=1
+    if [[ $(head -c 2 "$f" | tr -d '\0') != '#!' ]]; then
+        echo "$f => /home/slop/bin/$1" >> "$L"
+        # a WebKit browser (gaze): its helper programs and what draws its pages
+        [[ $(ldd "$f") == *webkitgtk* ]] && grep -v '^#' web.list >> "$L"
+        return 0
+    fi
+    put "$f" "bin/$1"
+    [[ $(head -n 1 "$f") == *bash* ]] && echo /bin/bash >> "$L"
+    while IFS= read -r n; do
+        [[ -e $HOME/bin/$n ]] && take "$n"
+    done < <(grep -v '^ *#' "$f" | grep -oP '(/home/[^/ ]+|~|\$HOME)/bin/\K[\w.-]+' | sort -u)
+    tools_of < <(grep -v '^ *#' "$f")
+    return 0
+}
+tools_of() {    # the programs of this Linux that stdin names and SlopOS has none of
+    local n p
+    while IFS= read -r n; do
+        p=$(type -P "$n") && echo "$(readlink -f "$p") => /usr/bin/$n" >> "$L"
+        # scrot's library loads what writes a PNG only when it needs it
+        [[ $n == scrot ]] && echo /usr/lib/x86_64-linux-gnu/imlib2/loaders/png.so >> "$L"
+    done < <(grep -owE 'xdotool|xprop|xclip|xrandr|scrot|ionice|curl|spot' | sort -u)
+    return 0
+}
+builtin_() { grep -q "\"/bin/$1\"" bricks/linux.asm; }
+skips() {       # is a name of --skip in the line $1?
+    local n
+    for n in $skip; do [[ $1 =~ (^|[^[:alnum:]_-])$n($|[^[:alnum:]_-]) ]] && return 0; done
+    return 1
+}
+names() {       # the line $l: a program SlopOS has gets its own place, the others in ~/bin come along
+    local n
+    while IFS= read -r n; do
+        if builtin_ "$n"; then l=${l//"$HOME/bin/$n"/"/bin/$n"}
+        else take "$n"; fi
+    done < <(grep -oP "\Q$HOME/bin/\E\K[\w.-]+" <<< "$l" | sort -u)
+    tools_of <<< "$l"
+    return 0
+}
+if [[ -f ~/.tilerc ]]; then       # your binds and colours
     while IFS= read -r l; do
-        [[ $l == exec* ]] || printf '%s\n' "${l//"$HOME/bin/"/}"
+        [[ $l == exec* ]] && continue
+        [[ $l == bind* ]] && { skips "$l" && continue; names "${l%% # *}"; }
+        printf '%s\n' "$l"
     done < ~/.tilerc > "$t"
     { echo "# made by tools/mkhome: SlopOS's start lines, then your ~/.tilerc"
       while IFS= read -r l; do [[ $l == exec* ]] && printf '%s\n' "$l"; done < programs/tilerc
+      while IFS= read -r l; do      # and yours for a program that a key needs
+        [[ $l =~ ^exec\ +"$HOME/bin/"([^ ]+) && ${taken[${BASH_REMATCH[1]}]+x} ]] && printf '%s\n' "${l%% # *}"
+      done < ~/.tilerc
       merge "$t" programs/tilerc; } > "$t.rc"
     put "$t.rc" .tilerc
+    k=$(type -P chasm-keys) && echo "$(readlink -f "$k") => /usr/bin/chasm-keys" >> "$L"     # tile's key list
+fi
+if [[ -f ~/.striprc ]]; then      # your status bar, with SlopOS's own segment programs
+    while IFS= read -r l; do
+        if [[ $l == segment* ]]; then
+            skips "$l" && continue
+            while read -r p n; do
+                case $n in
+                    brightness) l=${l%%"$p"*}"/bin/brightnessctl b 3600" ;;
+                    net) l=${l/"$p"/"/bin/cat /dev/wifi"} ;;
+                    *) if builtin_ "bits-$n"; then l=${l//"$p"/"/bin/bits-$n"}; fi ;;
+                esac
+            done < <(grep -oP "\Q$HOME/\E\S*/chasm-bits/[\w-]+" <<< "$l" | sed 's,.*/\(.*\),& \1,')
+            names "$l"
+        fi
+        printf '%s\n' "$l"
+    done < ~/.striprc > "$t"
+    put "$t" .striprc
 fi
 # frame: SlopOS's own lines win (the pointer's speed, the wallpaper), the rest is yours
 [[ -f ~/.framerc ]] && { merge programs/framerc ~/.framerc > "$t"; put "$t" .framerc; }

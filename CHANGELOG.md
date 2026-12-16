@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.0.228 (2026-12-16)
+
+- The screen can be locked: Mod4 with Caps Lock starts bolt. The login's password opens it
+  again, and with ciphered files their passphrase does. The crypt brick checks it, and only
+  for the greeter and bolt's own gate, since each guess keeps the CPU busy.
+- Mod4+Shift+Return opens a terminal in the folder of the program in front, as on Linux:
+  `/proc/N/cwd` can be read as a link, and `/proc/N/stat` says which group is in front.
+- `tools/mkhome` reads `~/.tilerc` and `~/.striprc`, and brings each program in `~/bin` that
+  a key or a bar segment names, with the programs its script names. `--skip` (`SKIP=` with
+  `make homefiles`) leaves out those that cannot work here.
+- The status bar shows the backlight's level. Ctrl+F6, Ctrl+F7 and Mod4+Shift+z (a new bar)
+  update it at once, so nothing asks for the level in between.
+- `ping` takes `-c3` and `-W1` and ends with Linux's line of times, so the bar's `bits-ping`
+  works. `pkill` takes `-x` and names of signals.
+- `select` and `pselect6` are answered, so bash can read a line with its editing keys.
+  `ioprio_set` is taken and does nothing: one priority for all.
+- A path that is no address gives `EFAULT`. Before, it ended the program, and Rust's library
+  asks `statx` so when the first file it looks at is missing.
+- `/dev/fd/N` opens a copy of fd N, which bash's `<(...)` needs. `grep` takes `-o`.
+- Idle cost: none. The locked screen waits for a key.
+
 ## 0.0.227 (2026-12-16)
 
 - The base can be swapped while SlopOS runs, with every program left as it was:

@@ -393,7 +393,7 @@ type_line "ps"
 seen_re " +[0-9]+ +[0-9]+ R +[1-9][0-9]* +[0-9]+:[0-9][0-9] ps" \
     && ok "ps, a tool in Simpler, lists the programs from /proc/ps, with the memory each holds" \
     || bad "ps, a tool in Simpler, lists the programs from /proc/ps, with the memory each holds"
-type_line "dash -c 'echo a > /t1; echo b >> /t1; echo TC \$(tac /t1); xxd /t1; sha256sum /t1; yes > /dev/null & sleep 1; pgrep yes > /dev/null && echo PG yes; pkill yes; sleep 1; pgrep yes > /dev/null || echo PK gone; rm /t1'"
+type_line "dash -c 'echo a > /t1; echo b >> /t1; echo TC \$(tac /t1); xxd /t1; sha256sum /t1; yes > /dev/null & sleep 1; pgrep yes > /dev/null && echo PG yes; pkill -x ye || pkill -TERM -x yes; sleep 1; pgrep yes > /dev/null || echo PK gone; rm /t1'"
 seen "TC b a" && seen "00000000: 610a 620a                                a.b." \
     && seen "911169ddaaf146aff539f58c26c489af3b892dff0fe283c1c264c65ae5aa59a2  /t1" \
     && seen "PG yes" && seen "PK gone" \
@@ -420,9 +420,9 @@ seen "SOUT" && seen "SERR" && seen "STIN" \
     && ok "/dev/stdout, /dev/stderr and /dev/stdin reach the program's own fds" \
     || bad "/dev/stdout, /dev/stderr and /dev/stdin reach the program's own fds"
 type_line "poll"
-seen "POLL 1" \
-    && ok "poll on a /proc file says it can be read, and the linux brick goes on" \
-    || bad "poll on a /proc file says it can be read, and the linux brick goes on"
+seen "POLL 1" && seen "SEL yyyyyy" \
+    && ok "poll on a /proc file says it can be read; select and pselect6 tell a pipe's two ends apart" \
+    || bad "poll on a /proc file says it can be read; select and pselect6 tell a pipe's two ends apart"
 type_line "dash -c 'echo hello | base64 | sed s/^/BE/; echo aGk= | base64 -d | sed s/^/BD/'"
 seen "BEaGVsbG8K" && seen "BDhi" \
     && ok "base64 turns text into base64 and back" \
@@ -456,8 +456,11 @@ seen "TO124" && seen "TF1" && seen "TN127" \
     && ok "timeout stops a command that runs too long, and passes on the status of one that ends" \
     || bad "timeout stops a command that runs too long, and passes on the status of one that ends"
 type_line "atcalls"
-seen "atcalls: yyyyyyyyyy" && ok "the *at calls work from a folder's fd (mkdirat, openat, renameat, faccessat, newfstatat, unlinkat)" \
-    || bad "the *at calls work from a folder's fd (mkdirat, openat, renameat, faccessat, newfstatat, unlinkat)"
+seen "atcalls: yyyyyyyyyyy" && ok "the *at calls work from a folder's fd (mkdirat, openat, renameat, faccessat, newfstatat, unlinkat), and no path is an error, not the end" \
+    || bad "the *at calls work from a folder's fd (mkdirat, openat, renameat, faccessat, newfstatat, unlinkat), and no path is an error, not the end"
+type_line "dash -c 'echo FD\"\"7 | { exec 7<&0; read l < /dev/fd/7; echo got \$l; }; echo GO\$(echo a=0x1f b=0x2 | grep -oE \"0x[0-9a-f]+\" | head -1)'"
+seen "got FD7" && seen "GO0x1f" && ok "/dev/fd/N opens a copy of fd N, and grep -o prints only what matches" \
+    || bad "/dev/fd/N opens a copy of fd N, and grep -o prints only what matches"
 type_line "segv"
 seen "segv: yyyyyy" && ok "a CPU fault reaches the program's own SIGSEGV handler, on its sigaltstack" \
     || bad "a CPU fault reaches the program's own SIGSEGV handler, on its sigaltstack"
@@ -485,9 +488,10 @@ type_line "lo"
 seen "lo: yyyyyyyyyy" \
     && ok "with no network card, TCP and UDP work inside the machine by 127.0.0.1, a port with no listener refuses, MSG_DONTWAIT waits for nothing, ports are random, a new connection never gets a closing one's buffer, shutdown ends one way only" \
     || bad "with no network card, TCP and UDP work inside the machine by 127.0.0.1, a port with no listener refuses, MSG_DONTWAIT waits for nothing, ports are random, a new connection never gets a closing one's buffer, shutdown ends one way only"
-type_line "dash -c 'ping -c 2 127.0.0.1 | tail -1; ping -c 1 10.0.2.2 | tail -1; ping -c 1 10.0.2.77; echo PG\$?; ping nix'"
+type_line "dash -c 'ping -c 2 127.0.0.1 | tail -2; ping -c 1 10.0.2.2 | tail -1; ping -c 1 10.0.2.77; echo PG\$?; ping nix; ping -c2 -W1 127.0.0.1 | sed -n /rtt/s/[0-9][0-9.]*/N/gp; echo BP\$(bits-ping --updown 127.0.0.1)'"
 seen "2 sent, 2 answered" && seen "1 sent, 1 answered" && seen "no answer from 10.0.2.77: seq=1" && seen "PG1" && has "ping: give an address in numbers" \
-    && ok "ping gets an answer from this machine and from the gateway, says so when none comes, and wants an address in numbers" \
+    && has "rtt min/avg/max/mdev = N/N/N/N ms" && seen_re "BP *[0-9]+.*" \
+    && ok "ping gets an answer from this machine and from the gateway, says so when none comes, and wants an address in numbers; the bar's bits-ping reads it" \
     || bad "ping gets an answer from this machine and from the gateway, says so when none comes, and wants an address in numbers"
 type_line "dash -c 'grep -c tsc /proc/power; watts 1; echo WT\$?'"
 has "watts: this CPU counts no power" && seen "WT0" && seen "this core slept, by depth:" \
@@ -1300,6 +1304,14 @@ count "slop-greet: ready" 2 && sleep 1 && keys n o ret && count "slop-greet: aut
     && keys t e s t spc p a s s spc 1 ret && count "slop-greet: auth ok" 2 && count "tile: fork-exec: " 6 \
     && ok "after a log out, the open files' passphrase is the login and no other is" \
     || bad "after a log out, the open files' passphrase is the login and no other is"
+# bolt covers the status bar (its clock's block is cc99cc) until the passphrase is right
+sleep 3; keys meta_l-caps_lock; sleep 3; keys n o ret; sleep 2
+dark=$(ink "$T/f.ppm" cc99cc 22)
+keys t e s t spc p a s s spc 1 ret; sleep 2
+lit=$(ink "$T/f.ppm" cc99cc 22)
+has "tile: fork-exec: /usr/local/bin/bolt" && [ "$dark" = 0 ] && [ "$lit" -gt 1500 ] \
+    && ok "bolt locks the screen, and only the open files' passphrase unlocks it ($dark, $lit pixels)" \
+    || bad "bolt locks the screen, and only the open files' passphrase unlocks it ($dark, $lit pixels)"
 rm -f "$T/cstick.img"
 USB="-device qemu-xhci -device usb-kbd -device usb-mouse" boot "$T/desk.efi" 2048
 # login KEYS...: type a password at slop-greet
@@ -1453,6 +1465,18 @@ count "slop-greet: starting" 2 && count "slop-greet: ready" 4 \
 login s l o p                           # 3 sessions and 2 greeters: 10 pictures, in 6 places
 count "tile: fork-exec: " 9 && ok "a third login finds room: each ended program gave its pictures back" \
     || bad "a third login finds room: each ended program gave its pictures back"
+# a program in front in /tmp: the new window's shell starts there too (test/here.sh)
+sleep 3; keys d a s h spc minus c spc apostrophe c d spc slash t m p semicolon s l e e p spc 9 9 apostrophe ret
+sleep 2; keys meta_l-shift-ret; sleep 2; keys h e r e ret; sleep 1
+here=$(ink "$T/f.ppm" 09c84d)
+[ "$here" -gt 50000 ] && ok "Mod4+Shift+Return opens a terminal in the folder of the program in front ($here pixels)" \
+    || bad "Mod4+Shift+Return opens a terminal in the folder of the program in front ($here pixels)"
+keys meta_l-caps_lock; sleep 3; keys n o ret; sleep 2
+dark=$(ink "$T/f.ppm" 09c84d)
+keys s l o p ret; sleep 2
+lit=$(ink "$T/f.ppm" 09c84d)
+[ "$dark" = 0 ] && [ "$lit" = "$here" ] && ok "bolt locks the screen with no ciphered files, and the login's password unlocks it" \
+    || bad "bolt locks the screen with no ciphered files, and the login's password unlocks it ($dark, $lit pixels)"
 # bricks swapped in while SlopOS runs, in an image with a swap room for two linux bricks but
 # not three (test/swapblobs.py). gap N: wait until /dev/brick says the next brick goes to
 # the Nth place of $T/places, and take the bytes free there into $room
@@ -1487,8 +1511,9 @@ nasm -f bin -dBARE -dTEST -dSWAP_ROOM=0x28000 -dSWAPMAP="$T/swap.map" slopos.asm
     && ok "a brick that was swapped out gives its room back: five linux bricks, in a room for two" \
     || bad "a brick that was swapped out gives its room back: five linux bricks, in a room for two"
 type_line "sleep 8 &"                   # it falls asleep in linux-a, and wakes there
-swap_in linux-b && gap 3 && [ "$room" = 000000000000c000 ] && swap_in sound-c \
-    && has "base: brick sound swapped in" && gap 1 && [ "$room" = 000000000000e000 ] \
+read -r p1 p2 p3 _ < "$T/places"        # what is left after two linux bricks, and one's size
+swap_in linux-b && gap 3 && [ "$room" = "$(printf %016x $((0x28000 - 0x$p3 + 0x$p1)))" ] && swap_in sound-c \
+    && has "base: brick sound swapped in" && gap 1 && [ "$room" = "$(printf %016x $((0x$p2 - 0x$p1)))" ] \
     && ok "a linux brick's room stays its own until the last program asleep in it has woken" \
     || bad "a linux brick's room stays its own until the last program asleep in it has woken"
 # the base itself: each of the broken ones must leave the old one at work, with every

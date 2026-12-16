@@ -3,7 +3,9 @@ exec tile-strip
 exec astro --wall
 exec glass -e /bin/welcome
 bind Mod4+Return        exec glass
+bind Mod4+Shift+Return  exec-here glass     # a new terminal in the same folder
 bind F12                exec launch     # the launcher: frame sends the Esc key as F12
+bind Mod4+Escape        exec /usr/local/bin/bolt    # lock the screen (Mod4+CapsLock): your password opens it
 bind Mod4+q             kill
 bind Mod4+Shift+e       exit            # log out: back to the login screen
 bind Mod4+Tab           layout toggle
@@ -32,5 +34,7 @@ ws_color_7       = #bfb1a9
 ws_color_8       = #a88c7a
 ws_color_9       = #916a51
 ws_color_10      = #fced87
-bind Ctrl+F6               exec brightnessctl s 10%-   # brightness down: the Dell's own keys send no key here
-bind Ctrl+F7               exec brightnessctl s +10%   # brightness up
+bind Mod4+Shift+z          exec sh -c 'pkill -x tile-strip; exec tile-strip'     # restart the status bar
+# the Dell's own brightness keys send no key here. URG: the bar shows the new level at once
+bind Ctrl+F6               exec sh -c 'brightnessctl s 10%- && pkill -URG -x tile-strip'   # brightness down
+bind Ctrl+F7               exec sh -c 'brightnessctl s +10% && pkill -URG -x tile-strip'   # brightness up

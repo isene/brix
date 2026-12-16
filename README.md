@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.227-blue)
+![Version](https://img.shields.io/badge/version-0.0.228-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -372,6 +372,9 @@ hands the mouse to SlopOS; Ctrl+Alt+G gives it back. The settings are
 in `programs/`: `tilerc`, `striprc`, `glassrc` and `framerc`. The idle
 desktop costs QEMU about
 1% of one CPU core.
+
+Mod4 with Caps Lock locks the screen with [bolt](https://github.com/isene/bolt).
+The login's password opens it again; with ciphered files, their passphrase does.
 
 The password is checked by greet-auth (`/usr/local/bin/bolt-greet-auth`)
 against `programs/greet-pass`, which becomes `/etc/greet-pass`: a salt,

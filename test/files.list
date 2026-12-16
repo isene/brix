@@ -2,3 +2,4 @@
 test/hosts => /etc/hosts
 test/rc => /etc/rc
 test/alias => /etc/alias
+test/here.sh => /bin/here

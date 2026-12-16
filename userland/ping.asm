@@ -1,32 +1,42 @@
 ; ping: asks a machine whether it answers, four times, a second apart, and says how
 ; long each answer took. `ping 9.9.9.9`, or `ping -c 2 9.9.9.9` for two times. It takes
 ; an address in numbers, no name. It ends with 0 if any answer came, else with 1.
+; -c3 and -W1 are taken as Linux's ping takes them (an answer always has one second), and
+; after two echoes or more the last line is Linux's "rtt min/avg/max/mdev = ...", timed
+; by the CPU's own counter: the status bar's bits-ping reads both.
 ; Build: nasm -f elf64 ping.asm -o ping.o && ld ping.o -o ping
 default rel
 section .text
 global _start
 _start: lea r12, [rsp + 16]             ; the first word after the name
         mov r13d, 4                     ; how many times
-        mov rsi, [r12]
+.opt:   mov rsi, [r12]
         test rsi, rsi
         jz usage
-        cmp word [rsi], '-c'
+        cmp byte [rsi], '-'
         jne .addr
-        cmp byte [rsi + 2], 0
-        jne usage
-        mov rsi, [r12 + 8]
+        mov cl, [rsi + 1]
+        add rsi, 2
+        add r12, 8
+        cmp byte [rsi], 0
+        jne .val
+        mov rsi, [r12]                  ; the number is the next word
         test rsi, rsi
         jz usage
+        add r12, 8
+.val:   mov bl, cl
         call number
         jc usage
         cmp byte [rsi], 0
         jne usage
         test eax, eax
         jz usage
+        cmp bl, 'W'
+        je .opt
+        cmp bl, 'c'
+        jne usage
         mov r13d, eax
-        mov rsi, [r12 + 16]
-        test rsi, rsi
-        jz usage
+        jmp .opt
 .addr:  xor ebp, ebp                    ; four numbers with dots between
         lea rdi, [dest + 4]
 .q:     call number
@@ -65,12 +75,20 @@ _start: lea r12, [rsp + 16]             ; the first word after the name
         mov [pfd], eax
         xor ebx, ebx                    ; the answers so far
         xor r15d, r15d                  ; the echo's turn
+        mov rax, 0x7FEFFFFFFFFFFFFF     ; the biggest number there is
+        mov [tmin], rax
+        call now
+        mov [clk0], rax
+        call tsc
+        mov [tsc0], rax
 .next:  inc r15d
         mov eax, r15d
         xchg al, ah
         mov [msg + 6], ax
         call now
         mov rbp, rax                    ; when it went, in millionths of a second
+        call tsc
+        mov [tsent], rax
         mov eax, 44                     ; sendto
         mov edi, r14d
         lea rsi, [msg]
@@ -113,6 +131,21 @@ _start: lea r12, [rsp + 16]             ; the first word after the name
         cmp ax, [msg + 6]
         jne .wait
         inc ebx
+        call tsc                        ; how long, in the counter's steps
+        sub rax, [tsent]
+        cvtsi2sd xmm0, rax
+        movsd xmm1, [tmin]
+        minsd xmm1, xmm0
+        movsd [tmin], xmm1
+        movsd xmm1, [tmax]
+        maxsd xmm1, xmm0
+        movsd [tmax], xmm1
+        movsd xmm1, [tsum]
+        addsd xmm1, xmm0
+        movsd [tsum], xmm1
+        mulsd xmm0, xmm0
+        addsd xmm0, [tsq]
+        movsd [tsq], xmm0
         call now
         sub rax, rbp
         mov r12, rax
@@ -179,7 +212,43 @@ _start: lea r12, [rsp + 16]             ; the first word after the name
         lea rsi, [s_ans]
         call say_s
         call flush
-        xor edi, edi
+        test ebx, ebx                   ; the times, once the counter's speed is known
+        jz .end
+        cmp r15d, 2
+        jb .end
+        call now
+        sub rax, [clk0]
+        jz .end
+        cvtsi2sd xmm6, rax
+        call tsc
+        sub rax, [tsc0]
+        cvtsi2sd xmm0, rax
+        divsd xmm6, xmm0                ; xmm6 = millionths of a second a step
+        lea rdi, [obuf]
+        lea rsi, [s_rtt]
+        call say_s
+        movsd xmm0, [tmin]
+        call say_ms
+        cvtsi2sd xmm5, ebx
+        movsd xmm4, [tsum]
+        divsd xmm4, xmm5                ; the mean
+        movsd xmm0, xmm4
+        call say_ms
+        movsd xmm0, [tmax]
+        call say_ms
+        movsd xmm0, [tsq]               ; the spread: the root of the mean square, less
+        divsd xmm0, xmm5                ; the mean's square
+        mulsd xmm4, xmm4
+        subsd xmm0, xmm4
+        xorpd xmm1, xmm1
+        maxsd xmm0, xmm1
+        sqrtsd xmm0, xmm0
+        call say_ms
+        dec rdi                         ; over the last /
+        lea rsi, [s_ms]
+        call say_s
+        call flush
+.end:   xor edi, edi
         test ebx, ebx
         setz dil
         mov eax, 60
@@ -230,6 +299,40 @@ now:    mov eax, 228                    ; clock_gettime, the clock that never ju
         add rax, rcx
         ret
 
+tsc:    rdtsc                           ; rax = the CPU's counter
+        shl rdx, 32
+        or rax, rdx
+        ret
+
+; say_ms: xmm0 steps in milliseconds with three decimals, and a /, to rdi.
+say_ms: mulsd xmm0, xmm6
+        cvtsd2si rax, xmm0
+        xor edx, edx
+        mov ecx, 1000
+        div rcx
+        push rdx
+        call say_n
+        mov al, '.'
+        stosb
+        pop rax
+        mov ecx, 100                    ; three digits, zeros too
+.d:     xor edx, edx
+        div ecx
+        add al, '0'
+        stosb
+        mov eax, ecx
+        mov ecx, 10
+        push rdx
+        xor edx, edx
+        div ecx
+        mov ecx, eax
+        pop rax
+        test ecx, ecx
+        jnz .d
+        mov al, '/'
+        stosb
+        ret
+
 say_s:  lodsb                           ; the text at rsi, to rdi
         test al, al
         jz .r
@@ -269,6 +372,7 @@ s_ms:   db " ms", 10, 0
 s_under: db "under ", 0
 s_sent: db " sent, ", 0
 s_ans:  db " answered", 10, 0
+s_rtt:  db "rtt min/avg/max/mdev = ", 0
 e_use:  db "ping: give an address in numbers, as in: ping 9.9.9.9 (or ping -c 2 9.9.9.9)", 10
 e_use_len equ $ - e_use
 e_net:  db "ping: the network does not take it", 10
@@ -284,6 +388,13 @@ pfd:    dd 0                            ; for poll: the socket, "something to re
 
 section .bss
 ts:     resq 2
+clk0:   resq 1                          ; the clock and the counter at the start
+tsc0:   resq 1
+tsent:  resq 1                          ; the counter when the echo went
+tmin:   resq 1                          ; the times: smallest, biggest, sum, sum of squares
+tmax:   resq 1
+tsum:   resq 1
+tsq:    resq 1
 astr:   resb 16
 buf:    resb 64
 obuf:   resb 128

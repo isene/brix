@@ -1,6 +1,7 @@
 ; brightnessctl: the screen's backlight, with the words of the Linux tool of that name,
 ; so a key bound to it there works here too:
 ;   brightnessctl           says the level, in percent of full
+;   brightnessctl b         the same for the status bar: three places wide, no %
 ;   brightnessctl s 60%     sets it to 60% of full
 ;   brightnessctl s +10%    10% of full brighter ("10%+" too)
 ;   brightnessctl s 10%-    10% of full darker; never below 1%, so the screen stays lit
@@ -144,9 +145,16 @@ tell:   mov eax, ebx                    ; say the level in percent, rounded
         div r14
         lea rdi, [txt + 7]
         mov byte [rdi], 10
-        dec rdi
+        cmp qword [r15], 2
+        jne .pc
+        mov rcx, [r15 + 16]
+        cmp word [rcx], 'b'             ; with its 0
+        jne .pc
+        mov word [txt + 4], '  '        ; blanks before a short number
+        jmp .ten
+.pc:    dec rdi
         mov byte [rdi], '%'
-        mov ecx, 10
+.ten:   mov ecx, 10
 .say:   xor edx, edx
         div ecx
         add dl, '0'
@@ -154,7 +162,12 @@ tell:   mov eax, ebx                    ; say the level in percent, rounded
         mov [rdi], dl
         test eax, eax
         jnz .say
-        mov rsi, rdi
+        cmp byte [txt + 4], 0           ; the bar's: from its first place on
+        je .out
+        lea rax, [txt + 4]
+        cmp rdi, rax
+        cmova rdi, rax
+.out:   mov rsi, rdi
         lea rdx, [txt + 8]
         sub rdx, rdi
         mov eax, 1
