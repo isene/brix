@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.223 (2026-12-16)
+
+- Closing the lid makes the screen dark within a second, and opening it lights it as
+  fast. It took up to 30 s, since the lid was looked at only when the bar read the battery.
+- The linux brick now looks at the lid once a second, on a timer wake-up that comes anyway.
+- Idle cost: one read of the laptop's controller a second, no new wake-up. Measured at
+  rest: 2.76 and 2.72 W, 11 to 13 timer wake-ups a second, the same as before.
+
 ## 0.0.222 (2026-12-16)
 
 - The wifi radio sleeps between a network's beacons. Once the keys are in, the wifi brick

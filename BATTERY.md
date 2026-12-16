@@ -271,6 +271,9 @@ live, then three readings of 30 s.
 
 So 3.20 W became 2.90 W. Linux's own idle at 60% read 2.7 to 3.25 W.
 
+A later reading on the same boot, at rest for 60 s twice, with the lid looked
+at once a second (0.0.223): 2.76 and 2.72 W, PC10 95 to 96%.
+
 Check: `dmesg` has "wifi: joined" and no "card stopped" line after it, and
 `ping 9.9.9.9` answers after a quiet minute.
 

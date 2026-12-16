@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.222-blue)
+![Version](https://img.shields.io/badge/version-0.0.223-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -239,7 +239,7 @@ written a moment before is not lost. They also keep the log of that run in
 `/var/log/last.log`, so what went wrong before a restart can be read after it.
 `brightnessctl s 60%` sets the screen's backlight on a laptop with an Intel screen
 chip (`s +10%` brighter, `s 10%-` darker, no word: says the level). A closed lid
-makes the screen dark within 30 s, and SlopOS never suspends. `df` tells how much room is left
+makes the screen dark within a second, and opening it lights it as fast; SlopOS never suspends. `df` tells how much room is left
 for files: they live in memory, 4 GiB at most, and leave 32 MiB for
 programs to start. `ping 9.9.9.9` asks a machine four times whether it
 answers (`-c 2` for two times); it takes an address in numbers. SlopOS

@@ -349,9 +349,14 @@ lx_tick:                        ; wake the programs whose time has come
         call lx_flush
         mov rax, [lx_now]
 .p1:    cmp rax, [lx_lnext]     ; and every 5 s, the load averages
-        jb .p2
+        jb .pl
         call lx_lavg
         mov rax, [lx_now]
+.pl:    cmp rax, [lx_lidnext]   ; and once a second, the lid (one read of the controller)
+        jb .p2
+        lea rcx, [rax + 1000]
+        mov [lx_lidnext], rcx
+        call lx_lid
 .p2:    mov rcx, [lx_anext]     ; and SIGALRM for each program whose alarm is due
         test rcx, rcx
         jz .p3
@@ -9652,13 +9657,26 @@ lx_ecq:
 lx_ecqis:       db "linux: the controller's events were read: "
 lx_ecqis_len    equ $ - lx_ecqis
 
-; lx_lid: the lid, looked at where the bar reads the battery (every 30 s), so it costs no
-; wake-up of its own. A closed lid makes the screen dark and nothing more; SlopOS never
+; lx_lid: the lid, looked at once a second on a TICK that comes anyway (lx_tick), so it
+; costs no wake-up of its own: one read of the controller a second. A closed lid makes
+; the screen dark and nothing more; SlopOS never
 ; suspends. Bit 4 of the controller's byte 0 is 1 while the lid is open (Dell's _LID).
 ; When it closes, the backlight's level is kept and set to 0; when it opens, the level
 ; comes back. The backlight is register 0xC8258 of an Intel screen chip at 00:02.0; with
 ; another chip there, nothing is done. Keeps every register.
 LX_BLNOW equ 0xC8258
+lx_lidq:                        ; at a battery read: the controller's events, then the lid
+        cmp byte [lx_bat], 0
+        je lx_lid
+        push rax
+        push rbx
+        push rcx
+        push rdx
+        call lx_ecq
+        pop rdx
+        pop rcx
+        pop rbx
+        pop rax
 lx_lid: push rax
         push rbx
         push rcx
@@ -9667,7 +9685,6 @@ lx_lid: push rax
         push rdi
         cmp byte [lx_bat], 0    ; only where the battery's controller answered
         je .r
-        call lx_ecq
         xor ebx, ebx
         call lx_ecrd
         jc .r
@@ -9732,7 +9749,7 @@ lx_lidup_len    equ $ - lx_lidup
 
 lx_pbcap:                       ; BAT0/capacity: the charge now, in % of a full one
         push rbx
-        call lx_lid
+        call lx_lidq
         call lx_batsel
         jc .r
         mov bl, 0x1E
@@ -9757,7 +9774,7 @@ lx_pbcap:                       ; BAT0/capacity: the charge now, in % of a full 
         ret
 lx_pbstat:                      ; BAT0/status: bit 0 of byte 0x10 says it loses charge,
         push rbx                ; bit 1 that it gains
-        call lx_lid
+        call lx_lidq
         call lx_batsel
         jc .r
         mov bl, 0x10
@@ -17013,4 +17030,5 @@ lx_lidshut:     resb 1          ; the lid was closed at the last look (lx_lid)
 lx_ecqn:        resb 1          ; on loan: how many of the controller's events the log has said
                 alignb 8
 lx_tlast:       resq 1          ; the last TICK's time, where lx_now is the time now
+lx_lidnext:     resq 1          ; when lx_tick looks at the lid next (ms since boot)
 section .text
