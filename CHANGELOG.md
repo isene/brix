@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.0.224 (2026-12-16)
+
+- A new brick, `dell`, talks to a Dell laptop's embedded controller: the battery, the lid,
+  and the backlight while the lid is closed. This sat in the linux brick, where a fault
+  would end every program. The dell brick just starts again, and `tools/swap dell`
+  changes it while SlopOS runs.
+- Another make of laptop gets a brick of its own beside it, with the same messages
+  and no change to the linux brick. A brick that does not find its own machine stays still.
+- The linux brick asks for the battery with `LOOK` and gets `BATTERY`. Numbers younger
+  than a second are used again, so the bar's reads share one look at the controller.
+- The timer brick reads the clock chip and says the time with `CLOCK`.
+- The linux brick touches hardware only where a program asks it to, in `/dev/mem`,
+  `/dev/port`, `/dev/msr` and `/dev/pci`, and in `/proc/power` and `/proc/pci`.
+- The log no longer lists the controller's events; they are still read.
+- Idle cost: the lid's one read a second as before, and no new wake-up. One more brick
+  hears each TICK.
+
 ## 0.0.223 (2026-12-16)
 
 - Closing the lid makes the screen dark within a second, and opening it lights it as

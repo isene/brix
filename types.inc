@@ -1,4 +1,4 @@
-%define VERSION "0.0.223"      ; SlopOS's version: the shell says it, and uname -v
+%define VERSION "0.0.224"      ; SlopOS's version: the shell says it, and uname -v
 
 ; The message types. Each brick hears the types its manifest names (at the end of this file).
 ; A message is 32 bytes: dd type, dd n, then three data words a, b, c.
@@ -56,6 +56,11 @@ NETS    equ 23  ; the linux brick has read the files: n = the bytes of /etc/wifi
                 ; none), a = where they are (physical). The wifi brick starts its card then
 SWAP    equ 24  ; a brick swapped in with its memory kept (tools/swap): it points the base's
                 ; hooks (pf_hook, tick_hook, catchers, its MSRs) at its new code
+BATTERY equ 25  ; the laptop's brick (dell): the battery, at START and after each LOOK: n = 1, plus
+                ; 2 with a charger in, 4 if it loses charge, 8 if it gains; a = mAh
+                ; now, mAh when full, mA (with a sign), mV (dw each), c = the brick
+LOOK    equ 26  ; the linux brick asks the laptop's brick to read the battery
+CLOCK   equ 27  ; the timer brick read the clock chip at its START: a = seconds since 1970
 
 ; A brick's manifest says which message types it hears and sends, and which interrupt
 ; lines it may open, a bit for each: bit(KEY) | bit(TEXT). The base hands a brick only

@@ -270,17 +270,13 @@ TF_ICMP  equ 32                 ; a ping socket: ICMP echo, its port is the echo
 ; What this brick may hear and send, and the interrupt lines it may open (types.inc)
 linux_hears equ bit(START) | bit(KEY) | bit(FAULT) | bit(RESUME) | bit(SIZE) | bit(TICK) \
         | bit(SCAN) | bit(MOUSE) | bit(DONE) | bit(DRIVE) | bit(ROOM) | bit(FRAME) | bit(SENT) \
-        | bit(VDONE)
+        | bit(VDONE) | bit(BATTERY) | bit(CLOCK)
 linux_sends equ bit(TEXT) | bit(RESUME) | bit(DRIVE) | bit(DISK) | bit(SOUND) | bit(WIRE) | bit(PICTURE) | bit(POINTER) \
-        | bit(VAULT) | bit(NETS)
+        | bit(VAULT) | bit(NETS) | bit(LOOK)
 linux_lines equ 0
 linux:  mov eax, [rdi]
-        cmp eax, VDONE
-        ja .hi
         lea rcx, [lx_on]
         jmp [rcx + rax * 8]
-.hi:    cmp eax, SWAP
-        je lx_swap
 .ret:   ret
 
 ; lx_swap: a new linux brick took over, with the old one's memory (tools/swap). Point
@@ -319,6 +315,8 @@ lx_ctfill:
 lx_on:  dq lx_start, lx_key, linux.ret, linux.ret, linux.ret, lx_fault, lx_run
         dq lx_size, lx_tick, lx_scan, linux.ret, lx_mouse, lx_done, linux.ret, lx_drive
         dq linux.ret, lx_room, lx_frame, linux.ret, lx_sent, linux.ret, linux.ret, lx_vdone
+        dq linux.ret, lx_swap, lx_battery, linux.ret, lx_clockis
+        times 32 - ($ - lx_on) / 8 dq linux.ret
 
 lx_size:
         mov eax, [rdi + 4]
@@ -352,12 +350,7 @@ lx_tick:                        ; wake the programs whose time has come
         jb .pl
         call lx_lavg
         mov rax, [lx_now]
-.pl:    cmp rax, [lx_lidnext]   ; and once a second, the lid (one read of the controller)
-        jb .p2
-        lea rcx, [rax + 1000]
-        mov [lx_lidnext], rcx
-        call lx_lid
-.p2:    mov rcx, [lx_anext]     ; and SIGALRM for each program whose alarm is due
+.pl:    mov rcx, [lx_anext]     ; and SIGALRM for each program whose alarm is due
         test rcx, rcx
         jz .p3
         cmp rax, rcx
@@ -806,7 +799,6 @@ lx_start:
         mov eax, 0x600
         xor edx, edx
         wrmsr
-        call lx_rtc
         mov byte [lx_last], 10  ; the cursor starts at the left edge
         mov byte [lx_dlist], 1  ; the disks bricks found say so now, with DRIVE; this
         mov edi, DRIVE          ; ends the list, and lx_dpick then loads the files from
@@ -818,7 +810,7 @@ lx_start:
         jmp print
 
 ; lx_go: start the first program, once the files are loaded.
-lx_go:  call lx_batfind
+lx_go:
 %ifdef DESK
         cmp byte [lx_vwait], 0  ; ciphered files the greeter has yet to open: /etc/rc
         jne .boot               ; waits for them (lx_vwrite)
@@ -977,80 +969,19 @@ lx_nets:
         xor r8d, r8d
         jmp send
 
-; lx_rtc: lx_epoch = seconds since 1970, from the clock chip.
-lx_rtc: mov al, 0x0A
-        out 0x70, al
-        in al, 0x71
-        test al, 0x80           ; it is updating: wait
-        jnz lx_rtc
-        mov al, 0x0B
-        out 0x70, al
-        in al, 0x71
-        mov r11b, al            ; bit 2: binary, else BCD
-        mov cl, 9
-        call .get
-        lea r8d, [eax + 2000]   ; r8 = year
-        mov cl, 8
-        call .get
-        mov r9d, eax            ; r9 = month
-        mov cl, 7
-        call .get
-        mov r10d, eax           ; r10 = day
-        cmp r9d, 2              ; count years from March, so leap days come last
-        ja .mar
-        dec r8d
-        add r9d, 9
-        jmp .days
-.mar:   sub r9d, 3
-.days:  imul eax, r9d, 153
-        add eax, 2
+; lx_clockis: the timer brick read the clock chip: a = seconds since 1970, now. Only the
+; first one counts, so a timer brick that starts again does not move the clock.
+lx_clockis:
+        cmp qword [lx_epoch], 0
+        jne linux.ret
+        mov rax, [lx_now]
         xor edx, edx
-        mov ecx, 5
-        div ecx
-        add eax, r10d
-        dec eax                 ; eax = the day in the year
-        sub r8d, 2000
-        imul ecx, r8d, 365
-        add eax, ecx
-        mov ecx, r8d
-        shr ecx, 2
-        add eax, ecx
-        push rax
-        mov eax, r8d
-        xor edx, edx
-        mov ecx, 100
-        div ecx
-        mov ecx, eax
-        pop rax
-        sub eax, ecx
-        add eax, 11017          ; 1 March 2000 is day 11017 since 1970
-        imul rax, rax, 86400
-        mov r9, rax
-        mov cl, 4
-        call .get
-        imul eax, eax, 3600
-        add r9, rax
-        mov cl, 2
-        call .get
-        imul eax, eax, 60
-        add r9, rax
-        xor cl, cl
-        call .get
-        add r9, rax
-        mov [lx_epoch], r9
+        mov ecx, 1000
+        div rcx
+        mov rcx, [rdi + 8]
+        sub rcx, rax
+        mov [lx_epoch], rcx
         ret
-.get:   mov al, cl              ; cl = a register: eax = its value
-        out 0x70, al
-        in al, 0x71
-        movzx eax, al
-        test r11b, 4
-        jnz .bin
-        mov edx, eax
-        shr edx, 4
-        and eax, 15
-        imul edx, edx, 10
-        add eax, edx
-.bin:   ret
 
 ; lx_spawn: start a program from the console. rsi = its words and settings as
 ; lx_args keeps them (dd words, dd settings, the strings), edx = their length.
@@ -6181,11 +6112,11 @@ lx_open:                        ; open(path, flags, mode)
         je lx_enoent
         jmp .pk
 .bq:    cmp ecx, 16             ; the battery's files are there only on a laptop
-        jb .pk                  ; whose battery lx_batfind could read
+        jb .pk                  ; whose battery a brick reads
         cmp ecx, 23             ; /proc/power and the hardware files are there always
         jae .pk
-        cmp byte [lx_bat], 0
-        je lx_enoent
+        test byte [lx_bflag], 1
+        jz lx_enoent
 .pk:
         movzx eax, al
         call lx_fnew
@@ -8718,7 +8649,14 @@ lx_procread:
         mov rbx, rax
         mov r12, rsi
         mov r13, rdx
-        lea rdi, [lx_ptxt]
+        mov eax, [rbx + F_A]
+        sub eax, 16             ; 16 to 21: the battery's
+        cmp eax, 5
+        ja .now
+        cmp qword [rbx + F_POS], 0
+        jne .now
+        call lx_batnew
+.now:   lea rdi, [lx_ptxt]
         mov eax, [rbx + F_A]
         lea rcx, [lx_proctab]
         call [rcx + rax * 8]    ; rdi = the end of the text
@@ -9466,375 +9404,104 @@ lx_pup:                         ; /proc/uptime: seconds since boot, and seconds 
         stosb
         ret
 
-; The battery of a Dell laptop. Its numbers are in the embedded controller, the small
-; chip that also runs the keyboard and the fans. The controller is asked a byte at a
-; time through two ports, with the steps of the ACPI standard: wait until it is free,
-; send 0x80 (read) or 0x81 (write), the byte's number, and the byte. The numbers below
-; are the ones Dell's firmware reads in its own battery methods (_BST and _BIF).
-EC_SC   equ 0x934               ; the controller's status and command port on a Dell
-EC_D    equ 0x930               ; and its data port
-; lx_ecfree: wait until the controller has taken the last byte. Carry if it never does.
-lx_ecfree:
-        mov ecx, 20000
-        mov edx, EC_SC
-.w:     in al, dx
-        test al, 2
-        jz .r
-        dec ecx
-        jnz .w
-        stc
-.r:     ret
-; lx_ecrd: al = the controller's byte number bl; carry if it does not answer.
-lx_ecrd:
-        call lx_ecfree
-        jc .r
-        mov al, 0x80
-        out dx, al
-        call lx_ecfree
-        jc .r
-        mov al, bl
-        mov edx, EC_D
-        out dx, al
-        mov ecx, 20000
-        mov edx, EC_SC
-.w:     in al, dx
-        test al, 1
-        jnz .got
-        dec ecx
-        jnz .w
-        stc
-        ret
-.got:   mov edx, EC_D
-        in al, dx
-        clc
-.r:     ret
-; lx_ecrw: eax = the 16 bits at byte numbers bl and bl + 1; carry if no answer.
-lx_ecrw:
-        call lx_ecrd
-        jc .r
-        movzx r8d, al
-        inc bl
-        call lx_ecrd
-        jc .r
-        movzx eax, al
-        shl eax, 8
-        or eax, r8d
-.r:     ret
-; lx_batsel: tell the controller that the next reads are about the first battery
-; (byte 3 = 1), as the firmware does before each of its own. Carry if no answer.
-lx_batsel:
-        call lx_ecfree
-        jc .r
-        mov al, 0x81
-        out dx, al
-        call lx_ecfree
-        jc .r
-        mov al, 3
-        mov edx, EC_D
-        out dx, al
-        call lx_ecfree
-        jc .r
-        mov al, 1
-        mov edx, EC_D
-        out dx, al
-        call lx_ecfree
-.r:     ret
-; lx_batfind: lx_bat = 1 if this is a Dell whose controller answers with a battery
-; that makes sense: a full charge above 0, and no more charge than that in it now.
-lx_batfind:
-        push rbx
-        mov rax, PHYS           ; the firmware's DSDT table names its maker
-        mov rsi, [acpi_rsdp]
-        test rsi, rsi
-        jz .no
-        mov rsi, [rsi + rax + 24]       ; the XSDT lists the tables
-        test rsi, rsi
-        jz .no
-        add rsi, rax
-        mov ecx, [rsi + 4]
-        sub ecx, 36
-        jbe .no
-        shr ecx, 3
-        jz .no
-        add rsi, 36
-.t:     mov rdi, [rsi]
-        add rdi, rax
-        cmp dword [rdi], 'FACP'
-        je .f
-        add rsi, 8
-        dec ecx
-        jnz .t
-        jmp .no
-.f:     mov esi, [rdi + 40]     ; the DSDT, or its 64-bit address if there is one
-        cmp dword [rdi + 4], 148
-        jb .d
-        mov rdx, [rdi + 140]
-        test rdx, rdx
-        cmovnz rsi, rdx
-.d:     test rsi, rsi
-        jz .no
-        add rsi, rax
-        cmp dword [rsi], 'DSDT'
-        jne .no
-        cmp dword [rsi + 10], 'DELL'
-        jne .no
-        mov edx, EC_SC
-        in al, dx
-        cmp al, 0xFF            ; no chip at the port
-        je .no
-        test al, 1              ; a byte nobody read: take it away
-        jz .sel
-        mov edx, EC_D
-        in al, dx
-.sel:   call lx_batsel
-        jc .no
-        mov bl, 0x1E            ; the charge when full
-        call lx_ecrw
-        jc .no
-        test eax, eax
-        jz .no
-        cmp eax, 0xFFFF
-        je .no
-        mov r9d, eax
-        mov bl, 0x16            ; the charge now
-        call lx_ecrw
-        jc .no
-        cmp eax, r9d
-        ja .no
-        mov byte [lx_bat], 1
-        lea rsi, [lx_batis]
-        mov edx, lx_batis_len
-        call print
-.no:    pop rbx
-        ret
-lx_batis:       db "linux: the laptop's battery can be read", 10
-lx_batis_len    equ $ - lx_batis
+; The battery's files: the numbers the laptop's brick read, as BATTERY brought them.
+; lx_battery: BATTERY came: n = 1 there is one, 2 a charger is in, 4 it loses charge, 8 it
+; gains; a = mAh now, mAh when full, mA (with a sign) and mV, a word each;
+; c = the brick that says so, so this one needs no list of laptops.
+lx_battery:
+        mov eax, [rdi + 4]
+        mov [lx_bflag], al
+        mov eax, [rdi + 24]
+        mov [lx_bwho], eax
+        mov rax, [rdi + 8]
+        mov [lx_batn], rax
+        mov rax, [lx_now]
+        mov [lx_batat], rax
+        jmp lx_wake
 
-; lx_ecq (a test, on loan): read the controller's event words as an ACPI system does
-; (bytes 0x07-0x08 and 0x0B-0x0C; reading clears them). On the Dell events waited unread
-; for ever, and the touch key row went dim two minutes after the start. The Dell's
-; controller never raises its "an event waits" status bit, so the words are read at each
-; battery read, with no question first. Nothing is done with them; the log says the
-; first eight that were not zero. Changes rax rbx rcx rdx.
-lx_ecq:
-        push r8
-        push r12
-        push rsi
-        push rdi
-        mov bl, 0x0B
-        call lx_ecrw
-        jc .out
-        mov r12d, eax
-        shl r12d, 16
-        mov bl, 0x07
-        call lx_ecrw
-        jc .out
-        or r12d, eax
-        jz .out
-        cmp byte [lx_ecqn], 8
-        jae .out
-        inc byte [lx_ecqn]
-        sub rsp, 64
-        mov rdi, rsp
-        lea rsi, [lx_ecqis]
-        mov ecx, lx_ecqis_len
-        rep movsb
-        mov eax, r12d
-        mov ecx, 8
-        call lx_hex
-        mov al, 10
-        stosb
-        mov rsi, rsp
-        mov rdx, rdi
-        sub rdx, rsi
-        call print
-        add rsp, 64
-.out:   pop rdi
-        pop rsi
-        pop r12
-        pop r8
-        ret
-lx_ecqis:       db "linux: the controller's events were read: "
-lx_ecqis_len    equ $ - lx_ecqis
-
-; lx_lid: the lid, looked at once a second on a TICK that comes anyway (lx_tick), so it
-; costs no wake-up of its own: one read of the controller a second. A closed lid makes
-; the screen dark and nothing more; SlopOS never
-; suspends. Bit 4 of the controller's byte 0 is 1 while the lid is open (Dell's _LID).
-; When it closes, the backlight's level is kept and set to 0; when it opens, the level
-; comes back. The backlight is register 0xC8258 of an Intel screen chip at 00:02.0; with
-; another chip there, nothing is done. Keeps every register.
-LX_BLNOW equ 0xC8258
-lx_lidq:                        ; at a battery read: the controller's events, then the lid
-        cmp byte [lx_bat], 0
-        je lx_lid
-        push rax
+; lx_batnew: before a battery file is read: numbers older than a second are asked for
+; anew with LOOK, and the program sleeps until they come. After half a second without an
+; answer, or at a signal, the old ones do.
+lx_batnew:
+        mov rax, [lx_now]
+        sub rax, [lx_batat]
+        cmp rax, 1000
+        jb .r
         push rbx
-        push rcx
-        push rdx
-        call lx_ecq
-        pop rdx
-        pop rcx
+        push rbp
+        mov rbx, [lx_now]
+        lea rbp, [rbx + 500]
+        mov edi, LOOK
+        xor esi, esi
+        xor edx, edx
+        xor ecx, ecx
+        xor r8d, r8d
+        call send
+.w:     cmp [lx_batat], rbx     ; came since
+        jae .got
+        test byte [lx_bflag], 1 ; the laptop's brick broke
+        jz .got
+        cmp [lx_now], rbp
+        jae .got
+        mov rax, rbp
+        call lx_nap
+        call lx_sigready
+        jz .w
+.got:   pop rbp
         pop rbx
-        pop rax
-lx_lid: push rax
-        push rbx
-        push rcx
-        push rdx
-        push rsi
-        push rdi
-        cmp byte [lx_bat], 0    ; only where the battery's controller answered
-        je .r
-        xor ebx, ebx
-        call lx_ecrd
-        jc .r
-        not al
-        shr al, 4
-        and al, 1               ; 1 = closed
-        cmp al, [lx_lidshut]
-        je .r
-        movzx ebx, al
-        mov eax, 0x80001000     ; 00:02.0: whose chip,
-        call .cfg
-        cmp ax, 0x8086
-        jne .r
-        mov eax, 0x80001008     ; and is it a screen chip
-        call .cfg
-        shr eax, 24
-        cmp eax, 3
-        jne .r
-        mov eax, 0x80001014     ; where its registers are
-        call .cfg
-        mov ecx, eax
-        shl rcx, 32
-        mov eax, 0x80001010
-        call .cfg
-        and eax, -16
-        or rax, rcx
-        jz .r
-        add rax, LX_BLNOW
-        call lx_hwmap
-        lea rsi, [lx_lidup]
-        mov edx, lx_lidup_len
-        test ebx, ebx
-        jz .open
-        lea rsi, [lx_liddn]
-        mov edx, lx_liddn_len
-        mov ecx, [rax]          ; the level now is kept, 0 too: a screen that was
-        mov [lx_lidbl], ecx     ; dark stays dark when the lid opens
-        mov dword [rax], 0
-        jmp .set
-.open:  mov ecx, [lx_lidbl]
-        test ecx, ecx
-        jz .set
-        mov [rax], ecx
-.set:   mov [lx_lidshut], bl
-        call print
-.r:     pop rdi
-        pop rsi
-        pop rdx
-        pop rcx
-        pop rbx
-        pop rax
-        ret
-.cfg:   mov edx, 0xCF8          ; eax = the setting at address eax of the PCI space
-        out dx, eax
-        mov edx, 0xCFC
-        in eax, dx
-        ret
-lx_liddn:       db "linux: the lid closed: the screen is dark", 10
-lx_liddn_len    equ $ - lx_liddn
-lx_lidup:       db "linux: the lid opened: the screen is lit", 10
-lx_lidup_len    equ $ - lx_lidup
+.r:     ret
 
 lx_pbcap:                       ; BAT0/capacity: the charge now, in % of a full one
-        push rbx
-        call lx_lidq
-        call lx_batsel
-        jc .r
-        mov bl, 0x1E
-        call lx_ecrw
-        jc .r
-        mov r9d, eax
-        test eax, eax
-        jz .r
-        mov bl, 0x16
-        call lx_ecrw
-        jc .r
+        movzx ecx, word [lx_batn + 2]
+        jecxz .r
+        movzx eax, word [lx_batn]
         imul eax, eax, 100
         xor edx, edx
-        div r9d
+        div ecx
         cmp eax, 100
         jbe .p
         mov eax, 100
 .p:     call lx_dec
         mov al, 10
         stosb
-.r:     pop rbx
-        ret
-lx_pbstat:                      ; BAT0/status: bit 0 of byte 0x10 says it loses charge,
-        push rbx                ; bit 1 that it gains
-        call lx_lidq
-        call lx_batsel
-        jc .r
-        mov bl, 0x10
-        call lx_ecrd
-        jc .r
+.r:     ret
+lx_pbstat:                      ; BAT0/status
         lea rsi, [lx_bdis]
-        test al, 1
-        jnz .p
+        test byte [lx_bflag], 4
+        jnz lx_cat
         lea rsi, [lx_bchg]
-        test al, 2
-        jnz .p
+        test byte [lx_bflag], 8
+        jnz lx_cat
         lea rsi, [lx_bfull]
-.p:     call lx_cat
-.r:     pop rbx
-        ret
+        jmp lx_cat
 lx_bdis:        db "Discharging", 10, 0
 lx_bchg:        db "Charging", 10, 0
 lx_bfull:       db "Full", 10, 0
 lx_pbnow:                       ; BAT0/charge_now, in uAh (the controller counts mAh)
-        push rbx
-        mov bl, 0x16
+        movzx eax, word [lx_batn]
         jmp lx_pbmil
 lx_pbvolt:                      ; BAT0/voltage_now, in uV
-        push rbx
-        mov bl, 0x14
+        movzx eax, word [lx_batn + 6]
         jmp lx_pbmil
 lx_pbcur:                       ; BAT0/current_now, in uA: in or out, without its sign
-        push rbx
-        call lx_batsel
-        jc lx_pbmil.r
-        mov bl, 0x12
-        call lx_ecrw
-        jc lx_pbmil.r
-        test ax, ax
-        jns lx_pbmil.p
-        neg ax
-        jmp lx_pbmil.p
-lx_pbmil:                       ; a number of the first battery, a thousand times over
-        call lx_batsel
-        jc .r
-        call lx_ecrw
-        jc .r
-.p:     movzx eax, ax
+        movsx eax, word [lx_batn + 4]
+        test eax, eax
+        jns lx_pbmil
+        neg eax
+lx_pbmil:                       ; eax a thousand times over
         imul eax, eax, 1000
         call lx_dec
         mov al, 10
         stosb
-.r:     pop rbx
         ret
-lx_pbac:                        ; AC/online: bit 0 of byte 6 says a charger is in
-        push rbx
-        mov bl, 6
-        call lx_ecrd
-        jc .r
+lx_pbac:                        ; AC/online: 1 while a charger is in
+        mov al, [lx_bflag]
+        shr al, 1
         and al, 1
         add al, '0'
         stosb
         mov al, 10
         stosb
-.r:     pop rbx
         ret
 
 lx_pps:                         ; /proc/ps: a line per program (not per thread): its pid,
@@ -11813,6 +11480,9 @@ lx_fault:
         cmp dword [rdi + 8], timer_id
         je lx_tmfault
 %endif
+        mov eax, [rdi + 8]
+        cmp eax, [lx_bwho]
+        je lx_btfault
         mov ecx, [lx_ddrive]
         test ecx, ecx
         jz linux.ret
@@ -11855,6 +11525,12 @@ lx_tmfault:
         mov [lx_tbase], rax
         mov [lx_tlast], rax
         ret
+
+; lx_btfault: the laptop's brick broke, and the battery's files went with it. Started
+; again, it says BATTERY anew, after this FAULT.
+lx_btfault:
+        mov byte [lx_bflag], 0
+        jmp lx_wake
 
 ; lx_pbricks: /proc/bricks: a line per brick, in the order they hear a message, with why
 ; the base unplugged it if it did.
@@ -16823,7 +16499,7 @@ lx_vwait:       resb 1          ; ciphered files wait for the greeter's passphra
 lx_vbusy:       resb 1          ; a write to /dev/vault waits for its answer,
 lx_vres:        resd 1          ; which is this: 0 none yet, 1 yes, else an error
 lx_vpw:         resb 64         ; the passphrase meanwhile: a count, then the bytes
-lx_bat:         resb 1          ; a Dell's battery can be read (lx_batfind)
+lx_bflag:       resb 1          ; the battery: BATTERY's n (lx_battery)
 lx_dcr:         resb 1          ; the files' place is ciphered: the crypt brick is asked
 lx_dlock:       resb 1          ; it asks for the passphrase: keys go to no program
                 alignb 8
@@ -17025,10 +16701,9 @@ lx_kadue:       resq LX_TCBS + 1        ; per connection: when to ask a quiet ot
 lx_katry:       resd LX_TCBS + 1        ; how many times it was asked with no answer
 lx_kaset:       resd (LX_TCBS + 1) * 3  ; the program's own quiet time, gap and count, 0 for ours
 lx_tzline:      resb 64         ; the log line that says the login screen's clock
-lx_lidbl:       resd 1          ; the backlight's level from before the lid closed
-lx_lidshut:     resb 1          ; the lid was closed at the last look (lx_lid)
-lx_ecqn:        resb 1          ; on loan: how many of the controller's events the log has said
                 alignb 8
 lx_tlast:       resq 1          ; the last TICK's time, where lx_now is the time now
-lx_lidnext:     resq 1          ; when lx_tick looks at the lid next (ms since boot)
+lx_batn:        resq 1          ; its numbers, BATTERY's a, four words
+lx_batat:       resq 1          ; and when they came (ms since boot)
+lx_bwho:        resd 1          ; the brick that sent them; 0, the serial brick, for none
 section .text

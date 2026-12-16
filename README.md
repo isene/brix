@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.223-blue)
+![Version](https://img.shields.io/badge/version-0.0.224-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -88,8 +88,9 @@ gained, and what is still open.
 | screen   | Draws `TEXT` on the screen in the 8x13 misc-fixed font, scaled to fit about 40 lines; reads terminal codes; shows the pictures `PICTURE` lends it, with the pointer from `POINTER`. Before each draw it wakes a panel that shows its own copy of the picture (self refresh, see quiet) |
 | keyboard | Turns PS/2 keyboard scan codes into `KEY`s (US layout), and passes each raw code on as `SCAN`; turns the PS/2 mouse's moves into `MOUSE` |
 | usb      | Drives the USB chip (xHCI): turns what USB keyboards and mice report into the same `SCAN`, `KEY` and `MOUSE`; answers `DISK` for one USB stick, writing in the background; finds them behind USB 2 hubs too, and when they are plugged in later |
-| timer    | Ticks 100 times a second, by the PIT or by the HPET when the PIT stands still, and sends `TICK` (comes with the linux brick) |
+| timer    | Ticks 100 times a second, by the PIT or by the HPET when the PIT stands still, and sends `TICK`; reads the clock chip at START and says `CLOCK` (comes with the linux brick) |
 | quiet    | At start, puts the cards no brick drives to sleep (D3hot): a laptop's second GPU, a wifi card the wifi brick does not drive, an NVMe disk. The card that shows the screen stays awake; on Meteor Lake and Arrow Lake its GPU gets RC6, so it rests when idle, and a panel that can keeps a still picture itself (self refresh), so the chip stops sending it and sleeps deeper; with Intel's screen firmware (`/lib/firmware/i915/mtl_dmc.bin`) among the files it loads that too. On one laptop, whose firmware it checks byte for byte, it cuts the NVIDIA card's power (D3cold). It also starts every core but the one SlopOS runs on and puts each in its deepest sleep, so the whole chip can sleep (comes with the linux brick) |
+| dell     | On a Dell laptop, alone talks to the embedded controller: reads the battery when the linux brick asks with `LOOK` and answers `BATTERY`; looks at the lid once a second, and turns the backlight off while it is closed. Another make of laptop gets a brick of its own, with the same messages (comes with the linux brick) |
 | wifi     | Drives Intel's BE201 wifi card. It sleeps (D3hot) until the linux brick has read the files and sends `NETS`. Then it starts the card's firmware (`/lib/firmware/iwlwifi-bz-b0-fm-c0-c101.ucode` from linux-firmware, among the files), sets it up, prints the card's address, scans every channel once and names each network it hears, with its channel and signal. `/etc/wifi` names the networks to join, a line `name=...` each, with a line `password=...` after it for one with WPA2; it joins the best one in reach (2.4 GHz first, then the strongest). It does WPA2's four key messages (SHA-1, PBKDF2 and AES key unwrap in `bricks/wpa.asm`) and gives the card the keys; of the passwords only that network's PMK stays in memory. Then it is a network card to the linux brick, as the net brick is: `SENT` with its address, `FRAME` for each frame in, and it sends what `WIRE` lends it. The card ciphers (CCMP); the brick checks the packet numbers of frames in and drops one played back. Frames go out at 24 Mbps. After an error, or when the network sends it away, the card sleeps until the next boot (comes with the linux brick) |
 | disk     | Drives QEMU's virtio disks: says each one is there with `DRIVE`, reads or writes on `DISK`, answers `DONE` (comes with the linux brick) |
 | nvme     | Reads the laptop's own NVMe disk, as `/dev/nvme`: wakes it on the first read, answers `DISK` with `DONE`. It writes only inside a files' place that a map on the boot disk names (`tools/mkplace`), and says that place is there with `DRIVE` |
@@ -127,6 +128,9 @@ gained, and what is still open.
 | `VAULT` | The linux brick asks the crypt brick, for a ciphered files' place: `n` is the disk times 4, plus 0 to read, 1 to write or 2 to open it; the data words are as `DISK`'s |
 | `VDONE` | The crypt brick did what `VAULT` asked: `n` is 0 if it went well, the first data word the disk |
 | `NETS` | The linux brick has read the files: `n` is the bytes of `/etc/wifi` (0 if there is none), the first data word where they are. The wifi brick starts its card then |
+| `BATTERY` | The laptop's battery, from the dell brick, at START and after each `LOOK`: `n` is 1, plus 2 with a charger in, 4 if it loses charge, 8 if it gains; the first data word holds mAh now, mAh when full, mA and mV, the third the brick |
+| `LOOK` | The linux brick asks the laptop's brick to read the battery |
+| `CLOCK` | The timer brick read the clock chip at its START: the first data word is the seconds since 1970 |
 
 New types go in `types.inc`.
 

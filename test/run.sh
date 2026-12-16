@@ -1008,6 +1008,25 @@ has "crypt: no passphrase, so the saved files stay locked" && has "slop@" \
 type_line "cat < /sys/class/power_supply/BAT0/capacity"
 has "BAT0/capacity: cannot open" && ok "with no battery to read, the battery's files do not open" \
     || bad "with no battery to read, the battery's files do not open"
+# Ctrl-V gives the test image's dell brick a controller made of a table, whose charge
+# rises 1% at each look; Ctrl-U takes the key out of bare's line
+printf '\026\025' >&3
+sleep 1.5                       # numbers older than a second are asked for anew
+type_line "dash -c 'cd /sys/class/power_supply/BAT0; echo BA\"\"T \$(cat capacity status voltage_now current_now ../AC/online)'"
+seen "BAT 76 Charging 12000000 1000000 1" && has "dell: the battery can be read" \
+    && ok "the battery's files show what the dell brick reads, anew after a second, with one look for five files" \
+    || bad "the battery's files show what the dell brick reads, anew after a second, with one look for five files"
+# the timer brick reads the clock chip and says CLOCK
+type_line "dash -c 'echo NO\"\"W \$(date +%s)'"
+seen_re "NOW [0-9]+" && n=$(lines | grep -m1 -oE '^NOW [0-9]+$' | cut -d' ' -f2) && d=$(($(date +%s) - n)) \
+    && [ "${d#-}" -le 5 ] \
+    && ok "the clock is this machine's, to within 5 s ($d)" || bad "the clock is this machine's, to within 5 s (${d:-none})"
+printf '\026' >&3               # and Ctrl-V again breaks it: started again, it has no table
+seen_re "brick dell broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" && printf '\025' >&3 \
+    && type_line "cat < /sys/class/power_supply/BAT0/capacity" && count "BAT0/capacity: cannot open" 2 \
+    && type_line "echo after\"\"dell" && has "afterdell" \
+    && ok "a dell brick that breaks starts again and says what it finds, and the programs run on" \
+    || bad "a dell brick that breaks starts again and says what it finds, and the programs run on"
 # tools/slopsync, on Linux: it brings back a file SlopOS made, and puts one in the place
 echo "PUSHED-88" > "$T/cpush"
 printf '%s\n' "$T/cpush => /home/slop/pushed.txt" "$T/cback => /c.txt" > "$T/clist2"

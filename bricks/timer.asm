@@ -1,7 +1,8 @@
 ; timer: 100 times a second a tick comes, and each is a TICK message. The CPU's own timer
 ; (in its local APIC) ticks when it keeps going while the CPU sleeps: on some laptops the
 ; PIT chip counts but its interrupt never arrives. Else the PIT ticks. Some laptops switch
-; the PIT's clock off; then the HPET ticks on the PIT's line instead.
+; the PIT's clock off; then the HPET ticks on the PIT's line instead. At START it also
+; reads the clock chip, once, and says the time with CLOCK.
 
 ; What this brick may hear and send, and the interrupt lines it may open (types.inc)
 %ifdef TEST
@@ -9,7 +10,7 @@ timer_hears equ bit(START) | bit(IRQ) | bit(KEY)
 %else
 timer_hears equ bit(START) | bit(IRQ)
 %endif
-timer_sends equ bit(TICK) | bit(TEXT)
+timer_sends equ bit(TICK) | bit(TEXT) | bit(CLOCK)
 timer_lines equ bit(0)
 timer:  mov eax, [rdi]
 %ifdef TEST
@@ -24,6 +25,7 @@ timer:  mov eax, [rdi]
         je .irq
         cmp eax, START
         jne .ret
+        call tm_rtc
         mov dword [tick_step], 10       ; the period starts at 10 ms; started anew,
         mov dword [tick_w], 1           ; the longest it may grow to stays as it was set
         mov dword [tick_ask], 10
@@ -90,6 +92,85 @@ timer:  mov eax, [rdi]
         jmp .tk
 .sent:  pop rbx
 .ret:   ret
+
+; tm_rtc: say CLOCK: the seconds since 1970, from the clock chip.
+tm_rtc: mov al, 0x0A
+        out 0x70, al
+        in al, 0x71
+        test al, 0x80           ; it is updating: wait
+        jnz tm_rtc
+        mov al, 0x0B
+        out 0x70, al
+        in al, 0x71
+        mov r11b, al            ; bit 2: binary, else BCD
+        mov cl, 9
+        call .get
+        lea r8d, [eax + 2000]   ; r8 = year
+        mov cl, 8
+        call .get
+        mov r9d, eax            ; r9 = month
+        mov cl, 7
+        call .get
+        mov r10d, eax           ; r10 = day
+        cmp r9d, 2              ; count years from March, so leap days come last
+        ja .mar
+        dec r8d
+        add r9d, 9
+        jmp .days
+.mar:   sub r9d, 3
+.days:  imul eax, r9d, 153
+        add eax, 2
+        xor edx, edx
+        mov ecx, 5
+        div ecx
+        add eax, r10d
+        dec eax                 ; eax = the day in the year
+        sub r8d, 2000
+        imul ecx, r8d, 365
+        add eax, ecx
+        mov ecx, r8d
+        shr ecx, 2
+        add eax, ecx
+        push rax
+        mov eax, r8d
+        xor edx, edx
+        mov ecx, 100
+        div ecx
+        mov ecx, eax
+        pop rax
+        sub eax, ecx
+        add eax, 11017          ; 1 March 2000 is day 11017 since 1970
+        imul rax, rax, 86400
+        mov r9, rax
+        mov cl, 4
+        call .get
+        imul eax, eax, 3600
+        add r9, rax
+        mov cl, 2
+        call .get
+        imul eax, eax, 60
+        add r9, rax
+        xor cl, cl
+        call .get
+        add r9, rax
+        mov rdx, r9
+        mov edi, CLOCK
+        xor esi, esi
+        xor ecx, ecx
+        xor r8d, r8d
+        jmp send
+.get:   mov al, cl              ; cl = a register: eax = its value
+        out 0x70, al
+        in al, 0x71
+        movzx eax, al
+        test r11b, 4
+        jnz .bin
+        mov edx, eax
+        shr edx, 4
+        and eax, 15
+        imul edx, edx, 10
+        add eax, edx
+.bin:   ret
 
 ; tm_count: ax = the PIT's count, to see whether it moves.
 tm_count:

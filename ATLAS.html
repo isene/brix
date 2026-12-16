@@ -327,15 +327,16 @@ const SYSTEM = {
       body: `<p>Files programs make live in memory (the top GiB) and are saved here. A QEMU run uses
         <code>disk.img</code>; a USB stick keeps them in its second partition.</p>` },
     { id: 'devices', kind: 'part', x: 40, y: 300, w: 340, h: 96, kicker: '3,813 lines · ten bricks',
-      title: 'Device bricks', sub: 'serial · screen · keyboard · usb · timer · quiet · disk · sound · crypt · net',
+      title: 'Device bricks', sub: 'serial · screen · keyboard · usb · timer · quiet · dell · disk · sound · crypt · net',
       body: `<p>Each owns one piece of hardware and turns it into messages.</p>` +
         T(['Brick', 'Lines', 'What it does', 'Sends', 'Acts on'], [
           ['serial', '82', 'the first serial port', 'KEY', 'TEXT, IRQ 4'],
           ['screen', '777', 'draws text, and frame\'s pictures and pointer, on the screen UEFI handed over', 'SIZE', 'TEXT, CLEAR, PICTURE, POINTER'],
           ['keyboard', '187', 'the PS/2 chip', 'SCAN, KEY, MOUSE', 'IRQ 1, 12'],
           ['usb', '1,712', 'xHCI: keyboards, mice, hubs, one stick', 'SCAN, KEY, MOUSE, DRIVE, DONE', 'IRQ, DISK'],
-          ['timer', '119', 'the PIT chip, or the HPET', 'TICK, 100 a second', 'IRQ 0'],
+          ['timer', '119', 'the PIT chip, or the HPET', 'TICK, 100 a second; CLOCK', 'IRQ 0'],
           ['quiet', '365', 'puts the PCI cards no brick drives to sleep: a second GPU, wifi, NVMe', 'TEXT', 'START, TICK'],
+          ['dell', '390', "a Dell's controller: battery, lid, and the backlight while it is closed", 'BATTERY', 'START, TICK, LOOK'],
           ['disk', '199', "QEMU's virtio disks", 'DRIVE, DONE', 'DISK'],
           ['sound', '158', 'the AC97 sound card', 'ROOM', 'SOUND, TICK'],
           ['crypt', '756', "a ciphered files' place: asks the passphrase, then AES-256-XTS between linux and the disk", 'DISK, VDONE', 'VAULT, DONE, KEY'],
