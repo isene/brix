@@ -93,8 +93,8 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | dell | 385 | a Dell's embedded controller: the battery (`LOOK` asks, `BATTERY` answers), the lid, and the backlight while it is closed |
 | wifi | 3,580 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); no data path yet |
 | disk | 219 | QEMU's virtio disk: `DISK` asks, `DONE` answers |
-| sound | 160 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back |
-| cavs | 1,400 | Intel's Arrow Lake sound chip and its four amplifiers: loads their firmware, then plays what `SOUND` lends; asleep when nothing plays |
+| sound | 162 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back |
+| cavs | 1,531 | Intel's Arrow Lake sound chip and its four amplifiers: loads their firmware, then plays what `SOUND` lends; asleep when nothing plays |
 | crypt | 824 | a ciphered files' place: asks for the passphrase, makes the keys (PBKDF2, HMAC-SHA1), then AES-256-XTS between linux's `VAULT` and the disk's `DISK` |
 | shell | 230 | a tiny shell: `help bricks mem echo clear reboot off` |
 | linux | 16,948 | Linux programs (below) |
@@ -102,8 +102,8 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 
-The base and the bricks come to 31,579 lines of assembly. The linux brick is
-54% of them.
+The base and the bricks come to 33,112 lines of assembly. The linux brick is
+51% of them.
 
 ### A key press, step by step
 
