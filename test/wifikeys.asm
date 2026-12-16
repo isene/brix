@@ -130,6 +130,7 @@ print:  mov eax, 1
 section .bss
 files_at: resq 1
 files_n:  resq 1
+booted:   resb 1
 pml4:   resq 512
 regs:   resb 65536
 inb:    resb 70000

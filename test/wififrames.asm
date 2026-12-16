@@ -6,7 +6,7 @@
 ; is named), 7 the same as the network picked (answer 0xFB: whether a PMK came, whether
 ; the file's copy is wiped, then the PMK), 8 a whole buffer from the card, 9 the scan is
 ; over: join the network picked (answer 0xFA: the channel command, then the frame that
-; asks to join). Writes
+; asks to join), 14 START, at boot (0) or later (1), then one TICK. Writes
 ; each message the brick sends (its type, n, and the frame or the data word), and after
 ; a WIRE the ring entry it filled (0xFE, the frame's length, the TX command, the frame).
 BITS 64
@@ -76,6 +76,8 @@ _start:
         je .read
         cmp al, 13
         je .again
+        cmp al, 14
+        je .start
         mov al, [rsi]                   ; 4: the state
         mov [wf_state], al
         jmp .rec
@@ -84,6 +86,17 @@ _start:
         mov [msg + 8], rsi
         mov byte [wf_have], 1           ; a card was found, and it sleeps
         mov byte [wf_state], 0
+        lea rdi, [msg]
+        call wifi
+        jmp .rec
+.start: mov al, [rsi]
+        mov [booted], al
+        mov byte [card], 1
+        mov byte [wf_state], 0
+        mov dword [msg], START
+        lea rdi, [msg]
+        call wifi
+        mov dword [msg], TICK
         lea rdi, [msg]
         call wifi
         jmp .rec
@@ -321,7 +334,13 @@ send:   push rsi
         xor eax, eax
         ret
 pci:    mov eax, -1
-        ret
+        cmp byte [card], 0
+        je .r
+        xor eax, eax
+        test cl, cl
+        jnz .r
+        mov eax, 0x77408086     ; the card is there, with no list of capabilities
+.r:     ret
 phys:   ret
 tick_want: ret
 msi_on: or eax, -1
@@ -334,6 +353,8 @@ print:  mov eax, 1
 section .bss
 files_at: resq 1
 files_n:  resq 1
+booted:   resb 1                ; as the base has it: 1 once SlopOS runs
+card:     resb 1                ; 1: pci finds the card
 pml4:   resq 512
 regs:   resb 65536
 inb:    resb 400000
