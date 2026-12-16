@@ -42,6 +42,10 @@ fails=0
 ok()   { echo "PASS $1"; }
 bad()  { echo "FAIL $1"; fails=$((fails + 1)); command cp "$T/serial" "/tmp/slopos-fail-$fails.log"; }
 lines() { tr -d '\r' < "$T/serial"; }
+# the bricks call the base only through its doors, so a new base can take over one day
+python3 test/doors.py | grep -qx "doors right" \
+    && ok "the bricks reach the base's code only through its doors" \
+    || bad "the bricks reach the base's code only through its doors"
 # WPA2's four key messages, on this machine: test/wifikeys.py plays the network against
 # the wifi brick's own code (no card needed; it uses Python's cryptography)
 nasm -f elf64 -I. test/wifikeys.asm -o "$T/wk.o" && ld "$T/wk.o" -o "$T/wk" \

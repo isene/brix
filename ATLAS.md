@@ -56,6 +56,12 @@ is the same map to click through, with the plan to split the linux brick.
 It also offers bricks a few helpers: `send`, `print`, `irq_on` and `power`. `print` also keeps
 the last 4 KiB of what the base and the bricks said, which `dmesg` reads from `/proc/log`.
 
+A brick reaches every helper through a door: a short jump through one table (`doors` in
+`slopos.asm`). A new base can so take over while SlopOS runs, by writing its own routines
+in that table; the swap itself is not written yet. `test/doors.py` checks that no brick
+goes around the doors. What the base knows while it runs is one block of memory, from
+`base_state` to `base_state_end`, where nothing moves and new variables go last.
+
 ### The bricks
 
 A brick is one file in `bricks/` and one line in `bricks.inc`. Three lines at

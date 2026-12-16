@@ -1352,7 +1352,7 @@ lx_caught:
 .back:  add rsp, 72             ; to the copy of the fault's frame
 .end:   mov rbx, [lx_cur]
         test rbx, rbx
-        jz fault.unplug         ; the brick itself broke
+        jz fault_unplug         ; the brick itself broke
         mov esi, [rsp]
         mov r13, [rsp + 16]     ; where it was
         mov r14, cr2            ; and what a page fault touched
@@ -2289,7 +2289,7 @@ lx_pf:  push rax
         pop rdx
         pop rcx
         pop rax
-        jmp fault.go
+        jmp fault_go
 
 ; lx_clear: rdi = an address, rsi = a length, both in whole pages. Zero the parts that
 ; have memory; the rest is zero when first touched. Changes rax rcx rdx r11.

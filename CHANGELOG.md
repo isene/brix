@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.225 (2026-12-16)
+
+- The bricks call the base through 18 doors: a short jump each, through one table. First
+  of the steps towards a base that can be swapped while SlopOS runs: a new base writes its
+  own routines in the table, and every brick calls those, with its code unchanged.
+- What the base knows while it runs sits in one block of memory, with room at its end. A
+  new base finds it there. The tables that bricks read have a part of their own.
+- `make test` checks that no brick goes around the doors.
+- Idle cost: one more jump for each call into the base, and no new wake-up.
+
 ## 0.0.224 (2026-12-16)
 
 - A new brick, `dell`, talks to a Dell laptop's embedded controller: the battery, the lid,

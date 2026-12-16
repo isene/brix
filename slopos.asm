@@ -710,7 +710,7 @@ wall_set:
 ; the next message (swap_apply). Its memory stays where the old one's is.
 ; eax = 0, -EINVAL (built for another build or place, or too big), -ENOSPC (the room is
 ; full: start SlopOS again), or -EBUSY (a swap waits still). Changes rcx rdx rsi rdi r8.
-brick_swap:
+b_brick_swap:
         cmp dword [swap_due], 0
         jne .busy
         cmp rdx, SW_HEAD
@@ -764,7 +764,7 @@ brick_swap:
 ; only the types its manifest names; the base refuses the rest and says so.
 ; edi = type, esi = n, rdx, rcx, r8 = the three data words.
 ; eax = 0, or -1 if the message was refused, or lost on a full queue. Changes r9, r10.
-send:   cmp edi, TEXT
+b_send: cmp edi, TEXT
         jne .ty
         lea eax, [rsi - 1]      ; a TEXT holds 1 to 24 bytes: the bricks that print
         cmp eax, 24             ; count on it
@@ -806,8 +806,9 @@ post:   pushfq
         ret
 
 ; print: send rdx bytes from rsi as TEXT messages, 24 bytes each, and keep them in the log.
-print:  call log_add
-print_out:                      ; the same for a program's output: shown, not kept
+b_print:
+        call log_add
+b_print_out:                    ; the same for a program's output: shown, not kept
         push rbx
         push r12
         mov rbx, rsi
@@ -851,7 +852,7 @@ log_add:
         ret
 
 ; pci: eax = PCI setting ecx (a dword) of slot ebx on bus 0. dx = the data port.
-pci:    mov eax, ebx
+b_pci:  mov eax, ebx
         shl eax, 11
         or eax, ecx
         bts eax, 31
@@ -862,7 +863,7 @@ pci:    mov eax, ebx
         ret
 
 ; phys: rax = an address in the image. rax = where that is in memory, for a card.
-phys:   push rcx
+b_phys: push rcx
         lea rcx, [image]
         sub rax, rcx
         add rax, [img_phys]
@@ -871,7 +872,8 @@ phys:   push rcx
 
 ; irq_on: let hardware interrupt line edi (0 to 15) through, if the brick's manifest
 ; names it. eax = -1 if refused.
-irq_on: mov eax, [current]
+b_irq_on:
+        mov eax, [current]
         test eax, eax
         js .on
         cmp edi, 16
@@ -897,7 +899,8 @@ irq_on: mov eax, [current]
 ; manifest names line 16. eax = the address the card must write to, edx = the value; the
 ; brick puts both in the card. The interrupt then comes as IRQ with n = 16. eax = -1 if
 ; refused, or if this CPU has no APIC to take it. Changes rcx.
-msi_on: mov eax, [current]
+b_msi_on:
+        mov eax, [current]
         test eax, eax
         js .on
         shl eax, 4
@@ -905,7 +908,7 @@ msi_on: mov eax, [current]
         bt eax, 16
         jc .on
         mov edi, 16
-        jmp irq_on.no
+        jmp b_irq_on.no
 .on:    cmp qword [apic_at], 0
         je .none
         mov ecx, 0x20
@@ -1014,7 +1017,7 @@ screen_wake:
 ; brick_why: write brick ecx's name at rdi and, if the base unplugged it, why: " broke: CPU
 ; fault 6 at 0x..." or " hung at 0x...", then ", started again" if r8d is not 0. rdi =
 ; the end. For fault_say and the linux brick's /proc/bricks.
-brick_why:
+b_brick_why:
         push rbx
         cld
         mov ebx, ecx
@@ -1092,7 +1095,8 @@ rf_irq_len equ $ - rf_irq
 ; power: reboot (edi = 0) or switch off (edi = 2). First the way ACPI's tables give: a
 ; laptop's firmware broke in its own call here, since it reads memory that was only its
 ; own until SlopOS started. UEFI's runtime services come last, for a machine with no tables.
-power:  cli
+b_power:
+        cli
         mov ebp, edi
         call acpi_fadt          ; rdi = ACPI's fixed table
         test rdi, rdi
@@ -1379,7 +1383,7 @@ apic_x2: dd 0x808, 0, 0x832, 0x10000, 0x837, 0x10000, 0x835, 0x700, 0x836, 0x400
 
 ; apic_wr, apic_rd: write eax to, or read eax from, the local APIC's register at offset
 ; ecx, by memory or by MSR as this CPU has it. Only once apic_wire has set apic_at.
-apic_wr:
+b_apic_wr:
         push rdx
         mov rdx, [apic_at]
         cmp rdx, 1
@@ -1395,7 +1399,7 @@ apic_wr:
         pop rcx
         pop rdx
         ret
-apic_rd:
+b_apic_rd:
         push rdx
         mov rdx, [apic_at]
         cmp rdx, 1
@@ -1414,7 +1418,7 @@ apic_rd:
 ; tick_want: a brick needs its next TICK within eax ms (10 or more). The timer's period
 ; grows to tick_max ms when no brick asks for less; this cuts a longer one short at once.
 ; With the PIT or the HPET ticking, the period is always 10 ms. Changes nothing.
-tick_want:
+b_tick_want:
         mov byte [tick_oth], 1  ; tick_own may not lengthen the period now
         cmp byte [tick_apic], 0
         je .r
@@ -1440,7 +1444,7 @@ tick_want:
 ; program's short sleep costs one wake-up of the CPU, not three. When another brick asked
 ; since the last timer interrupt, it only cuts, as tick_want does. A TICK still comes
 ; within tick_max of the last one.
-tick_own:
+b_tick_own:
         cmp byte [tick_apic], 0
         je .r
         pushfq
@@ -1494,7 +1498,7 @@ tick_own:
 .r:     ret
 
 ; tick_gone: eax = the ms since the last TICK the timer sent. Changes nothing else.
-tick_gone:
+b_tick_gone:
         xor eax, eax
         cmp byte [tick_apic], 0
         je .r
@@ -1532,7 +1536,7 @@ tick_run:
 ; has passed of the running period goes to tick_due, so no time is lost. Interrupts off.
 ; When the running period has just ended and its interrupt waits, that one comes first.
 ; Changes rax, rcx, rdx.
-tick_set:
+b_tick_set:
         push rax
         call .due
         pop rax
@@ -1940,15 +1944,6 @@ gop_guid:
         dd 0x9042a9de
         dw 0x23dc, 0x4a38
         db 0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a
-        align 16, db 0          ; a descriptor across a cache line makes the CPU's write of
-gdt:    dq 0                    ; its accessed bit a split lock, which KVM traps (0.0.48)
-        dq 0x00AF9B000000FFFF   ; 0x08: 64-bit code
-        dq 0x00CF93000000FFFF   ; 0x10: data
-        dq 0, 0                 ; 0x18: the task segment, filled in at boot
-        dq 0x00CFF3000000FFFF   ; 0x28: programs' data, ring 3
-        dq 0x00AFFB000000FFFF   ; 0x30: programs' code, ring 3
-                                ; each accessed bit is set already, so the CPU never
-                                ; writes this table, which is read-only after boot
 gdtr:   dw 55
         dq gdt
 idtr:   dw 49 * 16 - 1
@@ -1972,6 +1967,58 @@ mc_stat:
 mc_len  equ $ - mc_text
         db 0
 
+; ---- The doors: the only way from a brick into the base ----
+; A brick calls the base through these short jumps, each through a place in doors. A base
+; that takes over while SlopOS runs writes its own routines there, and every brick, with
+; its code unchanged, calls the new one. So this part (base_keep to base_keep_end) stays
+; where it is as long as SlopOS runs, with the tables bricks read and the CPU's segments.
+; test/doors.py checks that no brick goes around it. New doors go last. A door costs one
+; jump.
+base_keep:
+%macro DOORS 0
+        DOOR print, b_print
+        DOOR print_out, b_print_out
+        DOOR send, b_send
+        DOOR pci, b_pci
+        DOOR phys, b_phys
+        DOOR irq_on, b_irq_on
+        DOOR msi_on, b_msi_on
+        DOOR tick_want, b_tick_want
+        DOOR tick_own, b_tick_own
+        DOOR tick_gone, b_tick_gone
+        DOOR tick_set, b_tick_set
+        DOOR apic_rd, b_apic_rd
+        DOOR apic_wr, b_apic_wr
+        DOOR brick_swap, b_brick_swap
+        DOOR brick_why, b_brick_why
+        DOOR power, b_power
+        DOOR fault_go, fault.go         ; a fault that is not the linux brick's own goes on
+        DOOR fault_unplug, fault.unplug ; and one that is the brick's end
+%endmacro
+        align 8, db 0
+doors:
+%macro DOOR 2
+doors_%1: dq %2
+%endmacro
+        DOORS
+        times 32 - ($ - doors) / 8 dq 0         ; room for more
+%unmacro DOOR 2
+%macro DOOR 2
+        align 8
+%1:     jmp [doors_%1]
+%endmacro
+        DOORS
+        times 32 * 8 - ($ - print) db 0xCC
+%unmacro DOOR 2
+        align 16, db 0          ; a descriptor across a cache line makes the CPU's write of
+gdt:    dq 0                    ; its accessed bit a split lock, which KVM traps (0.0.48)
+        dq 0x00AF9B000000FFFF   ; 0x08: 64-bit code
+        dq 0x00CF93000000FFFF   ; 0x10: data
+        dq 0, 0                 ; 0x18: the task segment, filled in at boot
+        dq 0x00CFF3000000FFFF   ; 0x28: programs' data, ring 3
+        dq 0x00AFFB000000FFFF   ; 0x30: programs' code, ring 3
+                                ; each accessed bit is set already, so the CPU never
+                                ; writes this table, which is read-only after boot
 bricks:                         ; every brick's handler, in bricks.inc order
 %macro BRICK 1-2 0
         dq %1
@@ -2002,6 +2049,7 @@ brick_mem:                      ; where each brick's memory starts, then where t
 %include "bricks.inc"
 %unmacro BRICK 1-2 0
         dq bricks_end
+base_keep_end:
 
 ; ---- The bricks ----
 %macro BRICK 1-2 0
@@ -2044,6 +2092,9 @@ section .bss
 %endif
   %undef AFTER_BIG
 bricks_end:                     ; the bricks' memory ends here, the base's starts
+; What the base knows while it runs, up to base_state_end. A base that takes over finds
+; it all here, so nothing in it may move: new variables go at its end, in the room there.
+base_state:
 efi_handle:     resq 1
 efi_table:      resq 1
 gop:            resq 1
@@ -2118,6 +2169,12 @@ swap_used:      resq 1          ; bytes of the swap room in use
 swap_hdr:       resq 1          ; the header of the brick that waits to take over
 swap_due:       resd 1          ; that brick plus 1, 0 for none
 sw_line:        resb 48         ; what swap_say says
+        alignb 8
+msg:            resb 32         ; the message being handed out
+msg2:           resb 32         ; and the line boot_show hands out meanwhile
+booted:         resb 1          ; 1 once START has been to every brick
+base_state_end:
+        resb SWAP_SLACK         ; room for more. The big tables below never change shape
         alignb 4096
 swap_room:      resb SWAP_ROOM  ; bricks swapped in, one after the other until a restart
         alignb 4096
@@ -2128,9 +2185,6 @@ pdpt_phys:      resq 512
 pd_high:        resq 512
 pt_high:        resq 512 * IMG_MAX
 pd_low:         resq 512
-msg:            resb 32         ; the message being handed out
-msg2:           resb 32         ; and the line boot_show hands out meanwhile
-booted:         resb 1          ; 1 once START has been to every brick
 queue:          resb Q_LEN * 32
 idt:            resb 49 * 16
 mm_buf:         resb MM_MAX
