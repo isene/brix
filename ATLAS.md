@@ -93,16 +93,16 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | dell | 385 | a Dell's embedded controller: the battery (`LOOK` asks, `BATTERY` answers), the lid, and the backlight while it is closed |
 | wifi | 3,580 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); no data path yet |
 | disk | 219 | QEMU's virtio disk: `DISK` asks, `DONE` answers |
-| sound | 162 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back, `VOLUME` says how loud |
-| cavs | 1,531 | Intel's Arrow Lake sound chip and its four amplifiers: loads their firmware, then plays what `SOUND` lends; asleep when nothing plays |
+| sound | 191 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back, `VOLUME` says how loud |
+| cavs | 1,558 | Intel's Arrow Lake sound chip and its four amplifiers: loads their firmware, then plays what `SOUND` lends; asleep when nothing plays |
 | crypt | 824 | a ciphered files' place: asks for the passphrase, makes the keys (PBKDF2, HMAC-SHA1), then AES-256-XTS between linux's `VAULT` and the disk's `DISK` |
 | shell | 230 | a tiny shell: `help bricks mem echo clear reboot off` |
-| linux | 16,948 | Linux programs (below) |
+| linux | 17,049 | Linux programs (below) |
 | net | 320 | QEMU's virtio network card: `FRAME` brings frames in, `WIRE` lends one out, `SENT` gives it back |
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 
-The base and the bricks come to 33,112 lines of assembly. The linux brick is
+The base and the bricks come to 33,269 lines of assembly. The linux brick is
 51% of them.
 
 ### A key press, step by step
@@ -162,15 +162,15 @@ when it ends. `reboot` and `poweroff` wait the same way, then call the base's
 | Reading and writing | `read` and `write` for each kind of file | 7384 |
 | eventfd and shared memory | `eventfd`, `memfd_create`, `/proc` files written at each read | 7857 |
 | Hardware files | `/dev/mem`, `/dev/msr`, `/dev/port`, `/dev/pci`, `/dev/boot` (the boot partition, so SlopOS installs itself) | 8203 |
-| Channels | 64 KiB rings of bytes under pipes, sockets and terminals | 9839 |
-| Terminals and line mode | `/dev/ptmx`, `/dev/pts/N`, Enter and Backspace | 10313 |
-| Sockets | Unix sockets, and TCP and UDP when there is a network card | 10665 |
-| The files on disk | loads them at start, saves each changed 2 MiB piece, through `DISK` | 11274 |
-| Sound | `/dev/dsp`: full buffers go to the sound brick by `SOUND` | 12186 |
-| The network | IPv4, TCP and UDP, over frames the net brick carries | 12323 |
-| Waiting on many files | `poll` and `epoll` | 15104 |
-| Device settings | `ioctl` for terminals, the screen and input | 15642 |
-| `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 15920 |
+| Channels | 64 KiB rings of bytes under pipes, sockets and terminals | 9901 |
+| Terminals and line mode | `/dev/ptmx`, `/dev/pts/N`, Enter and Backspace | 10375 |
+| Sockets | Unix sockets, and TCP and UDP when there is a network card | 10727 |
+| The files on disk | loads them at start, saves each changed 2 MiB piece, through `DISK` | 11336 |
+| Sound | `/dev/dsp`: full buffers go to the sound brick by `SOUND` | 12248 |
+| The network | IPv4, TCP and UDP, over frames the net brick carries | 12416 |
+| Waiting on many files | `poll` and `epoll` | 15197 |
+| Device settings | `ioctl` for terminals, the screen and input | 15735 |
+| `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 16013 |
 
 ## Memory
 
