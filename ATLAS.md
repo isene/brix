@@ -17,7 +17,7 @@ is the same map to click through, with the plan to split the linux brick.
         │ each message goes to every brick, in the order bricks.inc lists them
         ▼
   serial   screen   keyboard   usb ─┬─ shell          (make)
-                                    └─ timer, quiet, dell, disk, sound, crypt, linux, net  (make bare, make desk)
+                                    └─ timer, quiet, dell, disk, sound, cavs, crypt, linux, net  (make bare, make desk)
                                                              │ answers system calls
                                                              ▼
                          Linux programs, unchanged: bare, show, scribe, frame,
@@ -94,6 +94,7 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | wifi | 3,580 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); no data path yet |
 | disk | 219 | QEMU's virtio disk: `DISK` asks, `DONE` answers |
 | sound | 160 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back |
+| cavs | 1,400 | Intel's Arrow Lake sound chip and its four amplifiers: loads their firmware, then plays what `SOUND` lends; asleep when nothing plays |
 | crypt | 824 | a ciphered files' place: asks for the passphrase, makes the keys (PBKDF2, HMAC-SHA1), then AES-256-XTS between linux's `VAULT` and the disk's `DISK` |
 | shell | 230 | a tiny shell: `help bricks mem echo clear reboot off` |
 | linux | 16,948 | Linux programs (below) |
@@ -300,7 +301,7 @@ Files come from three places, searched in this order:
 |------|-----------|--------|-----:|
 | `make` | none | serial, screen, keyboard, usb, shell | 24 KB |
 | `make test` | `-dTEST` | the same, plus timer (for the watchdog), crash and spin | |
-| `make bare` | `-dBARE` | serial, screen, keyboard, usb, timer, quiet, dell, disk, sound, crypt, linux, net; bare, the Fe2O3 programs and the Simpler tools | 17 MB |
+| `make bare` | `-dBARE` | serial, screen, keyboard, usb, timer, quiet, dell, disk, sound, cavs, crypt, linux, net; bare, the Fe2O3 programs and the Simpler tools | 17 MB |
 | `make desk` | `-dDESK` | the same, plus the desktop's programs, settings and font | 32 MB |
 
 `make web` boots the desk image with a bigger `\files` that adds WebKit.

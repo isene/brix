@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.228-blue)
+![Version](https://img.shields.io/badge/version-0.0.229-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -95,6 +95,7 @@ gained, and what is still open.
 | disk     | Drives QEMU's virtio disks: says each one is there with `DRIVE`, reads or writes on `DISK`, answers `DONE` (comes with the linux brick) |
 | nvme     | Reads the laptop's own NVMe disk, as `/dev/nvme`: wakes it on the first read, answers `DISK` with `DONE`. It writes only inside a files' place that a map on the boot disk names (`tools/mkplace`), and says that place is there with `DRIVE` |
 | sound    | Drives QEMU's AC97 card: plays the samples `SOUND` lends it, and gives them back with `ROOM` once played (comes with the linux brick) |
+| cavs     | Drives the sound chip of Intel's Arrow Lake laptops (8086:7728) and four Cirrus CS35L56 amplifiers on its SoundWire wires. At boot it starts the chip's firmware (`/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri`) and gives the amplifiers theirs (`/lib/firmware/slopos/amps`, made by `tools/ampfile`), says so with `ROOM`, and lets the chip sleep. A `SOUND` wakes it; 2 s after the last sample it sleeps again (comes with the linux brick) |
 | crypt    | Opens a ciphered files' place (AES-256-XTS) with the passphrase typed on the console or at the login screen, then ciphers what the linux brick saves and deciphers what it reads, between `VAULT` and `DISK` (comes with the linux brick) |
 | shell    | Gathers `KEY`s into a line and runs it: `help bricks mem echo clear reboot off` |
 | linux    | Runs Linux programs in user mode (ring 3), walled off from the base and the bricks, answering their system calls: bare (`make bare`) or the CHasm desktop (`make desk`) |
@@ -572,7 +573,8 @@ hardware interrupts to vectors 32 to 47, and sends `START`.
 USB only for keyboards, mice and one stick, straight into the computer or through
 USB 2 hubs (a USB 3 hub's USB 3 half is skipped). The files stay on the disk or stick
 found at boot: one plugged in later is not used for them. No disk but QEMU's own (virtio) or that stick, and
-no sound card but QEMU's AC97. Wifi is Intel's BE201 card only, on open and WPA2
+no sound card but QEMU's AC97 and Intel's Arrow Lake chip with Cirrus CS35L56
+amplifiers (its speakers: no headphones, no microphone, no volume keys yet). Wifi is Intel's BE201 card only, on open and WPA2
 networks, at one fixed speed; it does not join again when a network drops it, and
 it does not take a new key for frames to all when a network changes it. Ctrl-C in a
 terminal stops nothing: it reaches the program as a key. Power saving is the CPU's

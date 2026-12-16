@@ -193,7 +193,7 @@ qt_maybe:
         cld
         repne scasw
         je qt_sleep             ; a kind of card no brick drives
-        cmp eax, 0x0401         ; sound: the sound brick drives QEMU's AC97 alone
+        cmp eax, 0x0401         ; sound: the sound brick drives QEMU's AC97
         je .sound
         cmp r10d, 0x0C0340      ; a USB4 (Thunderbolt) host: no brick drives it
         je qt_sleep
@@ -1616,7 +1616,7 @@ qt_rc6s:        db " in 7 s (0 = never rested)", 0
 ; with these, a USB4 host's two parts, the second xHCI and the sound card asleep, the
 ; whole board drew 7.3 W, not 8.0 W.
 qt_cls:         dw 0x0108       ; an NVMe disk (UEFI has read the files by then)
-                dw 0x0403       ; HD audio
+                dw 0x0403       ; HD audio (the cavs brick wakes the one it drives)
                 dw 0x0480       ; a camera's image processor (Intel IPU)
                 dw 0x0880       ; Intel's GNA
                 dw 0x1200       ; an AI accelerator (Intel NPU)

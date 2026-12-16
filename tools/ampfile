@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""ampfile OUT [SPK]: make the one file SlopOS loads the laptop's Cirrus CS35L56
+amplifiers with, from the files Linux has for this laptop in /lib/firmware/cirrus: the
+firmware, the tuning for each of the four amplifiers, and what the factory measured on
+its speakers (from a UEFI variable). SPK is the speaker number Linux picked (0).
+
+OUT: "AMP1", the firmware's version, then pieces: who, register, length, bytes. Who is a
+bit for each amplifier by its unique number; bit 8 = after the firmware has started; 0
+ends the file. The bytes lie in the order the amplifier's registers take them."""
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+BASE = {5: 0x2800000, 6: 0x3400000, 0x10: 0x3800000, 0x11: 0x2000000, 0x12: 0x2C00000}
+PROTECT = 0x9F210  # the algorithm that keeps the speakers whole; it takes the measures
+LATER = 0x100
+ALL = 15
+
+
+def unpack(name: str) -> bytes:
+    with open(name, "rb") as f:
+        return subprocess.run(["zstd", "-dc"], stdin=f, check=True, capture_output=True).stdout
+
+
+def register(kind: int, word: int) -> int:
+    """Where word number `word` of a memory shows among the registers."""
+    if kind in (5, 6):
+        return BASE[kind] + word * 4
+    if kind == 0x10:
+        return BASE[kind] + word * 5
+    return (BASE[kind] + word * 3) & ~3
+
+
+def swap(data: bytes) -> bytes:
+    """The files have the high byte first, the registers the low one."""
+    assert len(data) % 4 == 0
+    return b"".join(data[i : i + 4][::-1] for i in range(0, len(data), 4))
+
+
+def piece(who: int, reg: int, data: bytes) -> bytes:
+    return struct.pack("<III", who, reg, len(data)) + swap(data)
+
+
+def firmware(d: bytes) -> tuple[list[bytes], dict, dict, int]:
+    assert d[:4] == b"WMFW" and d[10] == 4 and d[11] == 3, "not a firmware file"
+    pieces, names, table = [], {}, b""
+    pos = struct.unpack_from("<I", d, 4)[0]
+    while pos < len(d):
+        head, size = struct.unpack_from("<II", d, pos)
+        kind, off, data = head >> 24, head & 0xFFFFFF, d[pos + 8 : pos + 8 + size]
+        assert len(data) == size
+        if kind in BASE:
+            pieces.append(piece(ALL, register(kind, off), data))
+            if kind == 0x11 and off == 0:
+                table = swap(data)
+        elif kind == 0xF2:
+            names |= controls(data)
+        else:
+            assert kind >= 0xF0, f"a piece of type {kind:#x}"
+        pos += 8 + size
+    words = [int.from_bytes(table[i : i + 3], "little") for i in range(0, len(table), 3)]
+    algs = {words[3]: (words[5], words[7])}  # id: where its X and Y memory start
+    for i in range(words[9]):
+        a = words[10 + i * 6 : 16 + i * 6]
+        assert len(a) == 6
+        algs[a[0]] = (a[2], a[4])
+    return pieces, names, algs, words[4]
+
+
+def controls(d: bytes) -> dict:
+    """The named settings of one algorithm: (algorithm, memory, name): word."""
+    alg, n = struct.unpack_from("<IB", d)
+    pos = (4 + 1 + n + 3) & ~3
+    n = struct.unpack_from("<H", d, pos)[0]
+    pos += (2 + n + 3) & ~3
+    count = struct.unpack_from("<I", d, pos)[0]
+    pos += 4
+    out = {}
+    for _ in range(count):
+        off, kind, size, n = struct.unpack_from("<HHIB", d, pos)
+        out[alg, kind, d[pos + 9 : pos + 9 + n].decode()] = off
+        pos += 8 + size
+    return out
+
+
+def tuning(d: bytes, algs: dict) -> list[tuple[int, bytes]]:
+    assert d[:4] == b"WMDR", "not a tuning file"
+    out = []
+    pos = struct.unpack_from("<I", d, 4)[0]
+    while pos < len(d):
+        off, kind, alg, _, _, size = struct.unpack_from("<HHIIII", d, pos)
+        data = d[pos + 20 : pos + 20 + size]
+        assert len(data) == size
+        if kind in BASE:
+            start = algs[alg][kind in (6, 0x12)]
+            out.append((register(kind, start) + off, data))
+        else:
+            assert kind >= 0xF000, f"a piece of type {kind:#x}"
+        pos += 20 + ((size + 3) & ~3)
+    return out
+
+
+def measures(names: dict, algs: dict) -> list[bytes]:
+    var = next(Path("/sys/firmware/efi/efivars").glob("CirrusSmartAmpCalibrationData-*"))
+    d = var.read_bytes()[4:]
+    out = []
+    for amp in range(4):
+        _, _, t0, t1, warm, state, ohm = struct.unpack_from("<IIIIbBH", d, 8 + amp * 20)
+        assert (t0 or t1) and state == 1, "an amplifier that was never measured"
+        for name, value in (
+            ("CAL_AMBIENT", warm),
+            ("CAL_R", ohm),
+            ("CAL_STATUS", state),
+            ("CAL_CHECKSUM", ohm + 1),
+        ):
+            reg = register(6, algs[PROTECT][1] + names[PROTECT, 6, name])
+            out.append(piece(1 << amp | LATER, reg, struct.pack(">i", value)))
+    return out
+
+
+def main() -> None:
+    spk = sys.argv[2] if len(sys.argv) > 2 else "0"
+    chip = Path("/sys/bus/pci/devices/0000:00:1f.3")
+    ven, sub = ((chip / f"subsystem_{n}").read_text().strip()[2:] for n in ("vendor", "device"))
+    stem = f"/lib/firmware/cirrus/cs35l56-b0-dsp1-misc-{ven}{sub}-spkid{spk}"
+    pieces, names, algs, version = firmware(unpack(stem + ".wmfw.zst"))
+    four = [tuning(unpack(f"{stem}-amp{i}.bin.zst"), algs) for i in range(1, 5)]
+    for same in zip(*four, strict=True):
+        assert len({reg for reg, _ in same}) == 1
+        if len({data for _, data in same}) == 1:  # one write reaches all four
+            pieces.append(piece(ALL, *same[0]))
+        else:
+            pieces += [piece(1 << i, *p) for i, p in enumerate(same)]
+    pieces += measures(names, algs)
+    with open(sys.argv[1], "wb") as out:
+        out.write(b"AMP1" + struct.pack("<I", version))
+        out.write(b"".join(pieces) + bytes(4))
+
+
+main()

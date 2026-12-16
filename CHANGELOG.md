@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.229 (2026-12-16)
+
+- Sound on the laptop: the new brick `cavs` drives Intel's Arrow Lake sound chip and its
+  four Cirrus amplifiers. What a program writes to `/dev/dsp` goes to the speakers.
+- The chip and the amplifiers need firmware, and the amplifiers what the factory measured
+  on each speaker, which keeps them whole. `tools/ampfile` makes one file of that from
+  Linux, and `tools/mkhome` brings it along. With no such files there is no sound card.
+- It starts at a low volume. There are no volume keys, headphones or microphone yet.
+- The sound brick leaves `SOUND` alone when its own card is not there. Before, it would have
+  written to ports that belong to others.
+- Idle cost: none while nothing plays. The chip is awake for about a second at boot, then
+  sleeps (D3hot) and is woken by `SOUND`. While it plays, the brick looks 100 times a second.
+
 ## 0.0.228 (2026-12-16)
 
 - The screen can be locked: Mod4 with Caps Lock starts bolt. The login's password opens it

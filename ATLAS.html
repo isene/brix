@@ -327,7 +327,7 @@ const SYSTEM = {
       body: `<p>Files programs make live in memory (the top GiB) and are saved here. A QEMU run uses
         <code>disk.img</code>; a USB stick keeps them in its second partition.</p>` },
     { id: 'devices', kind: 'part', x: 40, y: 300, w: 340, h: 96, kicker: '3,813 lines · ten bricks',
-      title: 'Device bricks', sub: 'serial · screen · keyboard · usb · timer · quiet · dell · disk · sound · crypt · net',
+      title: 'Device bricks', sub: 'serial · screen · keyboard · usb · timer · quiet · dell · disk · sound · cavs · crypt · net',
       body: `<p>Each owns one piece of hardware and turns it into messages.</p>` +
         T(['Brick', 'Lines', 'What it does', 'Sends', 'Acts on'], [
           ['serial', '82', 'the first serial port', 'KEY', 'TEXT, IRQ 4'],
@@ -339,6 +339,7 @@ const SYSTEM = {
           ['dell', '390', "a Dell's controller: battery, lid, and the backlight while it is closed", 'BATTERY', 'START, TICK, LOOK'],
           ['disk', '199', "QEMU's virtio disks", 'DRIVE, DONE', 'DISK'],
           ['sound', '158', 'the AC97 sound card', 'ROOM', 'SOUND, TICK'],
+          ['cavs', '1,400', 'the laptop\'s sound chip and amplifiers', 'ROOM', 'SOUND, NETS, TICK'],
           ['crypt', '756', "a ciphered files' place: asks the passphrase, then AES-256-XTS between linux and the disk", 'DISK, VDONE', 'VAULT, DONE, KEY'],
           ['net', '310', "QEMU's virtio network card, after linux", 'FRAME, SENT', 'IRQ, WIRE, its own FRAME'],
         ]) },
@@ -641,7 +642,7 @@ const TRAPS = {
 
 const VIEWS = { system: SYSTEM, linux: LINUX, lego: LEGO, flows: FLOWS, traps: TRAPS };
 const PART_NODE = { 'The base': 'base', linux: 'linux', keyboard: 'devices', screen: 'devices', usb: 'devices',
-                    disk: 'devices', sound: 'devices', crypt: 'devices', net: 'devices', shell: 'shell', crash: 'devices' };
+                    disk: 'devices', sound: 'devices', cavs: 'devices', crypt: 'devices', net: 'devices', shell: 'shell', crash: 'devices' };
 const LEGENDS = {
   system: [['l-person', 'You'], ['l-web', 'Programs'], ['l-part', 'Brick'], ['l-shared', 'Storage'],
            ['l-ext', 'Hardware'], ['l-ai', 'Bends the Lego rule']],

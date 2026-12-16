@@ -60,6 +60,8 @@ sd_tick:
 ; sd_take: a SOUND message. The buffer goes in the list the card reads, as the last one
 ; it may play (LVI).
 sd_take:
+        cmp dword [sd_bm], 0    ; no such card: another brick's ROOM brought this
+        je .r
         mov eax, [sd_w]
         lea rdx, [sd_bdl]
         mov ecx, [rdi + 8]

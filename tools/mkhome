@@ -23,6 +23,8 @@
 # Linux, in the clear, and /etc/wifi in the ciphered place: the name and password of
 # each wifi network NetworkManager has saved here, the last used first and the open ones
 # last. SlopOS joins the one in reach that the file names first.
+# On a laptop with Intel's Arrow Lake sound chip, the chip's firmware and the file for its
+# amplifiers (tools/ampfile) come along by themselves.
 # --deck DIR (with --claude and --crypt; once for each folder) is for going on with a
 # Claude Code session there: it adds deck, fleet, git, make, nasm, ld and python3, and
 # /etc/alias, so your home folder's name here works there too. It writes
@@ -260,6 +262,14 @@ if [[ -f /lib/firmware/$fw || -f /lib/firmware/$fw.zst ]]; then    # brick loads
     else zstd -dqf "/lib/firmware/$fw.zst" -o "$o/lib/firmware/$fw"; fi
     echo "$o/lib/firmware/$fw => /lib/firmware/$fw" >> "$L"
 fi
+for d in /sys/bus/pci/devices/*/device; do
+    [[ $(< "$d") == 0x7728 ]] || continue       # the sound chip the cavs brick drives
+    fw=/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri
+    if [[ -f $fw ]] && tools/ampfile "$o/amps"; then
+        echo "$fw => $fw" >> "$L"
+        echo "$o/amps => /lib/firmware/slopos/amps" >> "$L"
+    else echo "mkhome: no files for the sound chip here, so SlopOS stays silent"; fi
+done
 if [[ $wifi ]]; then            # the wifi card's firmware, and the networks saved here
     [[ $crypt ]] || { echo "mkhome: --wifi needs --crypt: wifi passwords never go in the clear"; exit 1; }
     fw=iwlwifi-bz-b0-fm-c0-c101.ucode
