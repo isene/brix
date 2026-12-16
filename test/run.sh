@@ -1455,7 +1455,7 @@ count "tile: fork-exec: " 9 && ok "a third login finds room: each ended program 
     || bad "a third login finds room: each ended program gave its pictures back"
 # bricks swapped in while SlopOS runs, in an image with a swap room for two linux bricks but
 # not three (test/swapblobs.py). gap N: wait until /dev/brick says the next brick goes to
-# the Nth place, 1 to 3, and take the bytes free there into $room
+# the Nth place of $T/places, and take the bytes free there into $room
 gap() {
     local at want
     want=$(cut -d' ' -f"$1" "$T/places")
@@ -1491,6 +1491,40 @@ swap_in linux-b && gap 3 && [ "$room" = 000000000000c000 ] && swap_in sound-c \
     && has "base: brick sound swapped in" && gap 1 && [ "$room" = 000000000000e000 ] \
     && ok "a linux brick's room stays its own until the last program asleep in it has woken" \
     || bad "a linux brick's room stays its own until the last program asleep in it has woken"
+# the base itself: each of the broken ones must leave the old one at work, with every
+# program still there (the shell's variable), then a whole one takes over, and another
+FILES="$T/swapfiles" boot "$T/swap.efi" && has "slop@"
+type_line "dash"
+sleep 1                                 # what is typed while it starts is lost
+type_line "still=here"
+# base_in NAME PLACE TEXT N: swap that base in at the place; the base must say TEXT for the
+# Nth time, and the shell still know its variable
+base_in() {
+    gap "$2" && swap_in "$1" || return 1
+    for _ in $(seq 50); do
+        [ "$(lines | grep -acE "base: the new base $3")" -ge "$4" ] && break
+        sleep 0.1
+    done
+    [ "$(lines | grep -acE "base: the new base $3")" = "$4" ] && sayn=$((${sayn:-0} + 1)) \
+        && type_line "echo \"N$sayn \$still\"" && has "N$sayn here"
+}
+back="at 0x[0-9A-Fa-f]{16}; the old one goes on"
+base_in base-loop 1 "broke: CPU fault 06 $back" 1 \
+    && ok "a new base that breaks in its loop gives way to the old one" \
+    || bad "a new base that breaks in its loop gives way to the old one"
+base_in base-hang 1 "hung $back" 1 \
+    && ok "a new base that hangs gives way to the old one" \
+    || bad "a new base that hangs gives way to the old one"
+base_in base-irq 1 "broke: CPU fault 06 $back" 2 && base_in base-fault 1 "broke: CPU fault 06 $back" 3 \
+    && base_in base-door 1 "broke: CPU fault 06 $back" 4 \
+    && ok "and so does one that breaks in an interrupt, in a fault, or in a door" \
+    || bad "and so does one that breaks in an interrupt, in a fault, or in a door"
+base_in base-a 1 stays 1 && ok "a new base takes over while SlopOS runs, and stays" \
+    || bad "a new base takes over while SlopOS runs, and stays"
+base_in base-b 4 stays 2 && base_in base-c 5 stays 3 \
+    && base_in base-late 6 "broke: CPU fault 06 $back" 5 \
+    && ok "a swapped-in base can be swapped too, and goes on when the next one breaks" \
+    || bad "a swapped-in base can be swapped too, and goes on when the next one breaks"
 echo "mce 0 1 0xb200000000000000 0x5 0 0" >&4       # the last test: SlopOS stops after it
 has "SlopOS: machine check, bank 0x01, status 0xb200000000000000" \
     && ok "a machine check is caught, and SlopOS says which bank and its status" \

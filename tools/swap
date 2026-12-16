@@ -2,6 +2,7 @@
 """swap: put a new brick into the running SlopOS, with no restart.
 
     tools/swap BRICK        build bricks/BRICK.asm for the running build, swap it in
+    tools/swap base         the same for the base, slopos.asm
     tools/swap -n BRICK     build and check it, but do not swap
     tools/swap --force ...  swap linux or crypt even when a constant changed
     tools/swap --save-map   keep build/desk.map under its build's stamp (make install)
@@ -12,12 +13,17 @@ swap room, where the last swap's room is free again once no program sleeps in th
 its memory stays where the old brick's is. linux and crypt keep that memory
 as it is (their programs and keys live there), so their memory's layout must not move:
 new variables go at the end of their .bss. The other bricks start afresh with START.
+
+A new base finds its state where the old one left it, so there too nothing may move: new
+variables go at the end of it (base_state_end), and they start as 0. It runs on trial for a
+second. If it breaks or hangs, the old base goes on; swap says which it was.
 """
 import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 
 KEEP = {"linux", "crypt"}  # bricks whose memory stays as it is
 MAPS = "maps"      # outside build/: the stick's sync leaves build/ behind
@@ -79,11 +85,44 @@ def owned(name: str, labels: dict[str, int], consts: dict[str, int]):
     return own, m0, m1
 
 
+def write_inc(inc: str, labels: dict[str, int], consts: dict[str, int], own, at: int,
+              skip: set[str]) -> None:
+    """The running build's names for nasm: the labels but the part's own, the constants."""
+    typed = set(re.findall(r"^(\w+)\s+equ\b", open("types.inc").read(), re.M))
+    with open(inc, "w") as f:
+        for k, v in sorted(labels.items()):
+            if not own(v) and not k.startswith("..@") and k not in skip:
+                f.write(f"{k} equ swap_head + {v - at}\n")  # so rip-relative
+        for k, v in sorted(consts.items()):
+            if k not in typed and k not in skip:
+                f.write(f"{k} equ {v:#x}\n")
+
+
+def build_base(at: int, old_map: str, defs: str = "-dDESK",
+               src: str = "slopos.asm") -> tuple[bytes, str]:
+    """The base alone, for the swap room. Its state and tables stay where they are."""
+    labels, consts = load_map(old_map)
+    m0, m1 = labels["base_state"], labels["image_end"]
+
+    def own(a: int) -> bool:
+        return labels["code"] <= a < labels["base_keep"] or m0 <= a <= m1
+    os.makedirs("build/swap", exist_ok=True)
+    inc, out, newmap = (f"build/swap/base.{x}" for x in ("inc", "bin", "map"))
+    flags = [*defs.split(), "-dSWAPPED", f"-dBASE_AT={at:#x}", f'-dBASE_INC="{inc}"',
+             f"-dSWAPMAP={newmap}", f"-dOLD_STATE={m0:#x}", f"-dOLD_ROOM={labels['swap_room']:#x}"]
+    run_nasm(lambda skip: write_inc(inc, labels, consts, own, at, skip), flags, src, out)
+    new_labels, new_consts = load_map(newmap)
+    moved = [k for k, v in labels.items() if m0 <= v <= m1 and k not in
+             ("base_state_end", "bricks_end") and new_labels.get(k) != v]
+    if moved:
+        sys.exit(f"swap: the base's state would move ({', '.join(sorted(moved)[:8])}); "
+                 "put new variables at its end, or restart")
+    return open(out, "rb").read(), newmap
+
+
 def build(name: str, at: int, old_map: str, defs: str = "-dDESK") -> tuple[bytes, str]:
     labels, consts = load_map(old_map)
     own, m0, m1 = owned(name, labels, consts)
-    typed = set(re.findall(r"^(\w+)\s+equ\b", open("types.inc").read(), re.M))
-    skip = set()
     os.makedirs("build/swap", exist_ok=True)
     inc, asm, out, newmap = (f"build/swap/{name}.{x}" for x in ("inc", "asm", "bin", "map"))
     keep = 1 if name in KEEP else 0
@@ -119,32 +158,31 @@ section .bss
 swap_mem_end:
 section .text
 """)
-    for _ in range(40):
-        with open(inc, "w") as f:
-            for k, v in sorted(labels.items()):
-                if not own(v) and not k.startswith("..@") and k not in skip:
-                    f.write(f"{k} equ swap_head + {v - at}\n")  # so rip-relative
-            for k, v in sorted(consts.items()):
-                if k not in typed and k not in skip:
-                    f.write(f"{k} equ {v:#x}\n")
-        r = subprocess.run(["nasm", "-f", "bin", *flags, asm, "-o", out],
-                           capture_output=True, text=True)
-        errs = [e for e in r.stderr.splitlines() if "error" in e or "fatal" in e]
-        if not errs:
-            break
-        again = set(re.findall(r"(?:label|symbol) `([^']+)' (?:inconsistently )?redefined",
-                               "\n".join(errs)))
-        if not again - skip:
-            sys.exit("swap: nasm says:\n" + "\n".join(errs[:20]))
-        skip |= again
-    else:
-        sys.exit("swap: too many names defined twice")
+    run_nasm(lambda skip: write_inc(inc, labels, consts, own, at, skip), flags, asm, out)
     blob = open(out, "rb").read()
     new_labels, new_consts = load_map(newmap)
     end = new_labels["swap_mem_end"]
     if end > m1:
         sys.exit(f"swap: {name} needs {end - m0} bytes of memory, it has {m1 - m0}: restart")
     return blob, newmap
+
+
+def run_nasm(names, flags: list[str], asm: str, out: str) -> None:
+    """Assemble, and leave out of the running build's names those the source has itself."""
+    skip: set[str] = set()
+    for _ in range(40):
+        names(skip)
+        r = subprocess.run(["nasm", "-f", "bin", *flags, asm, "-o", out],
+                           capture_output=True, text=True)
+        errs = [e for e in r.stderr.splitlines() if "error" in e or "fatal" in e]
+        if not errs:
+            return
+        again = set(re.findall(r"(?:label|symbol) `([^']+)' (?:inconsistently )?redefined",
+                               "\n".join(errs)))
+        if not again - skip:
+            sys.exit("swap: nasm says:\n" + "\n".join(errs[:20]))
+        skip |= again
+    sys.exit("swap: too many names defined twice")
 
 
 def check_keep(name: str, old_map: str, newmap: str, force: bool) -> None:
@@ -156,11 +194,29 @@ def check_keep(name: str, old_map: str, newmap: str, force: bool) -> None:
     if moved:
         sys.exit(f"swap: {name}'s memory would move ({', '.join(sorted(moved)[:8])}); "
                  "put new variables at the end of its .bss, or restart")
+    check_consts(consts, new_consts, force)
+
+
+def check_consts(consts: dict[str, int], new_consts: dict[str, int], force: bool) -> None:
     changed = [k for k, v in consts.items()
                if k.isupper() and k in new_consts and new_consts[k] != v]
     if changed and not force:
         sys.exit(f"swap: constants changed ({', '.join(sorted(changed)[:8])}); if no "
                  "memory's shape depends on them, run again with --force")
+
+
+def trial(before: int) -> None:
+    """Wait for the new base's trial to end, and say how it went."""
+    for _ in range(50):
+        time.sleep(0.1)
+        said = re.findall(r"base: the new base (.*)", open("/proc/log", errors="replace").read())
+        if len(said) > before:
+            break
+    else:
+        sys.exit("swap: the base does not say how the trial went; see dmesg")
+    if said[-1] != "stays":
+        sys.exit(f"swap: the new base {said[-1]}")
+    print("swap: the new base runs, and stays")
 
 
 def main() -> None:
@@ -170,7 +226,7 @@ def main() -> None:
     dry = "-n" in args
     force = "--force" in args
     names = [a for a in args if not a.startswith("-")]
-    if len(names) != 1 or not os.path.exists(f"bricks/{names[0]}.asm"):
+    if len(names) != 1 or names != ["base"] and not os.path.exists(f"bricks/{names[0]}.asm"):
         sys.exit(__doc__)
     name = names[0]
     stamp, at, room = running()
@@ -178,7 +234,11 @@ def main() -> None:
     if not os.path.exists(old_map):
         sys.exit(f"swap: no map for the running build ({old_map}); it was not installed "
                  "from here. make install, then restart")
-    blob, newmap = build(name, at, old_map)
+    if name == "base":
+        blob, newmap = build_base(at, old_map)
+        check_consts(load_map(old_map)[1], load_map(newmap)[1], force)
+    else:
+        blob, newmap = build(name, at, old_map)
     if name in KEEP:
         check_keep(name, old_map, newmap, force)
     if len(blob) > room:
@@ -187,6 +247,7 @@ def main() -> None:
     if dry:
         print(f"swap: {name} built, {len(blob)} bytes, for {at:#x}; not swapped (-n)")
         return
+    before = open("/proc/log", errors="replace").read().count("base: the new base ")
     fd = os.open("/dev/brick", os.O_WRONLY)
     try:
         os.write(fd, blob)
@@ -194,6 +255,8 @@ def main() -> None:
         sys.exit(f"swap: SlopOS refused it: {e.strerror}")
     finally:
         os.close(fd)
+    if name == "base":
+        return trial(before)
     kept = "with its memory as it was" if name in KEEP else "started afresh"
     print(f"swap: {name} swapped in, {len(blob)} bytes, {kept}")
 

@@ -14,7 +14,7 @@ LABEL = re.compile(r"^([A-Za-z_]\w*):", re.M)
 base = open("slopos.asm").read()
 head, rest = base.split("\nbase_keep:", 1)
 keep, rest = rest.split("\nbase_keep_end:", 1)
-doors = re.findall(r"^\s+DOOR (\w+), ", keep, re.M)
+doors = re.findall(r"^\s+DOOR (\w+), ", base, re.M)
 text = "".join(re.split(r"^section \.bss.*?(?=^section \.text|\Z)", head + rest,
                         flags=re.M | re.S))
 # image is where SlopOS lies in memory, which no base moves
@@ -28,7 +28,7 @@ for path in sorted(glob.glob("bricks/*.asm")):
         for word in re.findall(r"(?<![.\w%])[A-Za-z_]\w*", line):
             if word in shut and word not in own:
                 wrong.append(f"{path}:{n}: {word} is inside the base; give it a door")
-if len(doors) < 18 or "b_send" not in shut:
+if len(doors) < 19 or "b_send" not in shut:
     wrong.append("the doors or the base's labels were not found")
 print("\n".join(wrong) or "doors right")
 sys.exit(bool(wrong))

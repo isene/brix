@@ -57,10 +57,16 @@ It also offers bricks a few helpers: `send`, `print`, `irq_on` and `power`. `pri
 the last 4 KiB of what the base and the bricks said, which `dmesg` reads from `/proc/log`.
 
 A brick reaches every helper through a door: a short jump through one table (`doors` in
-`slopos.asm`). A new base can so take over while SlopOS runs, by writing its own routines
-in that table; the swap itself is not written yet. `test/doors.py` checks that no brick
-goes around the doors. What the base knows while it runs is one block of memory, from
-`base_state` to `base_state_end`, where nothing moves and new variables go last.
+`slopos.asm`). `test/doors.py` checks that no brick goes around the doors. What the base knows while it
+runs is one block of memory, from `base_state` to `base_state_end`, where nothing moves and
+new variables go last.
+
+So the base can be swapped too, with every program left running: `tools/swap base` builds
+`slopos.asm` for the swap room, and between two messages the doors lead to the new one
+(`base_apply`). It runs on trial for a second. All interrupts and faults come to the old
+base first (`trial_in`), which goes back to work if the new one breaks, or leaves messages
+lying for 0.3 s. A new base must keep the shape of the frames `irq` and `fault` hand to the
+linux brick. One case ends in a restart by hand: a new base that stops with interrupts off.
 
 ### The bricks
 

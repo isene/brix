@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.227 (2026-12-16)
+
+- The base can be swapped while SlopOS runs, with every program left as it was:
+  `tools/swap base` builds `slopos.asm` and puts it in. Every part of SlopOS but its boot
+  code can now be changed without a restart.
+- A new base runs on trial for a second. The old one gets each interrupt and fault first,
+  and goes back to work if the new one breaks or hangs. `dmesg` says what happened and where.
+- The trial cannot catch a new base that stops with interrupts off. Then the power key
+  is left.
+- `make test` puts in five bases that are broken on purpose, in the loop, an interrupt, a
+  fault and a door, and one that hangs. The shell goes on after each. Then three whole ones
+  take over in turn, and the last one goes on when another broken one comes.
+- Idle cost: none. The trial's code runs only during that second.
+
 ## 0.0.226 (2026-12-16)
 
 - A brick that was swapped out gives its room back, so bricks can be swapped for as long

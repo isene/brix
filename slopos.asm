@@ -23,11 +23,18 @@ SWAP_ROOM  equ 0x200000         ; room for bricks swapped in while SlopOS runs (
 SWAP_SLOTS equ 16               ; and how many may lie there at once
 SWAP_SLACK equ 16384            ; memory each brick has past its own, so one swapped in may grow
 SW_HEAD    equ 80               ; the header a swapped-in brick starts with (brick_swap)
+SW_BASE    equ 0x100            ; in swap_due: a new base waits to take over,
+SW_STAYS   equ 0x101            ; its trial went well,
+SW_BACK    equ 0x102            ; or it broke, and the old one is back
+TR_MS      equ 1000             ; how long that trial lasts,
+TR_STUCK   equ 300              ; and how long the new base may leave messages lying
+%ifndef BASE_AT
 BUILD_STAMP equ __?UTC_DATE_NUM?__ * 1000000 + __?UTC_TIME_NUM?__ ; this build, for tools/swap
-%ifdef DESK
+%endif
+%ifdef SWAPMAP
+[map symbols SWAPMAP]           ; for test/run.sh's image, and for a new base
+%elifdef DESK
 [map symbols build/desk.map]    ; the addresses tools/swap builds a brick against
-%elifdef SWAPMAP
-[map symbols SWAPMAP]           ; the same for test/run.sh's image
 %endif
 
 %assign NBRICKS 0               ; count the bricks
@@ -39,6 +46,38 @@ BUILD_STAMP equ __?UTC_DATE_NUM?__ * 1000000 + __?UTC_TIME_NUM?__ ; this build, 
 %include "bricks.inc"
 %unmacro BRICK 1-2 0
 
+%ifdef BASE_AT                  ; tools/swap base: the base alone, for a place in the swap room.
+%include BASE_INC               ; All that stays where it is comes from the running build's map
+        org BASE_AT
+section .bss nobits start=OLD_STATE
+section .text
+swap_head:
+        db "SLOPBRIK"
+        dq BUILD_STAMP
+        dd SW_BASE - 1, 1
+        dq swap_head, base_go, base_state_end, base_state, stubs, new_doors, new_end
+        times SW_HEAD - ($ - swap_head) db 0
+
+; base_go: the new base's first steps, interrupts off: each door that can be tried with no
+; harm. If one breaks, the old base is back before any message or brick met the new one.
+base_go:
+        cld
+        lea rsi, [bg_text]
+        mov edx, bg_text_end - bg_text
+        call b_print
+        call b_tick_gone
+        xor ebx, ebx
+        xor ecx, ecx
+        call b_pci
+        lea rax, [image]
+        call b_phys
+        mov edi, 31             ; a message no brick hears: the loop must take it
+        xor esi, esi
+        call b_send
+        jmp bus_loop
+bg_text:        db "base: a new base takes over", 10
+bg_text_end:
+%else
         org VBASE
 image:
 ; ---- The header UEFI reads: an MZ stub that points at a PE32+ header ----
@@ -290,6 +329,7 @@ start:                          ; rcx = our handle, rdx = UEFI's system table
 .fail:  add rsp, 48
         pop rbx
         ret                     ; rax = the error, for UEFI
+%endif
 
 ; mw_setup: HLT lets the CPU nap lightly (C1). MWAIT with the deepest C-state the CPU
 ; lists in CPUID 5 lets it sleep deeply between interrupts, as Linux's idle loop does.
@@ -546,8 +586,10 @@ boot_inks:      dd 0xD01012, 0xF5CD2F, 0x0055BF, 0x237841, 0xFE8A18, 0xF4F4F4
 ; memory as it was, for it alone. Between two messages, so no brick runs.
 swap_apply:
         mov ebx, [swap_due]
-        dec ebx
         mov dword [swap_due], 0
+        cmp ebx, SW_BASE
+        jae base_apply
+        dec ebx
         mov rsi, [swap_hdr]
         mov rax, cr0            ; the tables are read-only, as the code is
         btr rax, 16
@@ -589,6 +631,261 @@ swap_apply:
         call [bricks + rbx * 8] ; fault path hands the bricks after it nothing old
         mov dword [current], -1
         jmp bus_loop
+
+; base_apply: a new base takes over between two messages (ebx = SW_BASE): the doors lead to
+; its routines, and the CPU goes on in its loop. It starts on trial. For TR_MS all the CPU's
+; interrupts and faults come to trial_in first, here in the old base, which goes back to
+; work if the new one breaks or stops taking messages. The other values of ebx come from
+; there: say how the trial went. The trial cannot see a new base that stops with interrupts
+; off: then only the power key is left.
+base_apply:
+        cmp ebx, SW_BASE
+        jne .how
+        mov rbx, [swap_hdr]
+        mov qword [swap_hdr], 0
+        lea rsi, [doors]
+        lea rdi, [tr_doors]
+        mov ecx, 32
+        cld
+        rep movsq
+        mov rsi, [rbx + 64]
+        call doors_set
+        mov rax, [rbx + 56]
+        mov [tr_new], rax
+        mov [tr_lo], rbx
+        mov rax, [rbx + 72]
+        mov [tr_hi], rax
+        mov eax, [q_head]
+        mov [tr_head], eax
+        xor eax, eax
+        mov [tr_ms], eax
+        mov [tr_stuck], eax
+        mov byte [trial], 1
+        lea rsi, [trial_stubs]
+        call idt_fill
+        lea rsp, [stack_top]
+        jmp [rbx + 32]
+.how:   lea rsi, [tr_stays]
+        mov edx, tr_stays_end - tr_stays
+        cmp ebx, SW_STAYS
+        je .say
+        lea rdi, [tr_line]      ; "base: the new base broke: CPU fault 0E at 0x...; ..."
+        lea rsi, [tr_back]
+        mov ecx, tr_back_n - tr_back
+        cld
+        rep movsb
+        mov rdx, [tr_why - 7]   ; the fault in the top byte
+        lea rdi, [tr_line + tr_back_n - tr_back - 2]
+        mov ecx, 2
+        call fault.hex
+        cmp dword [tr_why], 256
+        jne .at
+        lea rdi, [tr_line + tr_back_w - tr_back]
+        lea rsi, [tr_hung]
+        mov ecx, tr_hung_end - tr_hung
+        rep movsb
+.at:    lea rsi, [tr_at]
+        mov ecx, tr_at_n - tr_at
+        rep movsb
+        mov rdx, [tr_rip]
+        mov ecx, 16
+        call fault.hex
+        lea rsi, [tr_old]
+        mov ecx, tr_old_end - tr_old
+        rep movsb
+        lea rsi, [tr_line]
+        mov rdx, rdi
+        sub rdx, rsi
+.say:   call print
+        jmp bus_loop
+tr_stays:       db "base: the new base stays", 10
+tr_stays_end:
+tr_back:        db "base: the new base "
+tr_back_w:      db "broke: CPU fault 00"
+tr_back_n:
+tr_hung:        db "hung"
+tr_hung_end:
+tr_at:          db " at 0x"
+tr_at_n:
+tr_old:         db "; the old one goes on", 10
+tr_old_end:
+
+; doors_set: the doors lead where the 32 addresses at rsi say. The table is read-only but
+; for this. Changes rax rcx rsi rdi.
+doors_set:
+        mov rax, cr0
+        btr rax, 16
+        mov cr0, rax
+        lea rdi, [doors]
+        mov ecx, 32
+        cld
+        rep movsq
+        bts rax, 16
+        mov cr0, rax
+        ret
+
+; trial_in: an interrupt or a fault while a new base is on trial; [rsp] = its number, then
+; what the CPU pushed. It goes on to the new base's entry for it, as if it had come there
+; first, unless the new base broke: a fault in its own code, or in no brick; or it hung: for
+; TR_STUCK ms the timer found the same message waiting, and the CPU in the base's code.
+; Then the doors and the interrupts are the old base's again. If the new base broke inside
+; an interrupt, the old base takes that interrupt from its start, and nothing is lost.
+trial_in:
+        mov [tr_now], rax       ; every register, to give each back as it was
+        lea rax, [tr_now]
+        mov [rax + 8], rcx
+        mov [rax + 16], rdx
+        mov [rax + 24], rbx
+        mov [rax + 32], rbp
+        mov [rax + 40], rsi
+        mov [rax + 48], rdi
+        mov [rax + 56], r8
+        mov [rax + 64], r12
+        mov [rax + 72], r13
+        cld
+        pop rbx                 ; the number
+        mov r12, rsp            ; r12 = the CPU's frame, past an error code
+        cmp ebx, 32
+        jae .irq
+        mov eax, 0x60227D00     ; the faults that push one
+        bt eax, ebx
+        jnc .flt
+        add r12, 8
+.flt:   cmp ebx, 18             ; broken hardware is not the new base's doing
+        je .old
+        mov rax, [r12]
+        cmp dword [current], 0
+        jl .broke
+        cmp rax, [tr_lo]
+        jb .on
+        cmp rax, [tr_hi]
+        jae .on
+        cmp ebx, 14             ; a page of a program's that is not loaded yet, in text it
+        jne .broke              ; prints: the linux brick gives it
+        mov rcx, cr2
+        test rcx, rcx
+        jns .on
+.broke: mov [tr_why], ebx
+        call .undo
+        mov rax, [r12 + 24]     ; its stack: was it in an interrupt already?
+        lea rcx, [irq_stack]
+        sub rax, rcx
+        cmp rax, irq_stack_top - irq_stack
+        jbe .again
+        cmp dword [current], 0  ; in a brick that came in by a door: the brick pays
+        jge .old
+        lea rsp, [stack_top]
+        jmp bus_loop
+.again: mov rsp, [tr_frame]     ; the interrupt it was in, as it came
+        lea rsi, [tr_copy]
+        mov rdi, rsp
+        mov ecx, 6
+        rep movsq
+        lea rsi, [tr_regs]
+        lea rdi, [tr_now]
+        mov ecx, 10
+        rep movsq
+        mov ebx, [tr_vec]
+        mov r12, rsp
+        mov eax, 0x60227D00
+        cmp ebx, 32
+        jae .where
+        bt eax, ebx
+        jnc .where
+        add r12, 8
+.where: cmp dword [current], 0  ; and after it to the old base's loop, not the new one's
+        jl .home
+        jmp .old
+.irq:   jne .on                 ; 32 is the timer
+        mov eax, [tick_step]
+        add [tr_ms], eax
+        mov ecx, [q_head]
+        cmp ecx, [tr_head]
+        mov [tr_head], ecx
+        jne .moved
+        mov rcx, [r12]
+        cmp dword [current], 0
+        jl .stuck
+        cmp rcx, [tr_lo]
+        jb .moved
+        cmp rcx, [tr_hi]
+        jae .moved
+.stuck: add [tr_stuck], eax
+        cmp dword [tr_stuck], TR_STUCK
+        jb .on
+        mov dword [tr_why], 256
+        mov rax, rcx
+        call .undo
+        mov dword [wd_ticks], WD_TICKS  ; a brick stuck behind a door has hung: out it goes
+        cmp dword [current], 0
+        jge .old
+.home:  lea rax, [bus_loop]     ; else this interrupt ends in the old base's loop
+        mov [r12], rax
+        mov qword [r12 + 16], 2
+        lea rax, [stack_top]
+        mov [r12 + 24], rax
+.old:   lea rax, [stubs]
+        jmp .go
+.moved: mov dword [tr_stuck], 0
+        cmp dword [tr_ms], TR_MS
+        jb .on
+        mov rsi, [tr_new]       ; the trial is over: the new base is the base
+        call idt_fill
+        call .end
+        mov dword [swap_due], SW_STAYS
+        mov rax, [tr_new]
+        jmp .go
+.on:    lea rsi, [tr_now]       ; keep it, for .again
+        lea rdi, [tr_regs]
+        mov ecx, 10
+        rep movsq
+        mov [tr_vec], ebx
+        mov [tr_frame], rsp
+        mov rsi, rsp
+        lea rdi, [tr_copy]
+        mov ecx, 6
+        rep movsq
+        mov rax, [tr_new]
+.go:    shl ebx, 4              ; rax = the entries to go on with
+        add rax, rbx
+        mov [tr_to], rax
+        lea rax, [tr_now]
+        mov rcx, [rax + 8]
+        mov rdx, [rax + 16]
+        mov rbx, [rax + 24]
+        mov rbp, [rax + 32]
+        mov rsi, [rax + 40]
+        mov rdi, [rax + 48]
+        mov r8, [rax + 56]
+        mov r12, [rax + 64]
+        mov r13, [rax + 72]
+        mov rax, [rax]
+        jmp [tr_to]
+.undo:  mov [tr_rip], rax       ; the old base is the base again
+        lea rsi, [tr_doors]
+        call doors_set
+        lea rsi, [stubs]
+        call idt_fill
+        mov dword [swap_due], SW_BACK
+        cmp dword [current], 0  ; a brick runs: the loop that called it was the new one's,
+        jl .end                 ; and it must return to the old one's
+        lea rax, [bus_loop.skip]
+        mov [stack_top - 8], rax
+.end:   mov byte [trial], 0     ; no trial: nothing here points at either base any more
+        lea rdi, [tr_doors]
+        mov ecx, 32
+        xor eax, eax
+        rep stosq
+        ret
+        align 16, db 0xcc
+trial_stubs:
+%assign v 0
+%rep 49
+        push v
+        jmp near trial_in
+        align 16, db 0xcc
+  %assign v v + 1
+%endrep
 
 ; swap_say: "base: brick NAME swapped in", for brick ebx. Keeps rbx.
 swap_say:
@@ -720,6 +1017,8 @@ wall_set:
 b_brick_swap:
         cmp dword [swap_due], 0
         jne .busy
+        cmp byte [trial], 0
+        jne .busy
         cmp rdx, SW_HEAD
         jb .inval
         mov rax, 'SLOPBRIK'
@@ -730,7 +1029,10 @@ b_brick_swap:
         jne .inval
         mov eax, [rsi + 16]     ; which brick
         cmp eax, NBRICKS
-        jae .inval
+        jb .brick
+        cmp eax, SW_BASE - 1    ; or a new base
+        jne .inval
+.brick:
         mov rdi, [swap_at]
         test rdi, rdi
         jz .inval
@@ -743,13 +1045,15 @@ b_brick_swap:
         sub rcx, rdi
         cmp rcx, rdx
         jae .inval
+        cmp eax, SW_BASE - 1
+        je .base
         mov r8, [rsi + 48]      ; its memory starts where the old one's does
         cmp r8, [brick_mem + rax * 8]
         jne .inval
         mov r8, [rsi + 40]      ; and ends before the next brick's
         cmp r8, [brick_mem + rax * 8 + 8]
         ja .inval
-        mov [swap_hdr], rdi
+.in:    mov [swap_hdr], rdi
         mov qword [swap_at], 0
         lea r8, [swap_slots - 8]        ; a free slot: swap_gap saw that there is one
 .slot:  add r8, 8
@@ -769,6 +1073,13 @@ b_brick_swap:
         mov [swap_due], eax
         xor eax, eax
         ret
+.base:  lea r8, [base_state]    ; a base finds its state where the old one left it
+        cmp [rsi + 48], r8
+        jne .inval
+        lea r8, [swap_room]
+        cmp [rsi + 40], r8
+        ja .inval
+        jmp .in
 .busy:  mov eax, -16
         ret
 .full:  mov eax, -28
@@ -1391,8 +1702,13 @@ stubs:
 %endrep
 
 idt_setup:
-        lea rdi, [idt]
         lea rsi, [stubs]
+        call idt_fill
+        lidt [idtr]
+        ret
+; idt_fill: the CPU's 49 entries lead to the 16-byte ones at rsi. Changes rax rcx rsi rdi r8.
+idt_fill:
+        lea rdi, [idt]
         mov r8w, cs
         xor ecx, ecx
 .e:     mov rax, rsi
@@ -1408,7 +1724,6 @@ idt_setup:
         inc ecx
         cmp ecx, 49
         jb .e
-        lidt [idtr]
         ret
 
 ; The two 8259 chips: lines 0-15 become vectors 32-47, all off but the link between them.
@@ -2078,7 +2393,6 @@ mc_len  equ $ - mc_text
 ; where it is as long as SlopOS runs, with the tables bricks read and the CPU's segments.
 ; test/doors.py checks that no brick goes around it. New doors go last. A door costs one
 ; jump.
-base_keep:
 %macro DOORS 0
         DOOR print, b_print
         DOOR print_out, b_print_out
@@ -2100,6 +2414,19 @@ base_keep:
         DOOR fault_unplug, fault.unplug ; and one that is the brick's end
         DOOR swap_gap, b_swap_gap
 %endmacro
+%ifdef BASE_AT
+        align 8, db 0
+new_doors:
+%macro DOOR 2
+        dq %2
+%endmacro
+        DOORS
+        times 32 - ($ - new_doors) / 8 dq 0
+%unmacro DOOR 2
+new_end:
+section .bss
+%else
+base_keep:
         align 8, db 0
 doors:
 %macro DOOR 2
@@ -2197,6 +2524,7 @@ section .bss
 %endif
   %undef AFTER_BIG
 bricks_end:                     ; the bricks' memory ends here, the base's starts
+%endif
 ; What the base knows while it runs, up to base_state_end. A base that takes over finds
 ; it all here, so nothing in it may move: new variables go at its end, in the room there.
 base_state:
@@ -2277,13 +2605,36 @@ sw_line:        resb 48         ; what swap_say says
 msg:            resb 32         ; the message being handed out
 msg2:           resb 32         ; and the line boot_show hands out meanwhile
 booted:         resb 1          ; 1 once START has been to every brick
+trial:          resb 1          ; 1 while a new base is on trial
+        alignb 8
+tr_doors:       resq 32         ; then the old base's doors
         alignb 8                ; swap_gap looks for addresses up to here
 swap_at:        resq 1          ; the gap it gave last, 0 once a brick took it
 swap_left:      resd 1          ; and that gap's bytes
         alignb 8
 swap_slots:     resq SWAP_SLOTS ; the bricks in the swap room: start and bytes (dd each), 0 for none
+tr_new:         resq 1          ; the new base's 49 entries,
+tr_lo:          resq 1          ; and where its code starts
+tr_hi:          resq 1          ; and ends
+tr_now:         resq 10         ; trial_in: the registers as they came,
+tr_regs:        resq 10         ; and those of the interrupt the new base has in hand,
+tr_copy:        resq 6          ; its frame,
+tr_frame:       resq 1          ; where that was,
+tr_to:          resq 1          ; and the entry to go on with
+tr_rip:         resq 1          ; where the new base broke
+                resd 1
+tr_why:         resd 1          ; and why: the CPU fault, or 256 if it hung
+tr_vec:         resd 1          ; the number of the interrupt it has in hand
+tr_ms:          resd 1          ; how long the trial has lasted
+tr_stuck:       resd 1          ; how long the new base has left the same message lying
+tr_head:        resd 1          ; and which
+tr_line:        resb 96
 base_state_end:
+%ifdef BASE_AT
+        resb OLD_ROOM - OLD_STATE - ($ - base_state)
+%else
         resb SWAP_SLACK         ; room for more. The big tables below never change shape
+%endif
         alignb 4096
 swap_room:      resb SWAP_ROOM  ; bricks swapped in; swap_gap finds where the next one fits
         alignb 4096
