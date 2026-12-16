@@ -38,3 +38,14 @@ bind Mod4+Shift+z          exec sh -c 'pkill -x tile-strip; exec tile-strip'    
 # the Dell's own brightness keys send no key here. URG: the bar shows the new level at once
 bind Ctrl+F6               exec sh -c 'brightnessctl s 10%- && pkill -URG -x tile-strip'   # brightness down
 bind Ctrl+F7               exec sh -c 'brightnessctl s +10% && pkill -URG -x tile-strip'   # brightness up
+# the volume keys as on Linux, with the bar's name here (tile-strip), so the bar shows the change at once
+bind XF86AudioMute              exec sh -c 'wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle && pkill -URG -x tile-strip'
+bind XF86AudioLowerVolume       exec sh -c 'wpctl set-volume @DEFAULT_AUDIO_SINK@ 10%- && pkill -URG -x tile-strip'
+bind XF86AudioRaiseVolume       exec sh -c 'wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 10%+ && pkill -URG -x tile-strip'
+bind Mod4+XF86AudioLowerVolume  exec sh -c 'wpctl set-volume @DEFAULT_AUDIO_SINK@ 20%- && pkill -URG -x tile-strip'
+bind Mod4+XF86AudioRaiseVolume  exec sh -c 'wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 100%+ && pkill -URG -x tile-strip'
+# the brightness keys as on Linux, and the bar shows the new level at once
+bind XF86MonBrightnessDown      exec sh -c 'brightnessctl s 10%- && pkill -URG -x tile-strip'
+bind XF86MonBrightnessUp        exec sh -c 'brightnessctl s +10% && pkill -URG -x tile-strip'
+bind Mod4+XF86MonBrightnessDown exec sh -c 'brightnessctl s 1% && pkill -URG -x tile-strip'
+bind Mod4+XF86MonBrightnessUp   exec sh -c 'brightnessctl s 60% && pkill -URG -x tile-strip'
