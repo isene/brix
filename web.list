@@ -15,3 +15,24 @@
 /usr/lib/x86_64-linux-gnu/libGLESv2.so.2
 /usr/lib/x86_64-linux-gnu/libGL.so.1
 /usr/lib/x86_64-linux-gnu/libGLX.so.0
+# Video and its sound in gaze: GStreamer's plugins for what YouTube sends (VP9 and Opus in
+# WebM, or MP4), and osssink, which plays through /dev/dsp. H.264 (libav) is left out: 180 MB.
+/usr/lib/x86_64-linux-gnu/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstcoreelements.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstapp.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstplayback.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgsttypefindfunctions.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstvideoconvertscale.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstaudioconvert.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstaudioresample.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstvolume.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstopus.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstvorbis.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstogg.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstisomp4.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstmatroska.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstvpx.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstautodetect.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstvideoparsersbad.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstaudioparsers.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstossaudio.so

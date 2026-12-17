@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.250 (2026-12-17)
+
+- gaze can play video with sound. `web.list` brings GStreamer's plugins for what
+  YouTube sends (VP9 and Opus in WebM, or MP4) and osssink, which plays through
+  `/dev/dsp`: about 4 MB, plus the libraries they need. H.264 is left out (180 MB).
+- GStreamer's code compiler (ORC) crashed every program that converted sound. It
+  writes code through one shared map of a file and runs it from a second map.
+  SlopOS gives each map its own copy, so the second map stayed empty. A shared map
+  of a file that may run code now gets EPERM, as on a disk mounted noexec, and ORC
+  takes anonymous memory instead. `test/share` checks it.
+- `/dev/dsp` takes mono. GStreamer asks for it and never reads the answer, so a
+  mono video played at twice its speed. Each sample now goes in twice, left and
+  right, and the sizes the program is told are halved. `test/tone` checks it.
+- `SNDCTL_DSP_GETODELAY` says how many bytes still wait to play, so a video keeps
+  its picture in step with its sound.
+
 ## 0.0.249 (2026-12-17)
 
 - SlopOS runs 1024 programs and threads at once, up from 128. Gaze with five tabs

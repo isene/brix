@@ -718,8 +718,8 @@ has "D 3c3 < 3 --- > x /tmp/k/a /tmp/k/b differ: byte 5, line 3 1 1 cba" \
     || bad "diff, cmp, nl, rev, xargs, yes, whoami, hostname, uname, du and env work, and yes stops when head has enough"
 type_line "share"
 has "share: vfork, threads, spinning, packets, sysinfo, maps, timers, pwrite, fd passing, memfd, eventfd, line mode, unlink and rename work" \
-    && ok "vfork waits, threads share fds, a spinning thread lets others run, packets stay apart, timers fire, pwrite writes in place, a memfd and an eventfd pass a socket" \
-    || bad "vfork waits, threads share fds, a spinning thread lets others run, packets stay apart, timers fire, pwrite writes in place, a memfd and an eventfd pass a socket"
+    && ok "vfork waits, threads share fds, a spinning thread lets others run, packets stay apart, timers fire, pwrite writes in place, a shared file map may not run code, a memfd and an eventfd pass a socket" \
+    || bad "vfork waits, threads share fds, a spinning thread lets others run, packets stay apart, timers fire, pwrite writes in place, a shared file map may not run code, a memfd and an eventfd pass a socket"
 type_line "churn"
 has "churn: 300 files of 4 MiB came and went, a write past the end left zeros, ftruncate cut and grew a file, and F_GETLK found no lock" \
     && ok "a deleted file gives its room to the next one (2.4 GiB of files through 1 GiB), a write past the end leaves zeros, ftruncate sizes a file, F_GETLK finds no lock" \
@@ -783,7 +783,8 @@ has "Volume: 1.00" && type_line "wpctl set-mute x toggle; cat /dev/volume" && ha
     && ok "wpctl sets the volume and mutes the sound (the wave below has no more than 2 s)" \
     || bad "wpctl sets the volume and mutes the sound (the wave below has no more than 2 s)"
 type_line "tone"
-has "tone: 1 s of 440 Hz went to /dev/dsp" || bad "tone writes 1 s of sound to /dev/dsp"
+has "tone: 1 s of 440 Hz went to /dev/dsp" && ok "tone writes 1 s of sound to /dev/dsp, GETODELAY says how much still waits, and mono is taken" \
+    || bad "tone writes 1 s of sound to /dev/dsp, GETODELAY says how much still waits, and mono is taken"
 type_line "tone - | aplay -r 22050 -c 1"   # mono at 22050 Hz, as funkey's games send it
 has "tone: 1 s of 441 Hz went out at 22050 Hz" || bad "tone - writes 1 s of sound for aplay"
 type_line "getent hosts localhost"

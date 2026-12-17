@@ -137,6 +137,7 @@ F_A      equ 16                 ; dq: the file's entry, a channel, a terminal...
 F_B      equ 24                 ; dq: a second channel, a listener
 F_FLAGS  equ 32                 ; dd: O_NONBLOCK
 F_PKT    equ 36                 ; dd: 1 for a socket that keeps packets apart
+F_MONO   equ 36                 ; dd: 1 for a /dev/dsp its program writes mono to
 F_TCB    equ 40                 ; a TCP socket: dd its connection + 1
 F_NLG    equ 40                 ; a netlink socket: dd the groups bind asked news of
 EP_N     equ 128                ; fds one epoll set watches (fd + 1, events, data)
@@ -2581,7 +2582,11 @@ lx_mmap:                        ; mmap(addr, n, prot, flags, fd, offset)
         je lx_shmap
         cmp dword [rax + F_TYPE], FT_FILE
         jne lx_einval
-        push rax
+        test r10d, 1            ; MAP_SHARED that may run code: EPERM, as on a disk mounted
+        jz .cp                  ; noexec. Each map of a file is its own copy here, so code
+        test edx, 4             ; written through a second map (ORC, GStreamer's compiler)
+        jnz lx_eperm            ; would never show in this one; ORC then takes anonymous room
+.cp:    push rax
         push rsi
         push r9
         call lx_take
@@ -12910,7 +12915,8 @@ sd_queue:
         jmp send
 .r:     ret
 
-; lx_dspwrite: rax = /dev/dsp, rsi = samples, rdx = how many bytes.
+; lx_dspwrite: rax = /dev/dsp, rsi = samples, rdx = how many bytes. A program that asked
+; for mono has each 2-byte sample put in twice, left and right.
 lx_dspwrite:
         push rbx
         push r12
@@ -12944,16 +12950,38 @@ lx_dspwrite:
         mov edx, SD_BUF
         sub edx, eax            ; room in it
         mov rcx, r13
-        sub rcx, r14
+        sub rcx, r14            ; what is left to take
+        lea rsi, [r12 + r14]
+        cmp dword [rbx + F_MONO], 0
+        jne .mono
         cmp rcx, rdx
         cmova rcx, rdx
-        lea rsi, [r12 + r14]
         add r14, rcx
         add [lx_sdn], ecx
         rep movsb
-        cmp dword [lx_sdn], SD_BUF
+.full:  cmp dword [lx_sdn], SD_BUF
         jb .more
         call sd_queue
+        jmp .more
+.mono:  shr edx, 2              ; room, in whole samples
+        shr rcx, 1              ; samples left to take
+        jz .odd
+        test edx, edx
+        jz .q
+        cmp rcx, rdx
+        cmova rcx, rdx
+        lea eax, [rcx * 4]
+        add [lx_sdn], eax
+        lea r14, [r14 + rcx * 2]
+.m:     lodsw
+        stosw
+        stosw
+        dec ecx
+        jnz .m
+        jmp .full
+.odd:   inc r14                 ; one stray byte: dropped
+        jmp .more
+.q:     call sd_queue           ; no room for a whole sample: send what it has
         jmp .more
 .done:  mov rax, r14
 .out:   pop r14
@@ -12963,8 +12991,10 @@ lx_dspwrite:
         ret
 
 ; lx_dspctl: OSS's settings. The card plays 16-bit stereo at 48 kHz, so every
-; setting answers that.
+; setting answers that, but for mono: GStreamer asks for it and never reads the answer.
+; Then lx_dspwrite doubles each sample, and the sizes the program is told are halved.
 lx_dspctl:
+        mov r8, rax             ; the open /dev/dsp
         mov eax, esi
         shr eax, 8
         cmp al, 'P'
@@ -12976,22 +13006,63 @@ lx_dspctl:
         je .fmt
         cmp ecx, 0x0C           ; SNDCTL_DSP_GETOSPACE
         je .space
+        cmp ecx, 0x17           ; SNDCTL_DSP_GETODELAY
+        je .delay
+        cmp ecx, 3              ; SNDCTL_DSP_STEREO: 0 asks for mono
+        je .stereo
+        cmp ecx, 6              ; SNDCTL_DSP_CHANNELS: 1 asks for mono
+        je .chans
         cmp ecx, 2
         jb lx_zero              ; SNDCTL_DSP_RESET
-        cmp ecx, 6
+        cmp ecx, 5
         ja lx_zero
         mov eax, [lx_sdans + rcx * 4 - 8]
-        mov [rdx], eax
+        cmp ecx, 4              ; SNDCTL_DSP_GETBLKSIZE: in the program's bytes
+        jne .put
+        mov ecx, [r8 + F_MONO]
+        shr eax, cl
+.put:   mov [rdx], eax
+        jmp lx_zero
+.stereo: xor eax, eax
+        cmp dword [rdx], 0
+        sete al
+        mov [r8 + F_MONO], eax
+        xor al, 1
+        mov [rdx], eax          ; 0 for mono, 1 for stereo
+        jmp lx_zero
+.chans: xor eax, eax
+        cmp dword [rdx], 1
+        sete al
+        mov [r8 + F_MONO], eax
+        mov ecx, 2
+        sub ecx, eax
+        mov [rdx], ecx          ; 1 or 2
         jmp lx_zero
 .fmt:   mov dword [rdx], 0x10   ; AFMT_S16_LE
         jmp lx_zero
 .sync:  call sd_queue
         jmp lx_zero
+.delay: xor eax, eax            ; the bytes not played yet: those lent to the card
+        cmp byte [lx_sdon], 0   ; and those in the buffer being filled. A video
+        je .dl                  ; keeps its picture in step with its sound by it
+        mov eax, SD_BUFS
+        sub eax, [lx_sdfree]
+        jns .dn
+        xor eax, eax
+.dn:    imul eax, eax, SD_BUF
+        add eax, [lx_sdn]
+.dl:    mov ecx, [r8 + F_MONO]
+        shr eax, cl             ; in the program's bytes
+        mov [rdx], eax
+        jmp lx_zero
 .space: mov eax, [lx_sdfree]
-        mov [rdx], eax          ; buffers free, of how many, their size, bytes
-        mov dword [rdx + 4], SD_BUFS
-        mov dword [rdx + 8], SD_BUF
-        shl eax, 12
+        mov [rdx], eax          ; buffers free, of how many, their size, bytes,
+        mov dword [rdx + 4], SD_BUFS    ; in the program's bytes
+        mov ecx, [r8 + F_MONO]
+        mov r9d, SD_BUF
+        shr r9d, cl
+        mov [rdx + 8], r9d
+        imul eax, r9d
         mov [rdx + 12], eax
         jmp lx_zero
 .notty: mov rax, -25

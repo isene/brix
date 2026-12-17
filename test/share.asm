@@ -6,7 +6,8 @@
 ; thread that spins must let another run, and a SOCK_SEQPACKET socket must keep each
 ; packet apart. sysinfo must tell the memory,
 ; /proc/self/maps must open, a timerfd must fire once, and pwrite must leave the
-; file position alone. A terminal from /dev/ptmx must keep a typed line until Enter,
+; file position alone. A shared map of that file that may run code gets EPERM.
+; A terminal from /dev/ptmx must keep a typed line until Enter,
 ; take back a byte on Backspace, show what is typed, and end on Ctrl-D.
 ; Last it deletes /bin/bigmem and moves /bin/stripconf to /tmp,
 ; so the test can check that both stay gone after a restart.
@@ -207,6 +208,17 @@ _start:
         cmp dword [sbuf], 'axcd'
         jne fail
         cmp byte [sbuf + 4], 'e'
+        jne fail
+        mov r15b, 'X'
+        mov eax, 9                      ; mmap(0, 4096, PROT_READ | PROT_EXEC, MAP_SHARED, fd, 0)
+        xor edi, edi
+        mov esi, 4096
+        mov edx, 5
+        mov r10d, 1
+        mov r8d, r12d
+        xor r9d, r9d
+        syscall
+        cmp rax, -1                     ; EPERM, as on a noexec disk
         jne fail
         mov eax, 87                     ; unlink it
         lea rdi, [pwname]

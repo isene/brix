@@ -1,6 +1,8 @@
 ; tone: plays a 440 Hz tone for one second through /dev/dsp, as 16-bit stereo samples
 ; at 48 kHz, the sound card's own rate. A second of them is more than the card's ring
-; takes at once, so the write must wait for the card to play some.
+; takes at once, so the write must wait for the card to play some. Then
+; SNDCTL_DSP_GETODELAY must say some bytes still wait to play, as a video player asks.
+; Last it asks for mono, as GStreamer does: the card must take it.
 ; `tone -` writes the second to its output instead, as 16-bit mono at 22050 Hz, the
 ; way funkey's games hand their sound to aplay: `tone - | aplay -r 22050 -c 1`.
 ; `tone 0` plays a second of silence, which leaves the test's count of the wave alone.
@@ -63,6 +65,33 @@ _start:
         mov edx, RATE * 4
         syscall
         cmp rax, RATE * 4
+        jne fail
+        mov r15b, 'd'                   ; SNDCTL_DSP_GETODELAY: some of it has not
+        mov dword [arg], 0              ; played yet, and no more than the card's ring
+        mov eax, 16                     ; and one buffer hold
+        mov edi, r12d
+        mov esi, 0x80045017
+        lea rdx, [arg]
+        syscall
+        test rax, rax
+        jnz fail
+        mov eax, [arg]
+        test eax, eax
+        jz fail
+        cmp eax, 33 * 4096
+        ja fail
+        mov r15b, 'm'                   ; mono, as GStreamer asks: CHANNELS 1 is taken,
+        mov esi, 0xC0045006             ; and a buffer then holds 2048 of the program's bytes
+        mov dword [arg], 1
+        call set
+        mov eax, 16                     ; SNDCTL_DSP_GETOSPACE
+        mov edi, r12d
+        mov esi, 0x8010500C
+        lea rdx, [space]
+        syscall
+        test rax, rax
+        jnz fail
+        cmp dword [space + 8], 2048
         jne fail
         mov eax, 3
         mov edi, r12d
@@ -151,4 +180,5 @@ no_len  equ $ - no
 
 section .bss
 arg:    resd 1
+space:  resd 4
 wave:   resb RATE * 4
