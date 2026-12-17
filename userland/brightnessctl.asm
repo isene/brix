@@ -5,62 +5,35 @@
 ;   brightnessctl s 60%     sets it to 60% of full
 ;   brightnessctl s +10%    10% of full brighter ("10%+" too)
 ;   brightnessctl s 10%-    10% of full darker; never below 1%, so the screen stays lit
-; A number with no % counts in the chip's own steps. It writes the Intel screen chip's
-; backlight register (0xC8258; full is what 0xC8254 holds) through /dev/pci and
-; /dev/mem. On another chip, or none, it says so and changes nothing.
+; A number with no % counts in the chip's own steps. The level comes from /dev/backlight,
+; as "now full", and a number written there sets it; the brick that drives the screen chip
+; does it. With no such brick it says so and changes nothing.
 ; Build: nasm -f elf64 brightnessctl.asm -o brightnessctl.o && ld brightnessctl.o -o brightnessctl
 default rel
-BL_MAX  equ 0xC8254
-BL_NOW  equ 0xC8258
-CHIP    equ 2 << 11                     ; device 00:02.0 in /dev/pci
 section .text
 global _start
 _start: mov r15, rsp                    ; [r15] = how many words, [r15 + 8...] = the words
-        lea rdi, [pci]
-        xor esi, esi
+        lea rdi, [dev]
+        mov esi, 2                      ; for reading and writing
         mov eax, 2                      ; open
         syscall
         test eax, eax
         js none
         mov r12d, eax
-        mov r10d, CHIP
-        call rd4
-        cmp ax, 0x8086                  ; Intel's
-        jne none
-        mov r10d, CHIP | 0x08
-        call rd4
-        shr eax, 24
-        cmp eax, 3                      ; a screen chip
-        jne none
-        mov r10d, CHIP | 0x10
-        call rd4
-        mov r13d, eax
-        mov r10d, CHIP | 0x14
-        call rd4
-        shl rax, 32
-        or r13, rax
-        and r13, -16                    ; r13 = where its registers are
-        jz none
-        mov edi, r12d
-        mov eax, 3                      ; close
+        mov edi, eax
+        lea rsi, [val]
+        mov edx, 31
+        xor eax, eax                    ; read
         syscall
-        lea rdi, [mem]
-        mov esi, 2                      ; for reading and writing
-        mov eax, 2
-        syscall
-        test eax, eax
-        js none
-        mov r12d, eax
-        lea r10, [r13 + BL_MAX]
-        call rd4
+        test rax, rax
+        jle none
+        lea rsi, [val]
+        call numb
+        mov ebx, eax                    ; rbx = the level now
+        call numb
         mov r14d, eax                   ; r14 = full
         test eax, eax
         jz none
-        lea r10, [r13 + BL_NOW]
-        call rd4
-        mov ebx, eax                    ; rbx = the level now
-        cmp ebx, r14d
-        ja none                         ; not a level: not these registers
         cmp qword [r15], 3
         jb tell                         ; no level given: say the one it has
         mov rsi, [r15 + 24]             ; the level's word
@@ -126,15 +99,23 @@ _start: mov r15, rsp                    ; [r15] = how many words, [r15 + 8...] =
         jle .set
         mov rcx, r14
 .set:   mov ebx, ecx
-        mov [val], ecx
+        mov eax, ecx                    ; the level, in decimal
+        lea rsi, [val + 31]
+        mov ecx, 10
+.dec:   xor edx, edx
+        div ecx
+        add dl, '0'
+        dec rsi
+        mov [rsi], dl
+        test eax, eax
+        jnz .dec
+        lea rdx, [val + 31]
+        sub rdx, rsi
         mov edi, r12d
-        lea rsi, [val]
-        mov edx, 4
-        lea r10, [r13 + BL_NOW]
-        mov eax, 18                     ; pwrite
+        mov eax, 1                      ; write
         syscall
-        cmp rax, 4
-        jne none
+        test rax, rax
+        jle none
 tell:   mov eax, ebx                    ; say the level in percent, rounded
         mov ecx, 100
         mul rcx
@@ -177,16 +158,17 @@ tell:   mov eax, ebx                    ; say the level in percent, rounded
         mov eax, 60
         syscall
 
-; rd4: eax = the four bytes at place r10 of the file r12 has open.
-rd4:    mov edi, r12d
-        lea rsi, [val]
-        mov edx, 4
-        mov eax, 17                     ; pread
-        syscall
-        cmp rax, 4
-        jne none
-        mov eax, [val]
-        ret
+; numb: eax = the number at rsi, which then is past the byte after it.
+numb:   xor eax, eax
+.d:     movzx ecx, byte [rsi]
+        inc rsi
+        sub ecx, '0'
+        cmp ecx, 9
+        ja .r
+        imul eax, eax, 10
+        add eax, ecx
+        jmp .d
+.r:     ret
 
 usage:  lea rsi, [how]
         mov edx, how_len
@@ -200,12 +182,11 @@ fail:   mov eax, 1
         mov edi, 1
         syscall
 section .rodata
-pci:    db "/dev/pci", 0
-mem:    db "/dev/mem", 0
+dev:    db "/dev/backlight", 0
 no:     db "brightnessctl: no Intel screen backlight here", 10
 no_len  equ $ - no
 how:    db "brightnessctl: say a level, as in: brightnessctl s 60%   s +10%   s 10%-", 10
 how_len equ $ - how
 section .bss
-val:    resd 1
+val:    resb 32
 txt:    resb 8

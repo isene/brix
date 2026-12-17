@@ -53,6 +53,8 @@ class Dev:
                     break
                 except BlockingIOError:
                     time.sleep(0.05)
+                except PermissionError:
+                    sys.exit("fatput: the disk is locked: run this again after unlock")
             done += k
         return bytes(out)
 

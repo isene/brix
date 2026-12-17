@@ -1013,12 +1013,39 @@ has "SYNC7" && DISK="$T/cdisk.img" boot "$T/bare.efi" && has "crypt: passphrase:
     && ! grep -a -q 'PLAINTEXT-77\|FAKE-SECRET' "$T/cdisk.img" \
     && ok "what a program saves there reads back after a restart, and the disk shows none of it in the clear" \
     || bad "what a program saves there reads back after a restart, and the disk shows none of it in the clear"
+# with ciphered files in use the hardware files need their passphrase, which only unlock
+# may give; the right goes to the command it runs and what that starts, and no further
+hw="for f in mem pci port msr boot brick nvme; do dd if=/dev/\$f of=/dev/null bs=4 count=1 2>/dev/null || echo -n \"\$f \"; done"
+type_line "dash -c '$hw; echo SH\"\"UT1'"
+type_line "dash -c 'p=tes; printf %s \"\${p}t pass 1\" > /dev/unlock || echo NOT\"\"GATE; $hw; echo SH\"\"UT2'"
+seen "mem pci port msr boot brick nvme SHUT1" && has "NOTGATE" && seen "mem pci port msr boot brick nvme SHUT2" \
+    && ok "with ciphered files in use, no program may touch the hardware files, or try a passphrase itself" \
+    || bad "with ciphered files in use, no program may touch the hardware files, or try a passphrase itself"
+type_line "unlock dash -c 'echo RA\"\"N1'"
+has "unlock: passphrase: " && type_line "not it" && has "unlock: wrong passphrase" \
+    && type_line "unlock dash -c 'dash -c \"echo PCI \\\$(dd if=/dev/pci bs=4 count=1 status=none | od -An -tx4)\"; unlock echo RA\"\"N2'" \
+    && count "unlock: passphrase: " 2 && type_line "test pass 1" \
+    && seen_re "PCI [0-9a-f]{4}8086" && seen "RAN2" \
+    && type_line "dash -c '$hw; echo SH\"\"UT3'" && seen "mem pci port msr boot brick nvme SHUT3" \
+    && ! lines | grep -q "RAN1\|not it\|test pass" \
+    && ok "unlock gives them to one command and its children for the passphrase, and to no other; it shows no key" \
+    || bad "unlock gives them to one command and its children for the passphrase, and to no other; it shows no key"
+printf '\013' >&3               # Ctrl-K gives the test image's quiet brick a made-up backlight
+type_line "dash -c 'brightnessctl; brightnessctl s +10%; brightnessctl s 5%-; echo LE\"\"VEL \$(cat /dev/backlight)'"
+seen "60%" && seen "70%" && seen "LEVEL 650 1000" \
+    && ok "brightnessctl sets the backlight through the brick that drives the screen chip, with nothing unlocked" \
+    || bad "brightnessctl sets the backlight through the brick that drives the screen chip, with nothing unlocked"
 DISK="$T/cdisk.img" boot "$T/bare.efi"
 has "crypt: passphrase: " && printf '\r' >&3
 has "crypt: no passphrase, so the saved files stay locked" && has "slop@" \
     && type_line "dash -c 'cat /c.txt; echo LOCK\"\"ED \$?'" && seen "LOCKED 1" \
     && ok "an empty passphrase leaves the place locked, and the programs start without its files" \
     || bad "an empty passphrase leaves the place locked, and the programs start without its files"
+type_line "dash -c 'dd if=/dev/pci bs=4 count=1 2>/dev/null || echo NO\"\"PCI'; unlock echo RA\"\"N3"
+seen "NOPCI" && has "unlock: passphrase: " && type_line "test pass 1" && has "unlock: the saved files are not open" \
+    && ! lines | grep -q "RAN3" \
+    && ok "with the place locked, the hardware files stay locked too" \
+    || bad "with the place locked, the hardware files stay locked too"
 # a machine with no battery the linux brick can read: the battery's files will not open
 type_line "cat < /sys/class/power_supply/BAT0/capacity"
 has "BAT0/capacity: cannot open" && ok "with no battery to read, the battery's files do not open" \

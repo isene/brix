@@ -96,6 +96,8 @@ P_GID    equ P_UID + 4          ; dd: its group id, the same way
 P_UMASK  equ P_GID + 4          ; dd: its umask, kept XOR 0o22 so that 0 means 022
 P_CTTY   equ P_UMASK + 4        ; dd: its terminal, for /dev/tty: N + 1 for /dev/pts/N,
                                 ; -1 none (setsid), 0 the old way: fd 0's, else the console
+P_HW     equ P_CTTY + 4         ; dd: 1: it may use the hardware files (lx_hwlock), as may
+                                ; what it starts; it gave the passphrase to /dev/unlock
 P_SIGH   equ P_CTTY + 8         ; 31 x 24 bytes: each signal's handler, flags and
                                 ; restorer, as rt_sigaction set them for all its threads
 P_SIGM   equ P_SIGH + 31 * 24   ; dq: the signals it blocks
@@ -270,9 +272,9 @@ TF_ICMP  equ 32                 ; a ping socket: ICMP echo, its port is the echo
 ; What this brick may hear and send, and the interrupt lines it may open (types.inc)
 linux_hears equ bit(START) | bit(KEY) | bit(FAULT) | bit(RESUME) | bit(SIZE) | bit(TICK) \
         | bit(SCAN) | bit(MOUSE) | bit(DONE) | bit(DRIVE) | bit(ROOM) | bit(FRAME) | bit(SENT) \
-        | bit(VDONE) | bit(BATTERY) | bit(CLOCK)
+        | bit(VDONE) | bit(BATTERY) | bit(CLOCK) | bit(LIGHT)
 linux_sends equ bit(TEXT) | bit(RESUME) | bit(DRIVE) | bit(DISK) | bit(SOUND) | bit(WIRE) | bit(PICTURE) | bit(POINTER) \
-        | bit(VAULT) | bit(NETS) | bit(LOOK) | bit(VOLUME)
+        | bit(VAULT) | bit(NETS) | bit(LOOK) | bit(VOLUME) | bit(LIGHT)
 linux_lines equ 0
 linux:  mov eax, [rdi]
         lea rcx, [lx_on]
@@ -316,6 +318,7 @@ lx_on:  dq lx_start, lx_key, linux.ret, linux.ret, linux.ret, lx_fault, lx_run
         dq lx_size, lx_tick, lx_scan, linux.ret, lx_mouse, lx_done, linux.ret, lx_drive
         dq linux.ret, lx_room, lx_frame, linux.ret, lx_sent, linux.ret, linux.ret, lx_vdone
         dq linux.ret, lx_swap, lx_battery, linux.ret, lx_clockis
+        dq linux.ret, lx_lightis
         times 32 - ($ - lx_on) / 8 dq linux.ret
 
 lx_size:
@@ -968,6 +971,16 @@ lx_nets:
         xor ecx, ecx
         xor r8d, r8d
         jmp send
+
+; lx_lightis: the screen chip's brick said the backlight's level and its full level.
+lx_lightis:
+        cmp dword [rdi + 4], 1
+        jne linux.ret           ; this brick's own question
+        mov rax, [rdi + 8]
+        mov [lx_lnow], eax
+        mov rax, [rdi + 16]
+        mov [lx_lfull], eax
+        ret
 
 ; lx_clockis: the timer brick read the clock chip: a = seconds since 1970, now. Only the
 ; first one counts, so a timer brick that starts again does not move the clock.
@@ -8241,7 +8254,10 @@ lx_fread:                       ; a built-in file: rax = it, rsi = buf, rdx = n
 ; in /dev/boot, and in /dev/pci bus << 16 | slot << 11 | function << 8 | the setting (the
 ; first 256 bytes of each; the rest is in /dev/mem). A read or write of 1, 2, 4 or 8
 ; bytes at an address that size divides is one access that wide, as device registers
-; want; /dev/mem copies other sizes a byte at a time. Every program may use them, as root may on Linux.
+; want; /dev/mem copies other sizes a byte at a time. Each of them can take over the
+; machine, so while the saved files are ciphered (lx_hwlock) a program needs a right to
+; them (P_HW): it, or the program that started it, wrote the passphrase to /dev/unlock
+; (unlock CMD does). With no ciphered files there is no passphrase, and every program may.
 HW_MEM   equ 25                 ; the /proc numbers (F_A) of these files
 HW_MSR   equ 26
 HW_PORT  equ 27
@@ -8252,6 +8268,11 @@ HW_WIFI  equ 31                 ; /dev/wifi: the network's name; a write joins a
 HW_TICK  equ 32                 ; /dev/tick: the timer's longest period in ms; a write sets it
 HW_NVME  equ 33                 ; /dev/nvme: the laptop's own disk, whole, for reading only
 HW_VOL   equ 34                 ; /dev/volume: how loud, in percent; a write sets it
+HW_UNLK  equ 35                 ; /dev/unlock: the passphrase, for the right to the above;
+                                ; a read says 1 if the reader still needs it
+HW_LIGHT equ 36                 ; /dev/backlight: the level and full; a write sets the level
+HW_LOCK  equ 1 << HW_MEM | 1 << HW_MSR | 1 << HW_PORT | 1 << HW_BOOT | 1 << HW_PCI \
+        | 1 << HW_BRICK         ; the files that need the right, and HW_NVME
 LX_SWTXT equ 51                 ; what a read of /dev/brick gives: three hex numbers
 HW_IO    equ 0xFFFF820000000000 ; where /dev/mem shows a GiB, uncached (PML4 slot 260)
 LX_BOOTB equ 65536              ; /dev/boot: the most one call reads or writes
@@ -8268,7 +8289,12 @@ lx_hwio:
         mov rbx, rax
         mov r8, [rax + F_POS]   ; the address
         mov ecx, [rax + F_A]
-        cmp ecx, HW_BOOT
+        mov rdi, HW_LOCK | 1 << HW_NVME
+        bt rdi, rcx
+        jnc .may
+        call lx_hwno
+        jnz .perm
+.may:   cmp ecx, HW_BOOT
         je .boot
         cmp ecx, HW_NVME
         je .nvme
@@ -8286,6 +8312,10 @@ lx_hwio:
         je .tick
         cmp ecx, HW_VOL
         je .vol
+        cmp ecx, HW_LIGHT
+        je .light
+        cmp ecx, HW_UNLK
+        je .unlk
         test rdx, rdx           ; /dev/mem
         jz .zero
         cmp rdx, 0x100000       ; a MiB at most, all in one GiB of a real address
@@ -8595,6 +8625,65 @@ lx_hwio:
         pop rdx
         pop rdi
         jmp .text
+.perm:  mov rax, -1             ; EPERM
+        jmp .r
+.unlk:  test r9d, r9d
+        jnz .inval
+        call lx_hwno            ; /dev/unlock: does this program still need the passphrase?
+        setnz al
+        add al, '0'
+        mov [lx_swtxt], al
+        mov byte [lx_swtxt + 1], 10
+        mov ecx, 2
+        mov rdi, rsi
+        jmp .text
+.light: cmp dword [lx_lfull], 0 ; /dev/backlight: "600 1000"
+        je .nodev               ; no brick drives a backlight
+        test r9d, r9d
+        jz .lread
+        xor eax, eax
+        xor ecx, ecx
+        xor edi, edi            ; digits read
+.l:     cmp rcx, rdx
+        jae .lend
+        movzx r8d, byte [rsi + rcx]
+        sub r8d, '0'
+        cmp r8d, 9
+        ja .lend
+        inc ecx
+        cmp ecx, 8
+        ja .inval
+        lea eax, [rax + rax * 4]
+        lea eax, [r8 + rax * 2]
+        jmp .l
+.lend:  test ecx, ecx
+        jz .inval
+        mov ecx, 1              ; never off, never past full
+        test eax, eax
+        cmovz eax, ecx
+        mov ecx, [lx_lfull]
+        cmp eax, ecx
+        cmova eax, ecx
+        mov [lx_lnow], eax      ; the next read sees it; the brick's answer follows
+        push rdx
+        mov edx, eax
+        xor esi, esi
+        mov edi, LIGHT
+        call send
+        pop rdx
+        jmp .did
+.lread: push rsi
+        push rdx
+        lea rdi, [lx_swtxt]
+        mov eax, [lx_lnow]
+        call lx_dec
+        mov al, ' '
+        stosb
+        mov eax, [lx_lfull]
+        call lx_dec
+        jmp .v4
+.nodev: mov rax, -19            ; ENODEV
+        jmp .r
 .nvme:  mov rax, -30            ; EROFS: this disk is only read
         test r9d, r9d
         jnz .r
@@ -8606,6 +8695,46 @@ lx_hwio:
         add [rbx + F_POS], rax
 .r:     pop rbx
         ret
+
+; lx_hwno: ZF = 0 if the hardware files are locked for the running program. Keeps every
+; register but rax.
+lx_hwno:
+        mov al, [lx_hwlock]
+        test al, al
+        jz .r
+        mov rax, [lx_cur]
+        cmp dword [rax + P_HW], 1
+.r:     ret
+
+; lx_unlock: a write to /dev/unlock: rdx bytes at rsi, the passphrase of the ciphered
+; files. If it is right, the program gets the right to the hardware files, and what it
+; starts from then on has it too. A guess keeps the CPU busy, so only /bin/unlock may.
+lx_unlock:
+        call lx_hwno
+        jz .yes                 ; nothing is locked for it
+        mov rcx, [lx_cur]
+        push rsi
+        lea rsi, [rcx + P_EXE]
+        lea rdi, [lx_ungate]
+        mov ecx, LX_UNGATE
+        cld
+        repe cmpsb
+        pop rsi
+        jne lx_vask.acc
+        cmp byte [lx_dcr], 0    ; they stayed locked at boot: nothing to check it by
+        je lx_vask.eio
+        cmp byte [lx_vwait], 0  ; the greeter has yet to open them
+        jne lx_vask.eio
+        call lx_vask
+        test rax, rax
+        js .r
+        mov rcx, [lx_cur]
+        mov dword [rcx + P_HW], 1
+.r:     ret
+.yes:   mov rax, rdx
+        ret
+lx_ungate: db "/bin/unlock", 0
+LX_UNGATE equ $ - lx_ungate
 
 ; lx_hwmap: rax = a physical address. rax = where it shows, uncached, at HW_IO, which
 ; shows that address's GiB until the next call. Changes rcx.
@@ -9192,6 +9321,8 @@ nl_pid: sub rax, lx_ofiles
 ; lx_procwrite: a write to a /proc file. Only a netlink socket takes one: a request,
 ; whose type and number lx_pnl answers.
 lx_procwrite:
+        cmp dword [rax + F_A], HW_UNLK
+        je lx_unlock
         cmp dword [rax + F_A], HW_MEM
         jae lx_hwwrite
 %ifdef DESK
@@ -11662,7 +11793,6 @@ lx_dchead:
         jne lx_dbad
         jmp lx_dload.in
 
-%ifdef DESK
 ; lx_vwrite: a write to /dev/vault, by the desk's greeter: rdx bytes at rsi, the
 ; passphrase of the ciphered files. While they wait (lx_vwait) it opens them and loads
 ; them; later, after a log out, the crypt brick only says if it is the passphrase. The
@@ -11671,11 +11801,12 @@ lx_dchead:
 ; they are open the screen lock's gate, bolt-auth, may too. Making the keys for a guess
 ; keeps the CPU busy, so no other program may.
 lx_vwrite:
+%ifdef DESK
         mov rcx, [lx_cur]
         test dword [rcx + P_FLAGS], 8
         jnz .may
         cmp byte [lx_vwait], 0
-        jne .acc
+        jne lx_vask.acc
         push rsi
         lea rsi, [rcx + P_EXE]
         lea rdi, [lx_vgate]
@@ -11683,8 +11814,15 @@ lx_vwrite:
         cld
         repe cmpsb
         pop rsi
-        jne .acc
-.may:   test rdx, rdx
+        jne lx_vask.acc
+.may:
+%else
+        ret                     ; only the desk has the greeter
+%endif
+; lx_vask: the crypt brick is asked about the passphrase at rsi, rdx bytes, and the
+; program waits for the answer. rax = the bytes, or an error.
+lx_vask:
+        test rdx, rdx
         jz lx_einval
         cmp rdx, 63
         ja .acc                 ; longer than any the crypt brick takes
@@ -11750,7 +11888,6 @@ lx_vend:
         cld
         rep stosb
         jmp lx_wake
-%endif
 
 ; lx_dmark: ZF = 1 if lx_dsec starts with a files' place's mark; lx_dcr says which.
 lx_dmark:
@@ -11762,6 +11899,7 @@ lx_dmark:
         cmp [lx_dsec], rax
         jne .r
         mov byte [lx_dcr], 1
+        mov byte [lx_hwlock], 1 ; and the hardware files need its passphrase from now on
 .r:     ret
 
 ; lx_fault: the base unplugged a brick (n = why, a = which, b = where). Say so on the
@@ -16735,6 +16873,7 @@ lx_uname_f:
         LXF EXE, "/bin/shuf", "build/shuf"
         LXF EXE, "/bin/stty", "build/stty"
         LXF EXE, "/bin/tty", "build/tty"
+        LXF EXE, "/bin/unlock", "build/unlock"          ; the hardware files, for the passphrase
         LXF EXE, "/bin/cmp", "programs/cmp"
         LXF EXE, "/bin/diff", "programs/diff"
         LXF EXE, "/bin/du", "programs/du"
@@ -16842,6 +16981,8 @@ lx_uname_f:
         LXDEV FT_PROC + HW_TICK * 256, "/dev/tick"
         LXDEV FT_PROC + HW_NVME * 256, "/dev/nvme"
         LXDEV FT_PROC + HW_VOL * 256, "/dev/volume"
+        LXDEV FT_PROC + HW_UNLK * 256, "/dev/unlock"
+        LXDEV FT_PROC + HW_LIGHT * 256, "/dev/backlight"
         LXDEV FT_TTY, "/dev/tty"
         LXDEV FT_PTM, "/dev/ptmx"
         LXDEV FT_DUP, "/dev/stdin"
@@ -17180,4 +17321,8 @@ lx_ptfg:        resd LX_PTYS    ; the group in front on each made terminal (TIOC
 lx_held:        resb 32         ; keys held down, a bit each
 lx_vol:         resb 1          ; the volume in percent + 1; 0: not set, so 30
 lx_voff:        resb 1          ; 1: muted
+lx_hwlock:      resb 1          ; 1: a ciphered files' place was found, so the hardware
+                alignb 4        ; files need its passphrase (P_HW)
+lx_lnow:        resd 1          ; the backlight's level, and full: 0 with no brick for it
+lx_lfull:       resd 1
 section .text

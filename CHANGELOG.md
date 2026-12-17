@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.234 (2026-12-17)
+
+- The files that reach the hardware (`/dev/mem`, `/dev/msr`, `/dev/port`, `/dev/pci`,
+  `/dev/boot`, `/dev/brick` and `/dev/nvme`) are locked while the saved files are
+  ciphered. Until now any program could take over the machine through them.
+- `unlock COMMAND` asks for the passphrase and gives them to that command and to what it
+  starts: `unlock make install`, `unlock tools/swap quiet`. `unlock` alone starts a shell.
+- `brightnessctl` needs no such file any more. It reads and writes `/dev/backlight`, and
+  the `quiet` brick, which knows the screen chip, sets the level (message `LIGHT`). It
+  works on Meteor Lake and Arrow Lake chips.
+- With no ciphered files in use there is no passphrase to ask for, and nothing is locked.
+- Idle cost: none. The check runs only when one of those files is read or written.
+
 ## 0.0.233 (2026-12-17)
 
 - gaze, the web browser, runs. A program that asks for the machine's addresses got an

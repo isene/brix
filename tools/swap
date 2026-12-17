@@ -60,6 +60,8 @@ def running() -> tuple[int, int, int]:
     """The running build's stamp, where the next brick goes, and the room there."""
     try:
         text = open("/dev/brick").read().split()
+    except PermissionError:
+        sys.exit("swap: /dev/brick is locked: run this again as: unlock tools/swap ...")
     except OSError:
         sys.exit("swap: no /dev/brick here: this SlopOS is older than 0.0.162")
     stamp, at, room = (int(x, 16) for x in text)

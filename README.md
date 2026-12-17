@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.233-blue)
+![Version](https://img.shields.io/badge/version-0.0.234-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -132,6 +132,7 @@ gained, and what is still open.
 | `BATTERY` | The laptop's battery, from the dell brick, at START and after each `LOOK`: `n` is 1, plus 2 with a charger in, 4 if it loses charge, 8 if it gains; the first data word holds mAh now, mAh when full, mA and mV, the third the brick |
 | `LOOK` | The linux brick asks the laptop's brick to read the battery |
 | `VOLUME` | How loud the sound card plays: the first data word is 0 (silent) to 0x7FFFFFFF (the samples as they are). It follows the `ROOM` a sound card starts with, and a write to `/dev/volume` |
+| `LIGHT` | The screen's backlight: `n` 0 sets it to the first data word, in the chip's own steps. The quiet brick answers with `n` 1, the level now and the full level, as it does at start |
 | `CLOCK` | The timer brick read the clock chip at its START: the first data word is the seconds since 1970 |
 
 New types go in `types.inc`.
@@ -244,7 +245,7 @@ file that changed; `reboot` and `poweroff` do the same first, so a file
 written a moment before is not lost. They also keep the log of that run in
 `/var/log/last.log`, so what went wrong before a restart can be read after it.
 `brightnessctl s 60%` sets the screen's backlight on a laptop with an Intel screen
-chip (`s +10%` brighter, `s 10%-` darker, no word: says the level). The brightness keys of a Dell laptop
+chip of Meteor Lake or Arrow Lake (`s +10%` brighter, `s 10%-` darker, no word: says the level). The brightness keys of a Dell laptop
 work too. A closed lid
 makes the screen dark within a second, and opening it lights it as fast; SlopOS never suspends. `df` tells how much room is left
 for files: they live in memory, 4 GiB at most, and leave 32 MiB for
@@ -268,6 +269,15 @@ The volume keys work as on Linux: `wpctl set-volume x 10%+` (or `40%`, `10%-`),
 `wpctl set-mute x toggle` and `wpctl get-volume x` are PipeWire's words for them.
 `cat /dev/volume` gives the percent, with `[off]` when muted, and `echo 40 >
 /dev/volume` sets it. Every boot starts at 30.
+
+Seven files reach the hardware itself: `/dev/mem`, `/dev/msr`, `/dev/port`,
+`/dev/pci`, `/dev/boot`, `/dev/brick` and `/dev/nvme`. With ciphered files in use
+they are locked, since each of them can take over the machine. `unlock COMMAND`
+asks for the passphrase and runs a command that may use them, as may all that it
+starts: `unlock make install`, `unlock tools/swap quiet`. `unlock` alone gives such a
+shell. Without ciphered files there is no passphrase, and nothing is locked. The lock
+does not protect against a script that was changed before you run it unlocked.
+
 `cat /dev/tick` gives the longest period, the one running now, and
 how often the timer has woken the CPU.
 `wifi` tells which network the machine is on and lists those the last

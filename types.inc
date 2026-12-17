@@ -1,4 +1,4 @@
-%define VERSION "0.0.233"      ; SlopOS's version: the shell says it, and uname -v
+%define VERSION "0.0.234"      ; SlopOS's version: the shell says it, and uname -v
 
 ; The message types. Each brick hears the types its manifest names (at the end of this file).
 ; A message is 32 bytes: dd type, dd n, then three data words a, b, c.
@@ -64,6 +64,9 @@ CLOCK   equ 27  ; the timer brick read the clock chip at its START: a = seconds 
 VOLUME  equ 28  ; how loud the sound card plays: a = 0 (silent) to 0x7FFFFFFF (the samples as
                 ; they are). It comes after the ROOM a sound card says it is there with, and
                 ; when /dev/volume is written
+LIGHT   equ 29  ; the screen's backlight: n = 0 sets it to a, in the chip's own steps. The
+                ; brick that drives the screen chip answers with n = 1, a = the level now,
+                ; b = full; it says so at its START too
 
 ; A brick's manifest says which message types it hears and sends, and which interrupt
 ; lines it may open, a bit for each: bit(KEY) | bit(TEXT). The base hands a brick only

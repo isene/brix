@@ -86,16 +86,25 @@ QT_IO   equ 0xFFFF810000000000  ; where qt_map shows a register's GiB (PML4 slot
 
 ; What this brick may hear and send, and the interrupt lines it may open (types.inc)
 %ifdef TEST
-quiet_hears equ bit(START) | bit(TICK) | bit(KEY)
+quiet_hears equ bit(START) | bit(TICK) | bit(LIGHT) | bit(KEY)
 %else
-quiet_hears equ bit(START) | bit(TICK)
+quiet_hears equ bit(START) | bit(TICK) | bit(LIGHT)
 %endif
-quiet_sends equ bit(TEXT)
+quiet_sends equ bit(TEXT) | bit(LIGHT)
 quiet_lines equ 0
 quiet:  mov eax, [rdi]
 %ifdef TEST
         cmp eax, KEY            ; test/run.sh breaks this brick with Ctrl-A
         jne .real
+        cmp dword [rdi + 4], 0x0B       ; and Ctrl-K gives it a made-up backlight
+        jne .brk
+        mov dword [qt_fake], 1000
+        mov dword [qt_fake + 4], 300
+        lea rsi, [qt_fake]
+        sub rsi, QT_BLMAX
+        mov [qt_mmio], rsi
+        jmp qt_light
+.brk:
         cmp dword [rdi + 4], 0x01
         jne .real
         ud2
@@ -105,6 +114,8 @@ quiet:  mov eax, [rdi]
         je qt_tick
         cmp eax, START
         je qt_start
+        cmp eax, LIGHT
+        je qt_lset
         ret
 
 qt_start:
@@ -303,11 +314,9 @@ qt_rc6: cmp r8w, 0x8086
 ; laptop this was written on). Set it to 60% of full, so the screen looks the same at
 ; every start and a power number can be compared with one taken on another system.
 ; A backlight that is off, or a chip without these two registers, is left alone.
-; Takes rsi = the screen chip's registers and keeps every register.
+; The level is then told with LIGHT. Takes rsi = the screen chip's registers and keeps
+; rsi and r8.
 qt_light:
-        push rax
-        push rcx
-        push rdx
         mov eax, [rsi + QT_BLMAX]
         test eax, eax
         jz .r
@@ -321,9 +330,35 @@ qt_light:
         mov ecx, 5
         div rcx
         mov [rsi + QT_BLNOW], eax
-.r:     pop rdx
-        pop rcx
-        pop rax
+        jmp qt_lsay
+.r:     ret
+
+; qt_lset: a LIGHT message with n = 0: set the backlight to a, then say what it is.
+qt_lset:
+        cmp dword [rdi + 4], 0
+        jne .r                  ; this brick's own answer
+        mov rsi, [qt_mmio]
+        test rsi, rsi
+        jz .r
+        mov eax, [rdi + 8]
+        cmp eax, [rsi + QT_BLMAX]
+        ja .r
+        mov [rsi + QT_BLNOW], eax
+        jmp qt_lsay
+.r:     ret
+
+; qt_lsay: say the backlight's level and its full level. Keeps rsi and r8.
+qt_lsay:
+        push rsi
+        push r8
+        mov edx, [rsi + QT_BLNOW]
+        mov ecx, [rsi + QT_BLMAX]
+        xor r8d, r8d
+        mov esi, 1
+        mov edi, LIGHT
+        call send
+        pop r8
+        pop rsi
         ret
 
 ; qt_psr: the screen's signal runs 120 times a second though the picture stands still,
@@ -1665,6 +1700,9 @@ qt_mmio: resq 1                 ; the Intel card's registers, through PHYS
         alignb 8
 qt_list: resq QT_MAX            ; each: vendor and device; bus * 32 + slot, function, capability
 qt_line: resb 128               ; a line it says
+%ifdef TEST
+qt_fake: resd 2                 ; a made-up backlight: full, now
+%endif
         alignb 4096
 qt_pdpt: resq 512               ; the page table that shows a register's GiB at QT_IO
 section .text
