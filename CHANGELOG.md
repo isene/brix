@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.236 (2026-12-17)
+
+- A new brick, `ish`, greets Intel's sensor hub the way Linux's driver does. On the Dell the
+  touch row above the keys follows the room's light only after that greeting; without it the
+  row keeps one dim light, too dim in a bright room.
+- It reads no sensor. Once the hub runs, the brick waits on the hub's interrupt and asks for
+  no timer. On a machine with no such hub it does nothing at all.
+- `test/ishplay.py` plays the hub against the brick's own code: the start, a hub that never
+  answers, one that resets again and again, and a machine with none.
+
 ## 0.0.235 (2026-12-17)
 
 - The network is a brick of its own, `tcpip`: TCP, UDP, ping, ARP and DHCP, 2,800 lines cut

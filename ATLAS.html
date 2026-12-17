@@ -327,7 +327,7 @@ const SYSTEM = {
       body: `<p>Files programs make live in memory (the top GiB) and are saved here. A QEMU run uses
         <code>disk.img</code>; a USB stick keeps them in its second partition.</p>` },
     { id: 'devices', kind: 'part', x: 40, y: 300, w: 340, h: 96, kicker: '3,813 lines · ten bricks',
-      title: 'Device bricks', sub: 'serial · screen · keyboard · usb · timer · quiet · dell · disk · sound · cavs · crypt · tcpip · net',
+      title: 'Device bricks', sub: 'serial · screen · keyboard · usb · timer · quiet · dell · ish · disk · sound · cavs · crypt · tcpip · net',
       body: `<p>Each owns one piece of hardware and turns it into messages.</p>` +
         T(['Brick', 'Lines', 'What it does', 'Sends', 'Acts on'], [
           ['serial', '82', 'the first serial port', 'KEY', 'TEXT, IRQ 4'],
@@ -337,6 +337,7 @@ const SYSTEM = {
           ['timer', '119', 'the PIT chip, or the HPET', 'TICK, 100 a second; CLOCK', 'IRQ 0'],
           ['quiet', '365', 'puts the PCI cards no brick drives to sleep: a second GPU, wifi, NVMe', 'TEXT', 'START, TICK'],
           ['dell', '390', "a Dell's controller: battery, lid, and the backlight while it is closed", 'BATTERY', 'START, TICK, LOOK'],
+          ['ish', '523', "Intel's sensor hub, greeted so the Dell's touch row follows the light", 'TEXT', 'START, TICK, IRQ'],
           ['disk', '199', "QEMU's virtio disks", 'DRIVE, DONE', 'DISK'],
           ['sound', '158', 'the AC97 sound card', 'ROOM', 'SOUND, TICK, VOLUME'],
           ['cavs', '1,400', 'the laptop\'s sound chip and amplifiers', 'ROOM', 'SOUND, NETS, TICK, VOLUME'],

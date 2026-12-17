@@ -17,7 +17,7 @@ is the same map to click through, with the plan to split the linux brick.
         │ each message goes to every brick, in the order bricks.inc lists them
         ▼
   serial   screen   keyboard   usb ─┬─ shell          (make)
-                                    └─ timer, quiet, dell, disk, sound, cavs, crypt, linux, net  (make bare, make desk)
+                                    └─ timer, quiet, dell, ish, disk, sound, cavs, crypt, linux, tcpip, net  (make bare, make desk)
                                                              │ answers system calls
                                                              ▼
                          Linux programs, unchanged: bare, show, scribe, frame,
@@ -91,6 +91,7 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | timer | 331 | the CPU's own timer, else the PIT chip, or the HPET when the PIT stands still: a `TICK` 100 times a second; the clock chip, read once for `CLOCK` |
 | quiet | 1,708 | cards no brick drives: asleep from the start; RC6 for Intel graphics (0x7Dxx); NVIDIA power cut (D3cold) on one laptop's firmware; started again if it breaks |
 | dell | 600 | a Dell's embedded controller: the battery (`LOOK` asks, `BATTERY` answers), the lid, and the backlight while it is closed |
+| ish | 523 | Intel's sensor hub: greets it as Linux does, so the Dell's touch row follows the light; answers "is the system awake?" |
 | wifi | 3,604 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); then a network card to tcpip, as net is |
 | disk | 219 | QEMU's virtio disk: `DISK` asks, `DONE` answers |
 | sound | 191 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back, `VOLUME` says how loud |
@@ -304,7 +305,7 @@ Files come from three places, searched in this order:
 |------|-----------|--------|-----:|
 | `make` | none | serial, screen, keyboard, usb, shell | 24 KB |
 | `make test` | `-dTEST` | the same, plus timer (for the watchdog), crash and spin | |
-| `make bare` | `-dBARE` | serial, screen, keyboard, usb, timer, quiet, dell, disk, sound, cavs, crypt, linux, tcpip, net; bare, the Fe2O3 programs and the Simpler tools | 17 MB |
+| `make bare` | `-dBARE` | serial, screen, keyboard, usb, timer, quiet, dell, ish, disk, sound, cavs, crypt, linux, tcpip, net; bare, the Fe2O3 programs and the Simpler tools | 17 MB |
 | `make desk` | `-dDESK` | the same, plus the desktop's programs, settings and font | 32 MB |
 
 `make web` boots the desk image with a bigger `\files` that adds WebKit.

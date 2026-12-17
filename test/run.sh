@@ -58,6 +58,11 @@ nasm -f elf64 -I. test/wififrames.asm -o "$T/wf.o" && ld "$T/wf.o" -o "$T/wf" \
     && python3 test/wififrames.py "$T/wf" 2> /dev/null | grep -qx "frames right" \
     && ok "the wifi brick turns frames from a cable's shape to the air's and back, and reads /etc/wifi" \
     || bad "the wifi brick turns frames from a cable's shape to the air's and back, and reads /etc/wifi"
+# the sensor hub: test/ishplay.py plays Intel's ISH against the ish brick's own code
+nasm -f elf64 -I. test/ishplay.asm -o "$T/ip.o" && ld "$T/ip.o" -o "$T/ip" \
+    && python3 test/ishplay.py "$T/ip" 2> /dev/null | grep -qx "hub right" \
+    && ok "the ish brick greets the sensor hub, answers that the system is awake, and gives up on a silent one" \
+    || bad "the ish brick greets the sensor hub, answers that the system is awake, and gives up on a silent one"
 # the wifi command, run here with its two files in the test folder: a network named with no
 # password keeps its saved one, and "password=..." is read as the password after the "="
 sed "s|/etc/wifi|$T/wfl|g; s|/dev/wifi|$T/wd|g; s|sleep 1|:|" programs/wifi > "$T/wificmd"
