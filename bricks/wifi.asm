@@ -2502,6 +2502,8 @@ wf_wire:
         cmp byte [wf_isup], 0
         je .r                           ; this brick never said it has a card
         mov ecx, [rdi + 4]
+        test ecx, ecx
+        jz .ask
         mov rsi, PHYS
         add rsi, [rdi + 8]
         cmp byte [wf_state], WF_ON
@@ -2593,6 +2595,27 @@ wf_wire:
         xor ecx, ecx
         xor r8d, r8d
         jmp send
+.ask:   mov esi, NET_TXBUFS             ; the tcpip brick was started again, and asks what
+        lea rdx, [wf_txd]               ; there is: the frames it may lend now are all but
+        mov ecx, WF_TFDS                ; those the rings still have
+        call .count
+        lea rdx, [wf_dtxd]
+        mov ecx, WF_DTFDS
+        call .count
+        mov edi, SENT
+        mov r8d, 1 << 16
+        xor ecx, ecx
+        xor edx, edx
+        cmp byte [wf_state], WF_ON
+        jne send                        ; off the network: no address, so no card yet
+        mov rdx, [wf_mac]
+        jmp send
+.count: movzx eax, byte [rdx]
+        sub esi, eax
+        inc rdx
+        dec ecx
+        jnz .count
+        ret
 
 ; wf_in: a frame heard while on the network, at rdi (ecx bytes; rsi = the packet). Data
 ; from the network, to this card or to all, goes to the linux brick as FRAME, in the

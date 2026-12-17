@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.234-blue)
+![Version](https://img.shields.io/badge/version-0.0.235-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -49,7 +49,7 @@ The whole design fits in eight lines:
    words. Text rides inside the message, 24 bytes at a time. A disk,
    sound or network request, or a picture to show, lends its memory by
    address instead, until the answer. A frame that comes in is lent until its message has
-   passed every brick, so the network brick comes last.
+   passed every brick, so the network card's brick comes last.
 4. **One rule, and a manifest.** Three lines at the top of a brick name
    the message types it hears, the types it sends, and the interrupt lines
    it may open. The base hands it only what it hears, and refuses the rest
@@ -91,7 +91,7 @@ gained, and what is still open.
 | timer    | Ticks 100 times a second, by the PIT or by the HPET when the PIT stands still, and sends `TICK`; reads the clock chip at START and says `CLOCK` (comes with the linux brick) |
 | quiet    | At start, puts the cards no brick drives to sleep (D3hot): a laptop's second GPU, a wifi card the wifi brick does not drive, an NVMe disk. The card that shows the screen stays awake; on Meteor Lake and Arrow Lake its GPU gets RC6, so it rests when idle, and a panel that can keeps a still picture itself (self refresh), so the chip stops sending it and sleeps deeper; with Intel's screen firmware (`/lib/firmware/i915/mtl_dmc.bin`) among the files it loads that too. On one laptop, whose firmware it checks byte for byte, it cuts the NVIDIA card's power (D3cold). It also starts every core but the one SlopOS runs on and puts each in its deepest sleep, so the whole chip can sleep (comes with the linux brick) |
 | dell     | On a Dell laptop, alone talks to the embedded controller: reads the battery when the linux brick asks with `LOOK` and answers `BATTERY`; passes the two brightness keys on, which only the firmware sees; looks at the lid once a second, and turns the backlight off while it is closed. Another make of laptop gets a brick of its own, with the same messages (comes with the linux brick) |
-| wifi     | Drives Intel's BE201 wifi card. It sleeps (D3hot) until the linux brick has read the files and sends `NETS`. Then it starts the card's firmware (`/lib/firmware/iwlwifi-bz-b0-fm-c0-c101.ucode` from linux-firmware, among the files), sets it up, prints the card's address, scans every channel once and names each network it hears, with its channel and signal. `/etc/wifi` names the networks to join, a line `name=...` each, with a line `password=...` after it for one with WPA2; it joins the best one in reach (2.4 GHz first, then the strongest). It does WPA2's four key messages (SHA-1, PBKDF2 and AES key unwrap in `bricks/wpa.asm`) and gives the card the keys; of the passwords only that network's PMK stays in memory. Then it is a network card to the linux brick, as the net brick is: `SENT` with its address, `FRAME` for each frame in, and it sends what `WIRE` lends it. The card ciphers (CCMP); the brick checks the packet numbers of frames in and drops one played back. Frames go out at 24 Mbps. After an error, or when the network sends it away, the card sleeps until the next boot (comes with the linux brick) |
+| wifi     | Drives Intel's BE201 wifi card. It sleeps (D3hot) until the linux brick has read the files and sends `NETS`. Then it starts the card's firmware (`/lib/firmware/iwlwifi-bz-b0-fm-c0-c101.ucode` from linux-firmware, among the files), sets it up, prints the card's address, scans every channel once and names each network it hears, with its channel and signal. `/etc/wifi` names the networks to join, a line `name=...` each, with a line `password=...` after it for one with WPA2; it joins the best one in reach (2.4 GHz first, then the strongest). It does WPA2's four key messages (SHA-1, PBKDF2 and AES key unwrap in `bricks/wpa.asm`) and gives the card the keys; of the passwords only that network's PMK stays in memory. Then it is a network card to the tcpip brick, as the net brick is: `SENT` with its address, `FRAME` for each frame in, and it sends what `WIRE` lends it. The card ciphers (CCMP); the brick checks the packet numbers of frames in and drops one played back. Frames go out at 24 Mbps. After an error, or when the network sends it away, the card sleeps until the next boot (comes with the linux brick) |
 | disk     | Drives QEMU's virtio disks: says each one is there with `DRIVE`, reads or writes on `DISK`, answers `DONE` (comes with the linux brick) |
 | nvme     | Reads the laptop's own NVMe disk, as `/dev/nvme`: wakes it on the first read, answers `DISK` with `DONE`. It writes only inside a files' place that a map on the boot disk names (`tools/mkplace`), and says that place is there with `DRIVE` |
 | sound    | Drives QEMU's AC97 card: plays the samples `SOUND` lends it, and gives them back with `ROOM` once played (comes with the linux brick) |
@@ -99,7 +99,8 @@ gained, and what is still open.
 | crypt    | Opens a ciphered files' place (AES-256-XTS) with the passphrase typed on the console or at the login screen, then ciphers what the linux brick saves and deciphers what it reads, between `VAULT` and `DISK` (comes with the linux brick) |
 | shell    | Gathers `KEY`s into a line and runs it: `help bricks mem echo clear reboot off` |
 | linux    | Runs Linux programs in user mode (ring 3), walled off from the base and the bricks, answering their system calls: bare (`make bare`) or the CHasm desktop (`make desk`) |
-| net      | Drives QEMU's virtio network card: sends `FRAME` for each frame that comes in, sends the ones `WIRE` lends it, and gives them back with `SENT` (comes with the linux brick, after it) |
+| tcpip    | The network itself: TCP, UDP and ping over IPv4, with ARP and DHCP. The linux brick has the sockets and their rings of bytes, this one the connections; `LINK` goes between them. If a bad packet breaks it, the open connections end and nothing else does: it is started again, gets an address, and programs that wait on a port go on waiting (comes with the linux brick) |
+| net      | Drives QEMU's virtio network card: sends `FRAME` for each frame that comes in, sends the ones `WIRE` lends it, and gives them back with `SENT` (comes with the linux brick, after the tcpip brick) |
 
 ## The message types
 
@@ -123,8 +124,9 @@ gained, and what is still open.
 | `SOUND` | Play samples (16-bit stereo, 48 kHz): `n` is the bytes, the first data word where they are (lent until `ROOM`) |
 | `ROOM`  | The sound card played `n` of the lent buffers; at start, it is there and takes `n` at once |
 | `FRAME` | A network frame came in: `n` is the bytes, the first data word where it is (lent until the message has passed every brick) |
-| `WIRE`  | Send a network frame: `n` is the bytes, the first data word where it is (lent until `SENT`) |
+| `WIRE`  | Send a network frame: `n` is the bytes, the first data word where it is (lent until `SENT`). With `n` 0 it asks the card's brick to say `SENT` again |
 | `SENT`  | The network card sent `n` of the lent frames; at start, it is there, takes `n` at once, and the first data word is its MAC address |
+| `LINK`  | Between the linux brick, which has the sockets, and the tcpip brick, which has the connections: `n` says what changed, the first data word which one |
 | `POINTER` | Draw the mouse pointer on the picture: `n` is its bytes per row, the data words where it is (0 for none), where it goes, and its size |
 | `VAULT` | The linux brick asks the crypt brick, for a ciphered files' place: `n` is the disk times 4, plus 0 to read, 1 to write or 2 to open it; the data words are as `DISK`'s |
 | `VDONE` | The crypt brick did what `VAULT` asked: `n` is 0 if it went well, the first data word the disk |

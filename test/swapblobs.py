@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Build the bricks test/run.sh swaps in: swapblobs.py MAP DIR, run in the repo's folder.
+"""Build the bricks test/run.sh swaps in: swapblobs.py MAP DIR ROOM, run in the repo's folder.
 
-MAP is the test image's symbol map. Writes linux-a (for the start of the swap room),
-linux-b (right after it) and sound-c (after both) to DIR; new bases, one whole (base-a for
-the start, base-b right after it, base-c after both) and the others broken on purpose; and a
-list for tools/mkfiles. Prints the places' addresses in hex, as /dev/brick gives them: the
+MAP is the test image's symbol map, ROOM the SWAP_ROOM it was built with. Writes linux-a
+(for the start of the swap room), linux-b (right after it) and sound-c (after both) to DIR;
+new bases, one whole (base-a for the start, base-b right after it, base-c after both) and
+the others broken on purpose; and a list for tools/mkfiles. Prints the places' addresses in hex, as /dev/brick gives them: the
 bricks' three, then those of base-b, base-c and base-late, which is broken too.
 """
 import importlib.machinery
@@ -15,7 +15,7 @@ loader = importlib.machinery.SourceFileLoader("swap", "tools/swap")
 swap = importlib.util.module_from_spec(importlib.util.spec_from_loader("swap", loader))
 loader.exec_module(swap)
 
-old_map, out = sys.argv[1:]
+old_map, out, room = sys.argv[1:]
 start = at = swap.load_map(old_map)[0]["swap_room"]
 places, names = [], []
 for brick, tag in (("linux", "a"), ("linux", "b"), ("sound", "c")):
@@ -41,7 +41,7 @@ def base(tag: str, at: int, text: str) -> int:
     """Build a base from text for the place at; its size in whole pages."""
     with open(f"{out}/base.asm", "w") as f:
         f.write(text)
-    blob, _ = swap.build_base(at, old_map, "-dBARE -dTEST -dSWAP_ROOM=0x28000", f"{out}/base.asm")
+    blob, _ = swap.build_base(at, old_map, f"-dBARE -dTEST -dSWAP_ROOM={room}", f"{out}/base.asm")
     names.append(f"base-{tag}")
     with open(f"{out}/{names[-1]}", "wb") as f:
         f.write(blob)

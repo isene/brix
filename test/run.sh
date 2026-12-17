@@ -251,7 +251,7 @@ has "quiet: 00:02.0 1234:1111 shows the screen: awake" && has " 1234:1111 has no
     && has " 8086:10d3 asleep (D3hot)" && has " 1b36:0010 asleep (D3hot)" \
     && ok "quiet puts the cards no brick drives to sleep (a network card, an NVMe disk) and keeps the screen's" \
     || bad "quiet puts the cards no brick drives to sleep (a network card, an NVMe disk) and keeps the screen's"
-has "linux: the network input checks are right" \
+has "tcpip: the network input checks are right" \
     && ok "the network drops bad IPv4 headers and pieces, believes an RST only with the right number, and a DHCP lease is at least a minute" \
     || bad "the network drops bad IPv4 headers and pieces, believes an RST only with the right number, and a DHCP lease is at least a minute"
 has "wifi: the WPA2 sums are right" \
@@ -649,10 +649,11 @@ has "churn: 300 files of 4 MiB came and went, a write past the end left zeros, f
     && ok "a deleted file gives its room to the next one (2.4 GiB of files through 1 GiB), a write past the end leaves zeros, ftruncate sizes a file, F_GETLK finds no lock" \
     || bad "a deleted file gives its room to the next one (2.4 GiB of files through 1 GiB), a write past the end leaves zeros, ftruncate sizes a file, F_GETLK finds no lock"
 # files fill the memory: the write gets ENOSPC, 32 MiB stays for programs, rm gives it back
-# (the test machine has 110 MiB, so the file is small: about 24 MiB comes back)
+# (the test machine has 110 MiB, so the file is small: about 20 MiB comes back, 2 MiB less
+# when wc, ended for want of memory, has not yet given its own back)
 type_line "dash -c 'yes 0123456789012345678901234567890123456789012345678901234567890123456789 > /full; echo FULL \$?; df; wc -c /full; head -2 /proc/meminfo; rm /full; head -2 /proc/meminfo; echo FREED'"
 seen "FREED"; read -r m1 m2 <<< "$(lines | grep -a '^MemFree:' | tail -2 | grep -oE '[0-9]+' | tr '\n' ' ')"
-seen "FULL 0" && has "linux: wc found no free memory and was ended" && [ $((${m2:-0} - ${m1:-0})) -gt 20000 ] \
+seen "FULL 0" && has "linux: wc found no free memory and was ended" && [ $((${m2:-0} - ${m1:-0})) -gt 16000 ] \
     && ok "files that fill the memory get ENOSPC, programs still start, and rm gives the memory back (${m1:-?} -> ${m2:-?} kB free)" \
     || bad "files that fill the memory get ENOSPC, programs still start, and rm gives the memory back (${m1:-?} -> ${m2:-?} kB free)"
 type_line "dash -c 'cd /tmp && seq 300000 > big && cp big big2 && tar cf b.tar big && mkdir bx && cd bx && tar xf ../b.tar && cmp ../big ../big2 && cmp ../big big && cd .. && rm -r big big2 b.tar bx && echo BIG\"\"OK'"
@@ -668,10 +669,10 @@ type_line "sig"
 has "sig: a handler ran and kept every register, a blocked signal waited, poll ended with EINTR, /proc lists this program, kill reached a group, a closed terminal hung up its program, and tgkill woke a thread from a futex wait and from rt_sigsuspend" \
     && ok "a signal handler keeps every register, a blocked signal waits, a signal ends poll, kill reaches a group, a closed terminal hangs up, and tgkill wakes one thread" \
     || bad "a signal handler keeps every register, a blocked signal waits, a signal ends poll, kill reaches a group, a closed terminal hangs up, and tgkill wakes one thread"
-has "linux: the network gave us 10.0.2.15, gateway 10.0.2.2, name server 10.0.2.3" \
+has "tcpip: the network gave us 10.0.2.15, gateway 10.0.2.2, name server 10.0.2.3" \
     && type_line "dash -c 'echo RC \$(cat /etc/resolv.conf)'" && has "RC nameserver 10.0.2.3" \
-    && ok "the linux brick asks the network for its address, gateway and name server (DHCP)" \
-    || bad "the linux brick asks the network for its address, gateway and name server (DHCP)"
+    && ok "the tcpip brick asks the network for its address, gateway and name server (DHCP)" \
+    || bad "the tcpip brick asks the network for its address, gateway and name server (DHCP)"
 type_line "net"
 has "net: 256 KiB went to cat and came back in order" \
     && ok "a TCP connection carries 256 KiB to a program outside and back" \
@@ -740,12 +741,33 @@ seen_re "brick sound broke: CPU fault 6 at 0xffffffff8[0-9a-f]+" && printf '\025
     && type_line "tone 0" && has "tone: failed at o" \
     && ok "with the sound brick out for good, /dev/dsp says so at once" \
     || bad "with the sound brick out for good, /dev/dsp says so at once"
+# the tcpip brick breaks on Ctrl-W in the test image, once with a connection open, once
+# with a program that waits for one: only the open connection is gone
+type_line "net"
+l=
+count "net: listening on port 7" 2 && exec 5<>/dev/tcp/127.0.0.1/$HP && read -t 5 -r g <&5 && printf '\027' >&3 \
+    && seen_re "brick tcpip broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" \
+    && has "net: failed at" && type_line "echo ST\"\"ILL here" && seen "STILL here" \
+    && count "tcpip: the network gave us 10.0.2.15" 2 && type_line "net" \
+    && count "net: listening on port 7" 3 && l=up
+exec 5>&-
+[ "$l" = up ] \
+    && ok "a tcpip brick that breaks is started again: an open connection ends, the shell lives on, and TCP and UDP go out" \
+    || bad "a tcpip brick that breaks is started again: an open connection ends, the shell lives on, and TCP and UDP go out"
+printf '\027' >&3
+l=
+count "tcpip: the network gave us 10.0.2.15" 3 \
+    && l=$(exec 5<>/dev/tcp/127.0.0.1/$HP && read -t 5 -r g <&5 && printf 'still\n' >&5 \
+        && read -t 5 -r x <&5 && echo "$g|$x")
+[ "$l" = "slop: hello|echo: still" ] \
+    && ok "a program that waits for connections gets them after the tcpip brick broke" \
+    || bad "a program that waits for connections gets them after the tcpip brick broke ($l)"
 printf '\017' >&3            # the test image's net brick breaks on Ctrl-O; Ctrl-U
                                  # takes it out of bare's line
 l=
 seen_re "brick net broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" && printf '\025' >&3 \
-    && type_line "net" && count "net: 256 KiB went to cat and came back in order" 2 \
-    && count "net: two UDP datagrams went out at once and came back" 2 && count "net: listening on port 7" 2 \
+    && type_line "net" && count "net: 256 KiB went to cat and came back in order" 4 \
+    && count "net: two UDP datagrams went out at once and came back" 4 && count "net: listening on port 7" 4 \
     && l=$(exec 5<>/dev/tcp/127.0.0.1/$HP && read -t 5 -r g <&5 && printf 'hi again\n' >&5 \
         && read -t 5 -r x <&5 && echo "$g|$x")
 [ "$l" = "slop: hello|echo: hi again" ] \
@@ -753,7 +775,7 @@ seen_re "brick net broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" &&
     || bad "a net brick that breaks is started again: TCP and UDP go out, and a connection comes in ($l)"
 printf '\017\017\017' >&3    # broken four times: it stays out
 seen_re "brick net broke: CPU fault 6 at 0xffffffff8[0-9a-f]+" && printf '\025' >&3 \
-    && type_line "net" && has "net: failed at c" \
+    && type_line "net" && count "net: failed at c" 1 \
     && ok "with the net brick out for good, a connection out fails at once" \
     || bad "with the net brick out for good, a connection out fails at once"
 printf '\016' >&3            # the test image's serial brick breaks on Ctrl-N; Ctrl-U
@@ -1129,10 +1151,11 @@ g0=$(nvguards)
 # QEMU's main loop (here 12 of 30 boots, for over 90 s); a network card of QEMU's own
 # network does (12 of 12 boots came up)
 NVS="-nic user,model=virtio-net-pci -drive if=none,id=nvs,format=raw,file=$T/nvs.img -device nvme,serial=slop,drive=nvs"
-NET=" " CARDS="$NVS" MAP="$T/good.map" boot "$T/bare.efi"
+# 384 MiB: in 256 files have room for 4 MB here, and the two copies of /big.txt need more
+NET=" " CARDS="$NVS" MAP="$T/good.map" boot "$T/bare.efi" 384
 has "nvme: the files' place on that disk is there, and only it is written" && has "slop@" \
     && type_line "dash -c 'seq 600000 > /big.txt; echo kept-small > /small.txt; sync; echo NV\"\"S1 \$(cksum < /big.txt)'" \
-    && has "NVS1 3739489296 4088895" && NET=" " CARDS="$NVS" MAP="$T/good.map" boot "$T/bare.efi" && has "slop@" \
+    && has "NVS1 3739489296 4088895" && NET=" " CARDS="$NVS" MAP="$T/good.map" boot "$T/bare.efi" 384 && has "slop@" \
     && type_line "dash -c 'echo NV\"\"S2 \$(cksum < /big.txt) \$(cat /small.txt)'" \
     && has "NVS2 3739489296 4088895 kept-small" && [ "$g0" = "$(nvguards)" ] \
     && ok "a map on the boot disk names the files' place on an NVMe disk: files come back, and no sector beside a piece is written" \
@@ -1162,7 +1185,7 @@ echo "$T/nsec => /home/slop/.secret" > "$T/nlist"
 tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$T/place.img" "$T/nlist" > /dev/null
 python3 -I test/nvmove.py "$T" lay
 g0=$(nvguards)
-NET=" " CARDS="$NVS" MAP="$T/good.map" boot "$T/bare.efi"
+NET=" " CARDS="$NVS" MAP="$T/good.map" boot "$T/bare.efi" 384
 has "crypt: passphrase: " && type_line "test pass 1" && has "crypt: the saved files are open" && has "slop@" \
     && type_line "dash -c 'echo NV\"\"C1 \$(cat /home/slop/.secret); echo from-slop > /nc.txt; sync; echo NV\"\"C2'" \
     && has "NVC1 FAKE-SECRET-0123456789" && has "NVC2" && sleep 2
@@ -1540,10 +1563,11 @@ swap_in() {
     type_line "dd if=/swap/$1 of=/dev/brick bs=256K status=none; dash -c 'echo S$swapn \$?'"
     has "S$swapn 0"
 }
-nasm -f bin -dBARE -dTEST -dSWAP_ROOM=0x28000 -dSWAPMAP="$T/swap.map" slopos.asm -o "$T/swap.efi" \
-    && python3 test/swapblobs.py "$T/swap.map" "$T" > "$T/places" \
+SR=0x20000                              # room for two linux bricks and sound-c, not three linux bricks
+nasm -f bin -dBARE -dTEST -dSWAP_ROOM=$SR -dSWAPMAP="$T/swap.map" slopos.asm -o "$T/swap.efi" \
+    && python3 test/swapblobs.py "$T/swap.map" "$T" $SR > "$T/places" \
     && tools/mkfiles "$T/swap.list" "$T/swapfiles.asm" && nasm -f bin "$T/swapfiles.asm" -o "$T/swapfiles" \
-    && FILES="$T/swapfiles" boot "$T/swap.efi" && has "slop@" && gap 1 && [ "$room" = 0000000000028000 ] \
+    && FILES="$T/swapfiles" boot "$T/swap.efi" && has "slop@" && gap 1 && [ "$room" = "$(printf %016x $((SR)))" ] \
     && swap_in linux-a && has "base: brick linux swapped in" \
     && gap 2 && swap_in linux-b \
     && gap 1 && swap_in linux-a && gap 2 && swap_in linux-b && gap 1 && swap_in linux-a && gap 2 \
@@ -1552,7 +1576,7 @@ nasm -f bin -dBARE -dTEST -dSWAP_ROOM=0x28000 -dSWAPMAP="$T/swap.map" slopos.asm
     || bad "a brick that was swapped out gives its room back: five linux bricks, in a room for two"
 type_line "sleep 8 &"                   # it falls asleep in linux-a, and wakes there
 read -r p1 p2 p3 _ < "$T/places"        # what is left after two linux bricks, and one's size
-swap_in linux-b && gap 3 && [ "$room" = "$(printf %016x $((0x28000 - 0x$p3 + 0x$p1)))" ] && swap_in sound-c \
+swap_in linux-b && gap 3 && [ "$room" = "$(printf %016x $((SR - 0x$p3 + 0x$p1)))" ] && swap_in sound-c \
     && has "base: brick sound swapped in" && gap 1 && [ "$room" = "$(printf %016x $((0x$p2 - 0x$p1)))" ] \
     && ok "a linux brick's room stays its own until the last program asleep in it has woken" \
     || bad "a linux brick's room stays its own until the last program asleep in it has woken"

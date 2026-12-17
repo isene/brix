@@ -1,4 +1,4 @@
-%define VERSION "0.0.234"      ; SlopOS's version: the shell says it, and uname -v
+%define VERSION "0.0.235"      ; SlopOS's version: the shell says it, and uname -v
 
 ; The message types. Each brick hears the types its manifest names (at the end of this file).
 ; A message is 32 bytes: dd type, dd n, then three data words a, b, c.
@@ -37,7 +37,9 @@ ROOM    equ 16  ; a sound card played n of the buffers SOUND lent, in the order 
 SD_BUFS equ 32  ; the buffers a sound card takes at once (AC97 lists 32)
 FRAME   equ 17  ; a frame came in: n = bytes, a = where (physical), lent until the message
                 ; has passed every brick (the net brick hears it last, then takes it back)
-WIRE    equ 18  ; send a frame: n = bytes, a = where (physical), lent until SENT gives it back
+WIRE    equ 18  ; send a frame: n = bytes, a = where (physical), lent until SENT gives it back.
+                ; With n = 0 a card's brick says SENT as at START, with c's byte 2 = 1 and n =
+                ; the frames it takes now: for a tcpip brick that was started again
 SENT    equ 19  ; a network card sent n of the frames WIRE lent, in the order lent. At START
                 ; it says it is there, with n = the frames it takes at once, a = its MAC
 NET_BUFS equ 16 ; the frames a network card takes in at once
@@ -67,6 +69,109 @@ VOLUME  equ 28  ; how loud the sound card plays: a = 0 (silent) to 0x7FFFFFFF (t
 LIGHT   equ 29  ; the screen's backlight: n = 0 sets it to a, in the chip's own steps. The
                 ; brick that drives the screen chip answers with n = 1, a = the level now,
                 ; b = full; it says so at its START too
+LINK    equ 30  ; between the linux brick, which has the sockets, and the tcpip brick, which has
+                ; the connections: n = one of the LK_ below, a = which socket, or an address
+
+; Linux's sockets and tcpip's connections. Socket i and connection i are one: entry i of
+; each brick's table. A brick writes its own table only and reads the other's; LINK says
+; "look at this one again". The bytes lie in rings in linux's memory. Each ring has two
+; counts that never wrap: bytes put in and bytes taken out, each with the brick that does it.
+LK_HI    equ 1                  ; linux: the answer to LK_UP, a = its table of sockets
+LK_LOOK  equ 2                  ; linux: socket a changed
+LK_DGRAM equ 3                  ; linux: send the datagram at a (DG_), read before this passes
+LK_UP    equ 4                  ; tcpip: it started, with no connections: a = its TI_ block
+LK_SEE   equ 5                  ; tcpip: connection a changed
+LK_ADDR  equ 6                  ; tcpip: our addresses (TI_) changed
+LK_LOOP  equ 7                  ; tcpip, to itself: frames inside this machine wait
+LK_SOCKS equ 72                 ; entries in each table: 64 sockets, and the spares
+LK_SPARE equ 8                  ; rings ready for connections that come in (SW_SPARE)
+LK_QMAX  equ 32                 ; connections that may wait for accept on a socket
+LK_NB    equ 8                  ; hosts on our own network whose MAC is kept (a power of 2)
+
+SK_WANT  equ 0                  ; linux's entry: dd what the socket is, an SW_ below
+SK_GEN   equ 4                  ; dd: each new use of the entry has a new number, never 0
+SK_FLAGS equ 8                  ; dd: the SO_ below
+SK_RIP   equ 12                 ; dd: the other end's address, dw its port, dw ours,
+SK_RPORT equ 16                 ; all as the wire has them
+SK_LPORT equ 18
+SK_QN    equ 20                 ; dd: a listener's connections that wait for accept
+SK_KA    equ 24                 ; 3 dd: seconds of quiet before tcpip asks whether the other
+                                ; end is there, the gap and how often; 0 for its own
+SK_INN   equ 36                 ; dd: the bytes the ring in has (a power of 2), and
+SK_OUTN  equ 40                 ; dd: the ring out
+SK_IN    equ 48                 ; dq: where the ring in is, and
+SK_OUT   equ 56                 ; dq: the ring out
+SK_INC   equ 64                 ; dq: where the count (dd) of bytes linux took from the ring in is,
+SK_OUTC  equ 72                 ; dq: and of the bytes it put in the ring out
+SK_RX    equ 80                 ; linux's own: dd the channel in, dd the channel out,
+SK_TX    equ 84
+SK_ST    equ 88                 ; dd the connection's TS_ as last seen, dd why it broke,
+SK_ERR   equ 92
+SK_LS    equ 96                 ; dd a listener's place in lx_lsn,
+SK_ASK   equ 100                ; dd 1 while an LK_LOOK is on its way
+SK_SIZE  equ 128
+SW_NEW   equ 1                  ; made, and nothing more
+SW_DEAD  equ 2                  ; its connection is gone, the program still has it
+SW_LSN   equ 3                  ; listens on SK_LPORT
+SW_UDP   equ 4
+SW_CONN  equ 5                  ; connects to SK_RIP, or is connected
+SW_SPARE equ 6                  ; no socket yet: rings for a connection that comes in
+SO_END   equ 1                  ; the program writes no more: a FIN goes after the bytes
+SO_GONE  equ 2                  ; the program closed it: tcpip ends it and says LK_SEE
+SO_LOCAL equ 16                 ; bound to 127.x.x.x: this machine only
+SO_ICMP  equ 32                 ; a ping socket
+
+TC_STATE equ 0                  ; tcpip's entry: dd one of the TS_ below, 0 if free
+TC_GEN   equ 4                  ; dd: the SK_GEN it is for
+TC_ERR   equ 8                  ; dd: why it broke (an errno)
+TC_ITAIL equ 12                 ; dd: the bytes put in the ring in
+TC_OHEAD equ 16                 ; dd: the bytes of the ring out the other end has
+TC_EOF   equ 20                 ; dd: 1: no more bytes come in
+TC_RIP   equ 24                 ; dd: the other end's address, dw its port, dw ours
+TC_RPORT equ 28
+TC_LPORT equ 30
+TC_LSN   equ 32                 ; dd: one that came in: the socket that listened
+TC_UNA   equ 36                 ; dd: the first byte the other end has not acked
+TC_NXT   equ 40                 ; dd: the next byte to send
+TC_WND   equ 44                 ; dd: how much it takes past TC_UNA
+TC_RCV   equ 48                 ; dd: the next byte we expect
+TC_EDGE  equ 52                 ; dd: TC_RCV plus the room we last told it of
+TC_FLAGS equ 56                 ; dd: the TF_ in tcpip.asm, then both window scales (db each)
+TC_TRIES equ 60                 ; dd: sends again since the last ACK
+TC_MSS   equ 64                 ; dd: the most bytes in a segment
+TC_CWND  equ 68                 ; dd: how many bytes may be out, not acked
+TC_SSTH  equ 72                 ; dd: below this TC_CWND doubles per round, above it grows slowly
+TC_DUPS  equ 76                 ; dd: ACKs in a row that acked nothing new; 3 or more: a
+TC_REC   equ 80                 ; dd: segment was lost, and all up to TC_REC may be too
+TC_KATRY equ 84                 ; dd: how many times a quiet other end was asked, unanswered
+TC_DUE   equ 88                 ; dq: when to send again (ms), 0 for no timer
+TC_KADUE equ 96                 ; dq: when to ask a quiet other end (ms), 0 never
+TC_SK    equ 104                ; dq: linux's entry
+TC_TOLD  equ 112                ; dd: 1 while an LK_SEE is on its way
+TC_SIZE  equ 128                ; (as SK_SIZE: the code multiplies by it with shl 7)
+TS_DEAD  equ 2                  ; refused, reset or timed out
+TS_UDP   equ 3                  ; a UDP socket (below TS_SYN, so TCP never finds it)
+TS_LSN   equ 4                  ; listening on its port
+TS_SYN   equ 5                  ; asked to connect
+TS_EST   equ 6                  ; connected
+
+TI_ME    equ 0                  ; what tcpip tells of the network: dd our address, 0 for none yet,
+TI_GW    equ 4                  ; dd the gateway's,
+TI_MASK  equ 8                  ; dd our network's mask,
+TI_DNS   equ 12                 ; dd the name server's
+TI_MAC   equ 16                 ; 6 bytes: our MAC address
+TI_GWMAC equ 24                 ; 6 bytes: the gateway's, all ones until it answers
+TI_ON    equ 32                 ; dd: 1 with a card
+TI_NBS   equ 48                 ; LK_NB hosts, 16 bytes each: dd the address, 6 bytes its MAC,
+                                ; dw 1 once it answered, dd when it was asked
+TI_TCBS  equ 192                ; then the connections
+
+DG_SOCK  equ 0                  ; a datagram to send: dd the socket, dd the address, dw the
+DG_IP    equ 4                  ; port, dd the bytes, then those
+DG_PORT  equ 8
+DG_N     equ 12
+DG_DATA  equ 16
+DG_SIZE  equ 1536
 
 ; A brick's manifest says which message types it hears and sends, and which interrupt
 ; lines it may open, a bit for each: bit(KEY) | bit(TEXT). The base hands a brick only

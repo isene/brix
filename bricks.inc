@@ -22,7 +22,9 @@ BRICK cavs, RESTART     ; Intel's Arrow Lake sound chip; started again if it bre
 BRICK crypt             ; a ciphered files' place: asks for its passphrase, then stands
                         ; between linux and the disk. Not started again: its keys would be gone
 BRICK linux             ; make bare / make desk: runs Linux programs in place of shell
-BRICK net, RESTART      ; QEMU's virtio network card; after linux, which reads its frames;
+BRICK tcpip, RESTART    ; TCP and UDP over either network card, for linux's sockets; started again if it
+                        ; breaks: its connections are gone then, and nothing else
+BRICK net, RESTART      ; QEMU's virtio network card; after tcpip, which reads its frames;
                         ; started again if it breaks
 %else
 BRICK shell

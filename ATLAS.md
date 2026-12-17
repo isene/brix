@@ -91,13 +91,14 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | timer | 331 | the CPU's own timer, else the PIT chip, or the HPET when the PIT stands still: a `TICK` 100 times a second; the clock chip, read once for `CLOCK` |
 | quiet | 1,708 | cards no brick drives: asleep from the start; RC6 for Intel graphics (0x7Dxx); NVIDIA power cut (D3cold) on one laptop's firmware; started again if it breaks |
 | dell | 600 | a Dell's embedded controller: the battery (`LOOK` asks, `BATTERY` answers), the lid, and the backlight while it is closed |
-| wifi | 3,581 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); no data path yet |
+| wifi | 3,581 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); then a network card to tcpip, as net is |
 | disk | 219 | QEMU's virtio disk: `DISK` asks, `DONE` answers |
 | sound | 191 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back, `VOLUME` says how loud |
 | cavs | 1,558 | Intel's Arrow Lake sound chip and its four amplifiers: loads their firmware, then plays what `SOUND` lends; asleep when nothing plays |
 | crypt | 824 | a ciphered files' place: asks for the passphrase, makes the keys (PBKDF2, HMAC-SHA1), then AES-256-XTS between linux's `VAULT` and the disk's `DISK` |
 | shell | 230 | a tiny shell: `help bricks mem echo clear reboot off` |
 | linux | 17,328 | Linux programs (below) |
+| tcpip | 2,806 | TCP, UDP and ping over IPv4, with ARP and DHCP: the connections behind linux's sockets, which `LINK` names; `FRAME` in, `WIRE` out |
 | net | 320 | QEMU's virtio network card: `FRAME` brings frames in, `WIRE` lends one out, `SENT` gives it back |
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
@@ -167,7 +168,7 @@ when it ends. `reboot` and `poweroff` wait the same way, then call the base's
 | Sockets | Unix sockets, and TCP and UDP when there is a network card | 10985 |
 | The files on disk | loads them at start, saves each changed 2 MiB piece, through `DISK` | 11594 |
 | Sound | `/dev/dsp`: full buffers go to the sound brick by `SOUND` | 12513 |
-| The network | IPv4, TCP and UDP, over frames the net brick carries | 12681 |
+| The network | the sockets behind TCP and UDP: their rings, ports and what `LINK` says; the tcpip brick has the connections | 12681 |
 | Waiting on many files | `poll` and `epoll` | 15462 |
 | Device settings | `ioctl` for terminals, the screen and input | 16005 |
 | `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 16283 |
@@ -190,13 +191,16 @@ machine, so one that eats memory is ended before the others run short.
 ## Where the Lego rules bend
 
 The README says no brick knows another exists, and that bricks never share
-memory. Three places bend that:
+memory. Four places bend that:
 
 - **Lent memory.** `DISK`, `SOUND`, `WIRE`, `FRAME`, `PICTURE` and `POINTER`
   messages carry an address: 2 MiB to read or write, 4 KiB of samples, a
   network frame, or a picture. The brick that gets it uses it until `DONE`,
   `ROOM` or `SENT`, and a picture while it is shown. A `FRAME` is lent until
-  it has passed every brick, so the net brick sits after linux.
+  it has passed every brick, so the net brick sits after tcpip.
+- **Read memory.** The linux and tcpip bricks read each other's table of sockets
+  and connections, and the bytes lie in rings in memory both reach. Each writes
+  only its own table; `LINK` says which entry changed.
 - **The base's insides.** The linux brick hooks the timer (`tick_hook`) and
   page faults (`pf_hook`), and edits the base's page tables.
 - **One mode for the base and the bricks.** Programs run in user mode
@@ -208,12 +212,11 @@ memory. Three places bend that:
 
 ## Splits the December 2026 review proposes
 
-Each brick was read for bugs and for parts that could stand alone. None of these is
-done yet; ATLAS.html shows them under "Proposed bricks".
+Each brick was read for bugs and for parts that could stand alone. The first one, tcpip
+out of linux, was done in 0.0.235. The rest are open; ATLAS.html shows them under "Proposed bricks".
 
 | New brick | Cut from | Why |
 |-----------|----------|-----|
-| tcpip | linux | the code strangers on the network reach; as a `RESTART` brick a bad packet costs connections, not every program |
 | files | linux | paths, the files programs make and the disk save; sizes checked at one door |
 | loader, memory, time | linux | three parts with a narrow door: `LOAD`, `PIECE`, `SLEEP` |
 | wlan | wifi | joining and WPA2 apart from the card's driver, so a second card needs a driver only |
@@ -301,7 +304,7 @@ Files come from three places, searched in this order:
 |------|-----------|--------|-----:|
 | `make` | none | serial, screen, keyboard, usb, shell | 24 KB |
 | `make test` | `-dTEST` | the same, plus timer (for the watchdog), crash and spin | |
-| `make bare` | `-dBARE` | serial, screen, keyboard, usb, timer, quiet, dell, disk, sound, cavs, crypt, linux, net; bare, the Fe2O3 programs and the Simpler tools | 17 MB |
+| `make bare` | `-dBARE` | serial, screen, keyboard, usb, timer, quiet, dell, disk, sound, cavs, crypt, linux, tcpip, net; bare, the Fe2O3 programs and the Simpler tools | 17 MB |
 | `make desk` | `-dDESK` | the same, plus the desktop's programs, settings and font | 32 MB |
 
 `make web` boots the desk image with a bigger `\files` that adds WebKit.

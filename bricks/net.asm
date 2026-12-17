@@ -110,6 +110,8 @@ nt_back:
 nt_wire:
         cmp dword [nt_io], 0
         je .r                   ; no card here: the frame is the wifi brick's
+        cmp dword [rdi + 4], 0
+        je .ask
         movzx eax, word [nt_txn]
         mov ecx, eax
         and ecx, NET_TXBUFS - 1
@@ -139,6 +141,14 @@ nt_wire:
         mov word [rsi], 0       ; interrupts for frames sent, for now
         mfence                  ; it may have sent some before it saw that
         jmp nt_give
+.ask:   mov edi, SENT           ; the tcpip brick was started again: say anew what there is
+        movzx eax, word [nt_txn]
+        sub ax, [nt_txr]
+        mov esi, NET_TXBUFS
+        sub esi, eax
+        mov rdx, [nt_mac]
+        mov r8d, 1 << 16
+        jmp send
 .r:     ret
 
 ; nt_give: give back the frames the card has sent, with SENT.

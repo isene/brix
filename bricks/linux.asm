@@ -24,14 +24,11 @@ LX_ASLR  equ 0x40000000         ; execve puts a program that may go anywhere at 
 LX_PROCS equ 128                ; programs and threads at once
 LX_FDS   equ 128                ; open files per program
 LX_FILES equ 1024               ; open files in all
-LX_CHANS equ 128                ; byte channels (pipes, sockets, terminals), 64 KiB each;
+LX_CHANS equ 160                ; byte channels (pipes, sockets, terminals), 64 KiB each;
                                 ; 32 to each 2 MiB piece of lx_rings
-LX_BIGC  equ 112                ; from this one on a channel has a ring of LX_BIGN bytes,
+LX_BIGC  equ 144                ; from this one on a channel has a ring of LX_BIGN bytes,
 LX_BIGN  equ 0x200000           ; for a TCP connection this machine opened (lx_bigr)
-LX_CWMAX equ 0x10000            ; the most bytes a connection has out, not acked
-LX_WS    equ 5                  ; such a connection counts its window in 32s (window scale)
 LX_PTYS  equ 8                  ; terminals programs can make (/dev/ptmx)
-LX_NB    equ 8                  ; hosts on our own network whose MAC we keep (a power of 2)
 LX_SECF  equ 16                 ; seccomp filters at once, in all
 LX_SECN  equ 512                ; instructions in one filter, at most (Linux: 4096)
 SECF_SIZE equ 16 + LX_SECN * 8  ; a filter: dd its users, dd its length, dq the filter
@@ -40,10 +37,7 @@ LX_LSN   equ 8                  ; sockets listening on a name
 LX_DUMBS equ 6                  ; pictures: the greeter keeps 2 while frame draws in 2 or 3
 LX_PASS  equ 64                 ; fds on their way through sockets
 LX_MEMS  equ 64                 ; pieces of shared memory (memfd_create)
-LX_TCBS  equ 64                 ; TCP connections
-LX_OON   equ 16                 ; stretches of bytes past a gap kept per connection
-LX_OOSZ  equ LX_OON * 8 + 8     ; and the bytes that takes: the stretches, then the newest
-LX_LOS   equ 32                 ; frames inside this machine that wait (net_lo), a power of 2
+LX_DGS   equ 32                 ; datagrams on their way to the tcpip brick, a power of 2
 MO_N     equ 32                 ; 2 MiB pieces in each, so 64 MiB at most
 LX_KEEP  equ 16                 ; 2 MiB pieces a file may not take: room for programs to start
 LX_RAM   equ 0x100000000        ; room for files made while it runs: 4 GiB of addresses
@@ -223,7 +217,7 @@ LN_SIZE  equ 264
 LS_USED  equ 0                  ; a listener: dd in use, dd how many wait
 LS_N     equ 4
 LS_Q     equ 8                  ; LS_MAX queued connections (their server-side files)
-LS_MAX   equ 32
+LS_MAX   equ LK_QMAX
 LS_NAME  equ LS_Q + LS_MAX * 8  ; 108 bytes: the name
 LS_SIZE  equ LS_NAME + 112
 
@@ -239,41 +233,11 @@ LX_CRTC  equ 31                 ; the screen device's parts, as DRM numbers them
 LX_ENC   equ 32
 LX_CONN  equ 33
 
-TC_STATE equ 0                  ; a TCP connection: dd one of the TS_ below, 0 if free
-TC_ERR   equ 4                  ; dd: why it broke (an errno), for SO_ERROR
-TC_RX    equ 8                  ; dd: its channel in, dd: its channel out
-TC_TX    equ 12
-TC_RIP   equ 16                 ; dd: the other end's address, dw its port, dw ours,
-TC_RPORT equ 20                 ; all as the wire has them
-TC_LPORT equ 22
-TC_UNA   equ 24                 ; dd: the first byte the other end has not acked
-TC_NXT   equ 28                 ; dd: the next byte to send
-TC_WND   equ 32                 ; dd: how much it takes past TC_UNA
-TC_RCV   equ 36                 ; dd: the next byte we expect
-TC_EDGE  equ 40                 ; dd: TC_RCV plus the room we last told it of
-TC_FLAGS equ 44                 ; dd: the TF_ below
-TC_TRIES equ 48                 ; dd: sends again since the last ACK
-TC_MSS   equ 52                 ; dd: the most bytes in a segment
-TC_DUE   equ 56                 ; dq: when to send again (ms), 0 for no timer
-TC_SIZE  equ 64                 ; (the code multiplies by it with shl 6)
-TS_NEW   equ 1                  ; made, not connected
-TS_DEAD  equ 2                  ; refused, reset or timed out
-TS_UDP   equ 3                  ; a UDP socket (below TS_SYN, so TCP never finds it)
-TS_LSN   equ 4                  ; listening on its port (TC_RX: its listener)
-TS_SYN   equ 5                  ; asked to connect
-TS_EST   equ 6                  ; connected
-TF_FIN   equ 1                  ; our FIN has gone
-TF_APP   equ 2                  ; the program has closed it
-TF_SACK  equ 8                  ; the other end reads which bytes past a gap we have
-TF_ACK   equ 4                  ; a segment found no free buffer: send again (net_kick)
-TF_LOCAL equ 16                 ; bound to 127.x.x.x: nothing from the network reaches it
-TF_ICMP  equ 32                 ; a ping socket: ICMP echo, its port is the echo's number
-
 ; What this brick may hear and send, and the interrupt lines it may open (types.inc)
 linux_hears equ bit(START) | bit(KEY) | bit(FAULT) | bit(RESUME) | bit(SIZE) | bit(TICK) \
-        | bit(SCAN) | bit(MOUSE) | bit(DONE) | bit(DRIVE) | bit(ROOM) | bit(FRAME) | bit(SENT) \
+        | bit(SCAN) | bit(MOUSE) | bit(DONE) | bit(DRIVE) | bit(ROOM) | bit(SENT) | bit(LINK) \
         | bit(VDONE) | bit(BATTERY) | bit(CLOCK) | bit(LIGHT)
-linux_sends equ bit(TEXT) | bit(RESUME) | bit(DRIVE) | bit(DISK) | bit(SOUND) | bit(WIRE) | bit(PICTURE) | bit(POINTER) \
+linux_sends equ bit(TEXT) | bit(RESUME) | bit(DRIVE) | bit(DISK) | bit(SOUND) | bit(LINK) | bit(PICTURE) | bit(POINTER) \
         | bit(VAULT) | bit(NETS) | bit(LOOK) | bit(VOLUME) | bit(LIGHT)
 linux_lines equ 0
 linux:  mov eax, [rdi]
@@ -316,9 +280,9 @@ lx_ctfill:
 .r:     ret
 lx_on:  dq lx_start, lx_key, linux.ret, linux.ret, linux.ret, lx_fault, lx_run
         dq lx_size, lx_tick, lx_scan, linux.ret, lx_mouse, lx_done, linux.ret, lx_drive
-        dq linux.ret, lx_room, lx_frame, linux.ret, lx_sent, linux.ret, linux.ret, lx_vdone
+        dq linux.ret, lx_room, linux.ret, linux.ret, lx_sent, linux.ret, linux.ret, lx_vdone
         dq linux.ret, lx_swap, lx_battery, linux.ret, lx_clockis
-        dq linux.ret, lx_lightis
+        dq linux.ret, lx_lightis, lx_link
         times 32 - ($ - lx_on) / 8 dq linux.ret
 
 lx_size:
@@ -333,12 +297,9 @@ lx_tick:                        ; wake the programs whose time has come
         add rax, [lx_tbase]
         mov [lx_tlast], rax
         call lx_fresh
-        mov rcx, [lx_tcpdue]    ; and send again what TCP heard nothing back about
-        test rcx, rcx
-        jz .p0
-        cmp rax, rcx
-        jb .p0
-        call tcp_timer
+        cmp byte [lx_sklost], 0 ; a LINK found the queue full
+        je .p0
+        call lk_all
         mov rax, [lx_now]
 .p0:    mov rcx, [lx_dnext]     ; and once a second, save the files that changed
         test rcx, rcx
@@ -360,14 +321,7 @@ lx_tick:                        ; wake the programs whose time has come
         jb .p3
         call lx_alarms
         mov rax, [lx_now]
-.p3:    mov rcx, [lx_dhdue]     ; and DHCP's next ask
-        test rcx, rcx
-        jz .p4
-        cmp rax, rcx
-        jb .p4
-        call dh_timer
-        mov rax, [lx_now]
-.p4:    lea rcx, [lx_procs]
+.p3:    lea rcx, [lx_procs]
 .p:     cmp dword [rcx + P_STATE], SLEEP
         jne .n
         mov rdx, [rcx + P_WAKE]
@@ -412,15 +366,14 @@ lx_tneed:
 .n:     add rcx, P_SIZE
         cmp rcx, rdx
         jb .p
-        mov r9, [lx_tcpdue]
-        call .min
         mov r9, [lx_dnext]
         call .min
         mov r9, [lx_anext]
         call .min
-        mov r9, [lx_dhdue]
-        call .min
-        sub r8, rax
+        cmp byte [lx_sklost], 0
+        je .s
+        mov r8, rax
+.s:     sub r8, rax
         mov eax, 10
         cmova eax, r8d
         pop r9
@@ -608,15 +561,6 @@ lx_start:
         lea rsi, [lx_rdno]
         mov edx, lx_rdno_n
 .rd:    call print
-%ifdef TEST
-        call net_test           ; test builds check the network's input checks first
-        lea rsi, [nt_ok]
-        mov edx, nt_ok_n
-        jnc .nt
-        lea rsi, [nt_bad]
-        mov edx, nt_bad_n
-.nt:    call print
-%endif
         cmp qword [files_n], 0  ; the files from the boot disk go after the built-in
         je .nof                 ; ones, before the ones programs make
         mov rdx, PHYS
@@ -1098,10 +1042,6 @@ lx_run: push rbx
         pop rbx                 ; are at one moment (lx_fnext)
         ret
 .may:
-        cmp dword [lx_lon], 0   ; frames inside this machine first (net_lo)
-        je .nolo
-        call lx_lodo
-.nolo:
 %ifdef DESK
         cmp byte [lx_again], 0
         je .p0
@@ -1446,7 +1386,6 @@ lx_caught:
         call lx_endgrp
         sti
         jmp lx_host
-
 
 ; lx_note: say "linux: NAME TEXT N" (rdi = the program, rsi = the text, 0-ended,
 ; edx = N, or -1 for none).
@@ -5538,11 +5477,12 @@ lx_fput:
         shr ecx, 4
         call lx_passdrop        ; fds nobody can read now
         jmp lx_wake
-.lsn:   mov eax, [rdi + F_TCB]  ; a TCP port: its connection slot is free again
+.lsn:   mov eax, [rdi + F_TCB]  ; a TCP port: nobody connects to it any more
         test eax, eax
         jz .lsn2
-        shl eax, 6
-        mov dword [lx_tcbs + rax - TC_SIZE + TC_STATE], 0
+        push rdx
+        call tcp_drop
+        pop rdx
 .lsn2:  push rbx
         push r12
         imul ebx, edx, LS_SIZE
@@ -9112,22 +9052,27 @@ lx_pwtab:
 lx_parp:                        ; /proc/net/arp: the gateway, and the hosts on our
         lea rsi, [arp_head]     ; network whose MAC an ARP answer gave
         call lx_cat
-        mov eax, [lx_gw]
+        mov rsi, [lx_tcp]
+        test rsi, rsi
+        jz linux.ret
+        mov eax, [rsi + TI_GW]
         test eax, eax
         jz .t
-        cmp dword [lx_gwmac], -1
+        add rsi, TI_GWMAC
+        cmp dword [rsi], -1
         je .t                   ; no answer yet
-        lea rsi, [lx_gwmac]
         call .line
 .t:     push rbx
-        lea rbx, [lx_nbs]
+        mov rbx, [lx_tcp]
+        add rbx, TI_NBS
 .n:     cmp word [rbx + 10], 0
         je .nx
         mov eax, [rbx]
         lea rsi, [rbx + 4]
         call .line
 .nx:    add rbx, 16
-        lea rax, [lx_nbs + LX_NB * 16]
+        mov rax, [lx_tcp]
+        add rax, TI_NBS + LK_NB * 16
         cmp rbx, rax
         jb .n
         pop rbx
@@ -9250,15 +9195,15 @@ lx_pnl:
         mov ecx, NL_LOADDR
         mov edx, 20             ; RTM_NEWADDR
         call .msg
-        mov eax, [lx_me]
+        mov eax, [lx_ti + TI_ME]
         test eax, eax
         jz .done                ; no address yet
         lea rsi, [nl_ethaddr]
         mov ecx, NL_ETHADDR
         mov edx, 20
         call .msg
-        mov eax, [lx_me]
-        mov edx, [lx_mask]
+        mov eax, [lx_ti + TI_ME]
+        mov edx, [lx_ti + TI_MASK]
         mov [rdi - NL_ETHADDR + 12], eax        ; IFA_ADDRESS
         mov [rdi - NL_ETHADDR + 20], eax        ; IFA_LOCAL
         popcnt ecx, edx
@@ -9267,28 +9212,28 @@ lx_pnl:
         or eax, edx
         mov [rdi - NL_ETHADDR + 28], eax        ; IFA_BROADCAST
         jmp .done
-.route: cmp dword [lx_me], 0
+.route: cmp dword [lx_ti + TI_ME], 0
         je .done
         lea rsi, [nl_route]
         mov ecx, NL_ROUTE
         mov edx, 24             ; RTM_NEWROUTE
         call .msg
-        mov eax, [lx_gw]
+        mov eax, [lx_ti + TI_GW]
         mov [rdi - NL_ROUTE + 16], eax          ; RTA_GATEWAY
         jmp .done
 .link:  lea rsi, [nl_lolink]
         mov ecx, NL_LOLINK
         mov edx, 16             ; RTM_NEWLINK
         call .msg
-        cmp byte [lx_neton], 0
+        cmp dword [lx_ti + TI_ON], 0
         je .done
         lea rsi, [nl_ethlink]
         mov ecx, NL_ETHLINK
         mov edx, 16
         call .msg
-        mov eax, [lx_mac]
+        mov eax, [lx_ti + TI_MAC]
         mov [rdi - NL_ETHLINK + 40], eax        ; IFLA_ADDRESS
-        mov ax, [lx_mac + 4]
+        mov ax, [lx_ti + TI_MAC + 4]
         mov [rdi - NL_ETHLINK + 44], ax
 .done:  mov eax, 20             ; NLMSG_DONE, with an error of 0
         mov edx, 3
@@ -9396,7 +9341,7 @@ NL_ROUTE equ $ - nl_route
 lx_presolv:                     ; /etc/resolv.conf: the name server DHCP gave
         lea rsi, [dh_nsline]
         call lx_cat
-        mov eax, [lx_dns]
+        mov eax, [lx_ti + TI_DNS]
         call lx_ip
         mov al, 10
         stosb
@@ -9618,7 +9563,6 @@ lx_pmodes:                      ; /sys/class/drm/card0-eDP-1/modes: the screen's
 lx_dashp: db "/bin/dash", 0
 lx_root: db "/"                 ; and lx_nul, a path with nothing in it
 lx_nul:  db 0
-lx_bcmac: times 6 db 0xFF       ; the MAC every card takes
 
 lx_pmem:                        ; /proc/meminfo, in kB (a piece is 2048 kB); no swap
         call lx_freepcs
@@ -10178,12 +10122,12 @@ chan_new:
 .got:   mov qword [rcx], 0
         ret
 
-; chan_tcp: the same for the TCP connection rbx this machine opens: a channel with a
+; chan_tcp: the same for the TCP socket rbx this machine opens: a channel with a
 ; 2 MiB ring if one is free and there is memory for it, else a small one. A fast line
 ; fills 64 KiB many times a second: with a ring that small the other end waits for us
 ; most of the time. A connection to this machine itself (127.x.x.x) gets small ones.
 chan_tcp:
-        cmp byte [rbx + TC_RIP], 127
+        cmp byte [rbx + SK_RIP], 127
         je chan_new
         mov eax, LX_BIGC
 .f:     mov ecx, eax
@@ -10214,7 +10158,7 @@ chan_tcp:
         ret
 
 ; chan_sweep: the ring of each big channel that nobody has open goes back to the free
-; memory (tcp_free calls it: the connection is the last to let go). Changes nothing.
+; memory (sk_chs calls it). Changes nothing.
 chan_sweep:
         push rax
         push rcx
@@ -11000,7 +10944,7 @@ lx_socket:                      ; socket(domain, type, protocol)
         je udp_new
         cmp eax, 1              ; SOCK_STREAM: TCP
         jne .af
-        call tcp_new
+        call sk_new
         test rax, rax
         jz lx_enfile
         mov rdx, rax
@@ -11008,12 +10952,11 @@ lx_socket:                      ; socket(domain, type, protocol)
         call lx_fnew
         test rax, rax
         jz .nof
-        sub rdx, lx_tcbs
-        shr edx, 6
-        inc edx
+        sub rdx, lx_socks - SK_SIZE
+        shr edx, 7
         mov [rax + F_TCB], edx
         jmp lx_install
-.nof:   mov dword [rdx + TC_STATE], 0
+.nof:   mov dword [rdx + SK_WANT], 0
         jmp lx_enfile
 .af:    mov rax, -97            ; EAFNOSUPPORT
         ret
@@ -11122,16 +11065,18 @@ lx_shutdown:
         test esi, esi
         jz .ok                  ; SHUT_RD
         push rbx
-        dec ecx
-        shl ecx, 6
-        lea rbx, [lx_tcbs + rcx]
+        shl ecx, 7
+        lea rbx, [lx_socks + rcx - SK_SIZE]
         mov rax, -107           ; ENOTCONN
-        cmp dword [rbx + TC_STATE], TS_EST
+        cmp dword [rbx + SK_WANT], SW_CONN
         jne .r
-        mov eax, [rbx + TC_TX]
+        cmp dword [rbx + SK_ST], TS_EST
+        jne .r
+        mov eax, [rbx + SK_TX]
         shl eax, 4
-        mov dword [lx_chans + rax + CH_W], 0    ; tcp_out sends the FIN after the bytes
-        call tcp_out
+        mov dword [lx_chans + rax + CH_W], 0    ; the FIN goes after the bytes
+        or dword [rbx + SK_FLAGS], SO_END
+        call sk_look
         xor eax, eax
 .r:     pop rbx
         ret
@@ -11213,10 +11158,10 @@ lx_listen:                      ; listen(fd, n): a Unix socket listens once boun
         test ecx, ecx
         jz lx_zero
         push rbx
-        shl ecx, 6
-        lea rbx, [lx_tcbs + rcx - TC_SIZE]
+        shl ecx, 7
+        lea rbx, [lx_socks + rcx - SK_SIZE]
         mov rdx, -22            ; EINVAL: connected, or UDP
-        cmp dword [rbx + TC_STATE], TS_NEW
+        cmp dword [rbx + SK_WANT], SW_NEW
         jne .out
         lea rdx, [lx_lsn]
         xor ecx, ecx
@@ -11230,11 +11175,14 @@ lx_listen:                      ; listen(fd, n): a Unix socket listens once boun
         jmp .out
 .got:   mov dword [rdx + LS_USED], 2
         mov dword [rdx + LS_N], 0
-        mov [rbx + TC_RX], ecx
-        mov dword [rbx + TC_STATE], TS_LSN
+        mov [rbx + SK_LS], ecx
         mov dword [rax + F_TYPE], FT_LSN
         mov [rax + F_B], rcx
         call net_port           ; no bind: a port of our own, as Linux gives
+        mov dword [rbx + SK_WANT], SW_LSN
+        mov byte [lx_spon], 1
+        call sk_spares
+        call sk_look
         xor edx, edx
 .out:   mov rax, rdx
         pop rbx
@@ -11275,7 +11223,12 @@ lx_accept4:                     ; accept4(fd, addr, addrlen, flags)
         rep movsq
         pop rcx
         dec dword [rcx + LS_N]
-        test r12, r12
+        mov edx, [rbx + F_TCB]
+        test edx, edx
+        jz .name
+        shl edx, 7
+        dec dword [lx_socks + rdx - SK_SIZE + SK_QN]
+.name:  test r12, r12
         jz .na
         mov edx, [rax + F_TCB]
         test edx, edx
@@ -11285,12 +11238,12 @@ lx_accept4:                     ; accept4(fd, addr, addrlen, flags)
         jz .na
         mov dword [r13], 2
         jmp .na
-.tcp:   shl edx, 6              ; AF_INET: who connected
-        lea rdx, [lx_tcbs + rdx - TC_SIZE]
+.tcp:   shl edx, 7              ; AF_INET: who connected
+        lea rdx, [lx_socks + rdx - SK_SIZE]
         mov dword [r12], 2
-        mov cx, [rdx + TC_RPORT]
+        mov cx, [rdx + SK_RPORT]
         mov [r12 + 2], cx
-        mov ecx, [rdx + TC_RIP]
+        mov ecx, [rdx + SK_RIP]
         mov [r12 + 4], ecx
         mov qword [r12 + 8], 0
         test r13, r13
@@ -11489,16 +11442,16 @@ lx_names:
         mov dword [rsi + 8], 0
         mov ecx, 12
         jmp .len
-.tcp:   shl eax, 6
-        lea rax, [lx_tcbs + rax - TC_SIZE]
+.tcp:   shl eax, 7
+        lea rax, [lx_socks + rax - SK_SIZE]
         mov dword [rsi], 2      ; AF_INET, then the port
         mov qword [rsi + 8], 0
-        mov cx, [rax + TC_LPORT]
-        mov edi, [lx_me]
+        mov cx, [rax + SK_LPORT]
+        mov edi, [lx_ti + TI_ME]
         test r8d, r8d
         jz .in
-        mov cx, [rax + TC_RPORT]
-        mov edi, [rax + TC_RIP]
+        mov cx, [rax + SK_RPORT]
+        mov edi, [rax + SK_RIP]
 .in:    mov [rsi + 2], cx
         mov [rsi + 4], edi
         mov ecx, 16
@@ -11525,15 +11478,13 @@ lx_setsockopt:                  ; setsockopt(fd, level, name, val, len): nothing
         mov eax, [rax + F_TCB]
         test eax, eax
         jz lx_zero
-        dec eax
         mov edx, [r10]
         cmp edx, 1
         jl lx_zero
         cmp edx, 32767
         ja lx_zero
-        lea eax, [rax + rax*2]
-        add eax, ecx
-        mov [lx_kaset + rax*4], edx
+        shl eax, 7
+        mov [lx_socks + rax - SK_SIZE + SK_KA + rcx*4], edx
         xor eax, eax
         ret
 
@@ -11561,8 +11512,8 @@ lx_getsockopt:                  ; getsockopt(fd, level, name, val, len): zeros, 
         mov eax, [rax + F_TCB]
         test eax, eax
         jz .zero
-        shl eax, 6
-        mov eax, [lx_tcbs + rax - TC_SIZE + TC_ERR]
+        shl eax, 7
+        mov eax, [lx_socks + rax - SK_SIZE + SK_ERR]
         mov [r10], eax
         mov dword [r8], 4
         xor eax, eax
@@ -11574,8 +11525,8 @@ lx_getsockopt:                  ; getsockopt(fd, level, name, val, len): zeros, 
         mov eax, [rax + F_TCB]
         test eax, eax
         jz .ty
-        shl eax, 6
-        cmp dword [lx_tcbs + rax - TC_SIZE + TC_STATE], TS_UDP
+        shl eax, 7
+        cmp dword [lx_socks + rax - SK_SIZE + SK_WANT], SW_UDP
         jne .ty
         inc edx                 ; SOCK_DGRAM
 .ty:    mov [r10], edx
@@ -11916,9 +11867,9 @@ lx_fault:
         cmp dword [rdi + 8], sound_id
         je lx_sdfault
 %endif
-%ifdef net_id
-        cmp dword [rdi + 8], net_id
-        je lx_ntfault
+%ifdef tcpip_id
+        cmp dword [rdi + 8], tcpip_id
+        je lk_fault
 %endif
 %ifdef timer_id
         cmp dword [rdi + 8], timer_id
@@ -12679,837 +12630,387 @@ lx_dspctl:
         ret
 
 ; ---- The network: TCP and UDP over IPv4 ----
-; The net brick drives the card: FRAME brings each frame in, WIRE lends it one to send,
-; and SENT gives those back. The network gives our address, its gateway and its name
-; server (DHCP), and every packet goes to the gateway. A TCP connection has two channels, as a socket has, with
-; the network at their other end, so read, write and poll work unchanged.
+; The tcpip brick has the connections and speaks to the cards; this one has the sockets
+; and their rings of bytes (SK_, TC_ and LINK in types.inc). A TCP socket has two
+; channels, as a Unix socket has, with the tcpip brick at their other end, so read, write
+; and poll work unchanged. When that brick breaks, its connections end as if the other
+; end had reset them; sockets that listen, and UDP, go on once it is started again.
 
-; lx_frame: a frame came in, lent by the net brick until this message has passed.
-lx_frame:
-        mov esi, [rdi + 4]
-        mov rax, PHYS
-        add rax, [rdi + 8]
-        mov rdi, rax
-        jmp net_frame
-
-; lx_sent: the card sent n frames out, so their buffers are free again. The first SENT
-; says there is a card, with its MAC: then ask the network for an address.
+; lx_sent: the wifi card is on its network, or off it: keep the name for /dev/wifi.
 lx_sent:
-        mov eax, [rdi + 4]
-        add [lx_txfree], eax
-        cmp qword [rdi + 8], 0
-        je .wifi
-        test eax, eax
-        jz .wifi
-        mov [lx_txfree], eax    ; a brick that just started holds none of our frames
-.wifi:  cmp byte [rdi + 24], 0
+        cmp byte [rdi + 24], 0
         je .is
         mov byte [lx_wnetn], 0  ; the wifi brick is off its network: /dev/wifi is empty
         cmp byte [rdi + 24], 1  ; it tries again, or it just started: it wants
         je lx_nets              ; /etc/wifi anew
-.is:    cmp byte [lx_neton], 0
-        jne .on
-.card:  mov byte [lx_neton], 1
-        movzx ecx, byte [rdi + 25]      ; a wifi card says its network's name too, for
-        dec ecx                         ; /dev/wifi: 1 to 32 bytes
+.is:    cmp qword [rdi + 8], 0
+        je linux.ret
+        movzx ecx, byte [rdi + 25]      ; a wifi card says its network's name with its
+        dec ecx                         ; address: 1 to 32 bytes
         cmp ecx, 31
-        ja .mac
+        ja linux.ret
         inc ecx
         mov [lx_wnetn], cl
-        push rdi
         mov rsi, PHYS
         add rsi, [rdi + 16]
         lea rdi, [lx_wnet]
         cld
         rep movsb
-        pop rdi
-.mac:   mov rax, [rdi + 8]
-        mov [lx_mac], eax
-        shr rax, 32
-        mov [lx_mac + 4], ax
-        call lx_rdrand
-        mov [lx_dhxid], eax
-        mov byte [lx_dhst], 1
-        mov dword [lx_dhwait], 2000
-        jmp dh_ask
-.on:    cmp qword [rdi + 8], 0  ; a card's address again: it is on a network anew, so
-        jne .card               ; ask that one for an address
-        cmp byte [lx_txwait], 0
-        jne net_kick
         ret
 
-; lx_ntfault: the net brick broke, and the frames lent to it went with it. Started
-; again, its SENT gives them all back and sends what waited. Out for good, only
-; connections inside this machine work (127.0.0.1).
-lx_ntfault:
-        mov dword [lx_txfree], 0
+; lx_link: the tcpip brick says something, or it is this brick's own LINK, heard here
+; just before that brick hears it.
+lx_link:
+        mov eax, [rdi + 4]
+        mov rdx, [rdi + 8]
+        cmp eax, LK_SEE
+        je lk_see
+        cmp eax, LK_LOOK
+        je .look
+        cmp eax, LK_DGRAM
+        je .dg
+        cmp eax, LK_ADDR
+        je .addr
+        cmp eax, LK_UP
+        jne linux.ret
+        push rdx                ; it started, and knows no socket
+        call lk_dead
+        pop rax
+        mov [lx_tcp], rax
+        mov edi, LINK
+        mov esi, LK_HI
+        lea rdx, [lx_socks]
+        call send
+        jmp lk_all
+.look:  shl edx, 7
+        mov dword [lx_socks + rdx + SK_ASK], 0
+        ret
+.dg:    dec dword [lx_dgn]      ; it reads the datagram before a program runs again
+        ret
+.addr:  mov rsi, [lx_tcp]
+        test rsi, rsi
+        jz linux.ret
+        lea rdi, [lx_ti]
+        mov ecx, TI_NBS / 8
+        cld
+        rep movsq
+        ret
+
+; lk_fault: the tcpip brick broke. Started again it says LK_UP; out for good, every
+; connection is gone and no new one can be made.
+lk_fault:
         cmp dword [rdi + 24], 0
         jne linux.ret
-        mov byte [lx_neton], 0
-        mov qword [lx_dhdue], 0 ; DHCP asks no more
-        ret
+        mov qword [lx_tcp], 0
+        ; on into lk_dead
 
-; net_kick: buffers out are free again: send what waited for one.
-net_kick:
-        mov byte [lx_txwait], 0
+; lk_dead: the tcpip brick's connections are gone: reads end, writes fail. UDP sockets
+; lose the datagrams that waited, as their ring starts anew.
+lk_dead:
+        mov dword [lx_ti + TI_ME], 0
+        mov dword [lx_ti + TI_ON], 0
         push rbx
-        lea rbx, [lx_tcbs]
-.t:     cmp dword [rbx + TC_STATE], TS_EST
+        lea rbx, [lx_socks]
+.s:     mov eax, [rbx + SK_WANT]
+        cmp eax, SW_LSN
+        jb .n
+        cmp eax, SW_SPARE
+        je .n
+        test dword [rbx + SK_FLAGS], SO_GONE
+        jz .kept
+        call sk_free
+        jmp .n
+.kept:  mov ecx, [rbx + SK_RX]
+        shl ecx, 4
+        cmp eax, SW_UDP
+        jne .conn
+        mov qword [lx_chans + rcx], 0   ; both counts
+        jmp .n
+.conn:  cmp eax, SW_CONN
         jne .n
-        btr dword [rbx + TC_FLAGS], 2   ; TF_ACK
-        jnc .o
-        call tcp_ack
-.o:     call tcp_out
-.n:     add rbx, TC_SIZE
-        lea rax, [lx_tcbs + LX_TCBS * TC_SIZE]
-        cmp rbx, rax
-        jb .t
+        mov dword [rbx + SK_WANT], SW_DEAD
+        mov dword [rbx + SK_ST], TS_DEAD
+        mov dword [rbx + SK_ERR], 104   ; ECONNRESET
+        mov dword [lx_chans + rcx + CH_W], 0
+        mov ecx, [rbx + SK_TX]
+        shl ecx, 4
+        mov dword [lx_chans + rcx + CH_R], 0
+.n:     add rbx, SK_SIZE
+        cmp rbx, lx_socks + LK_SOCKS * SK_SIZE
+        jb .s
+        pop rbx
+        jmp lx_wake
+
+; lk_all: ask the tcpip brick to look at every socket it should know.
+lk_all: mov byte [lx_sklost], 0
+        push rbx
+        lea rbx, [lx_socks]
+.s:     mov eax, [rbx + SK_WANT]
+        cmp eax, SW_LSN
+        jb .n
+        cmp eax, SW_SPARE
+        je .n
+        mov dword [rbx + SK_ASK], 0
+        call sk_look
+.n:     add rbx, SK_SIZE
+        cmp rbx, lx_socks + LK_SOCKS * SK_SIZE
+        jb .s
         pop rbx
         ret
 
-; net_frame: a frame that came in at rdi, esi bytes long.
-net_frame:
-        cmp esi, 42             ; shorter than any ARP, TCP or UDP packet
+; lk_see: connection edx changed: bytes came in, some went out, or its state is another.
+lk_see: mov r8, [lx_tcp]
+        test r8, r8
+        jz linux.ret
+        cmp edx, LK_SOCKS
+        jae linux.ret
+        push rbx
+        push r12
+        shl edx, 7
+        lea rbx, [lx_socks + rdx]
+        lea r12, [r8 + rdx + TI_TCBS]
+        cmp dword [rbx + SK_WANT], SW_LSN
         jb .r
-        mov ax, [rdi + 12]
-        cmp ax, 0x0608          ; ARP
-        je net_arpin
-        cmp ax, 0x0008          ; IPv4
-        jne .r
-        cmp dword [rdi + 34], 0x44004300        ; from port 67 to 68 after a 20-byte
-        je .dhcp                ; IP header: DHCP's answer
-.ip:    cmp byte [lx_inlo], 0
-        jne .to
-        mov eax, [rdi + 26]     ; from the network: never "from" the loop, everyone,
-        cmp al, 127             ; this machine or a group
+        mov ecx, [rbx + SK_GEN]
+        cmp ecx, [r12 + TC_GEN]
+        jne .r                  ; news of the socket that was here before
+        cmp dword [r12 + TC_STATE], 0
+        je .free
+        cmp dword [rbx + SK_WANT], SW_SPARE
+        jne .ours
+        call lk_came
+.ours:  mov eax, [r12 + TC_STATE]
+        mov [rbx + SK_ST], eax
+        mov ecx, [r12 + TC_ERR]
+        mov [rbx + SK_ERR], ecx
+        cmp dword [rbx + SK_WANT], SW_LSN
         je .r
-        cmp eax, -1
-        je .r
-        cmp eax, [lx_me]
-        je .r
-        and al, 0xF0
-        cmp al, 0xE0
-        je .r
-.to:    mov eax, [lx_me]
-        cmp [rdi + 30], eax
-        je .us
-        cmp byte [lx_inlo], 0   ; to 127.x.x.x: from this machine only, never from
-        je .r                   ; the network
-        cmp byte [rdi + 30], 127
-        jne .r
-.us:    mov al, [rdi + 23]
-        cmp al, 6               ; TCP
-        je net_tcpin
-        cmp al, 17              ; UDP
-        je net_udpin
-        cmp al, 1               ; ICMP
-        je net_icmpin
-.r:     ret
-.dhcp:  cmp byte [rdi + 23], 17
-        jne .ip
-        jmp dh_in
-
-; net_ip4: check the IPv4 header of the frame at rdi, esi bytes long. CF when the
-; packet is to be dropped: a piece of a bigger one, not IPv4, a header under 20 bytes
-; or with a wrong checksum, or a length that runs past the frame or is shorter than its
-; own header (it once copied up to 64 KiB of this brick's memory into a UDP socket).
-; Else r8 = the IP header, r9 = what it carries, ecx = how many bytes that is. Changes
-; rax and rsi.
-net_ip4:
-        lea r8, [rdi + 14]
-        test word [r8 + 6], 0xFF3F
-        jnz .no                 ; a piece of a bigger one
-        movzx eax, byte [r8]
-        mov ecx, eax
-        shr ecx, 4
-        cmp ecx, 4
-        jne .no                 ; not IPv4
-        and eax, 15
-        shl eax, 2              ; the header's length
-        cmp eax, 20
-        jb .no
-        lea r9, [r8 + rax]
-        movzx ecx, word [r8 + 2]
-        rol cx, 8               ; the packet's length
-        sub esi, 14
-        cmp ecx, esi
-        ja .no                  ; longer than the frame
-        sub ecx, eax            ; CF when shorter than its header
-        jc .r
-        push rcx
-        push rdx
-        mov ecx, eax            ; the header's own sum: all ones when it came whole
-        mov rsi, r8
-        xor eax, eax
-        call net_sum
-        pop rdx
-        pop rcx
-        cmp eax, 0xFFFF
-        je .r                   ; with CF clear
-.no:    stc
-.r:     ret
-
-; net_udpin: a UDP datagram in the frame at rdi, esi bytes long. It waits in the
-; channel of the socket with its port: its size (dd), from where (dd, dw, dw 0),
-; then its bytes. With no such socket, no room or a wrong checksum, it is lost.
-net_udpin:
-        call net_ip4
-        jc .r
-        movzx edx, word [r9 + 4]
-        rol dx, 8
-        cmp edx, ecx
+        mov edx, [rbx + SK_RX]
+        shl edx, 4
+        mov ecx, [r12 + TC_ITAIL]
+        mov r9d, ecx
+        sub r9d, [lx_chans + rdx + CH_HEAD]
+        cmp r9d, [rbx + SK_INN]
+        ja .r                   ; more than the ring has room for: not true
+        mov [lx_chans + rdx + CH_TAIL], ecx
+        cmp dword [r12 + TC_EOF], 0
+        jne .eof
+        cmp eax, TS_DEAD
+        jne .out
+.eof:   mov dword [lx_chans + rdx + CH_W], 0
+.out:   cmp qword [rbx + SK_OUT], 0
+        je .wake                ; UDP
+        mov edx, [rbx + SK_TX]
+        shl edx, 4
+        mov ecx, [r12 + TC_OHEAD]
+        mov r9d, [lx_chans + rdx + CH_TAIL]
+        sub r9d, ecx
+        cmp r9d, [rbx + SK_OUTN]
         ja .r
-        cmp edx, 8
-        jb .r
-        cmp word [r9 + 6], 0    ; 0: the sender made no checksum, which IPv4 allows
-        je .nosum
-        mov ecx, edx
-        call net_l4ok
-        jc .r
-        mov edx, ecx
-.nosum: sub edx, 8              ; edx = its bytes
-        mov ax, [r9 + 2]        ; to which port
-        lea rcx, [lx_tcbs]
-        lea r10, [lx_tcbs + LX_TCBS * TC_SIZE]
-.f:     cmp dword [rcx + TC_STATE], TS_UDP
-        jne .n
-        cmp ax, [rcx + TC_LPORT]
-        jne .n
-        test byte [rcx + TC_FLAGS], TF_ICMP
-        jnz .n                  ; a ping socket has no UDP port
-        test byte [rcx + TC_FLAGS], TF_LOCAL
-        jz .got                 ; not one bound to 127.0.0.1,
-        cmp byte [lx_inlo], 0
-        jne .got                ; or it is, and this came from this machine
-.n:     add rcx, TC_SIZE
-        cmp rcx, r10
-        jb .f
+        mov [lx_chans + rdx + CH_HEAD], ecx
+        cmp eax, TS_DEAD
+        jne .wake
+        mov dword [lx_chans + rdx + CH_R], 0
+.wake:  call lx_wake
+.r:     pop r12
+        pop rbx
         ret
-.got:   mov ecx, [rcx + TC_RX]
-        mov eax, ecx
-        shl eax, 4
-        mov r10d, [lx_chans + rax + CH_HEAD]
-        sub r10d, [lx_chans + rax + CH_TAIL]
-        add r10d, 0x10000 - 12  ; room, after the size and address
-        cmp r10d, edx
-        jl .r
-        sub rsp, 16
-        mov [rsp], edx
-        mov eax, [r8 + 12]
-        mov [rsp + 4], eax
-        movzx eax, word [r9]
-        mov [rsp + 8], eax
-        push rcx
-        push r9
-        lea rsi, [rsp + 16]
-        mov edx, 12
-        call chan_put
-        pop rsi
-        pop rcx
-        add rsi, 8
-        mov edx, [rsp]
-        call chan_put
-        add rsp, 16
-        jmp lx_wake
-.r:     ret
+.free:  test dword [rbx + SK_FLAGS], SO_GONE
+        jz .r
+        call sk_free            ; the program closed it, and now it has ended too
+        jmp .r
 
-; net_icmpin: an ICMP message in the frame at rdi, esi bytes long. An echo's answer
-; waits in the ping socket whose port is the echo's number, the whole message, as a UDP
-; datagram would. An echo this machine sent to itself (127.0.0.1) is made its own
-; answer here. All else is dropped: SlopOS answers no ping from the network.
-net_icmpin:
-        call net_ip4
-        jc .r
-        cmp ecx, 8
-        jb .r
-        mov edx, ecx
-        push rdx
-        mov rsi, r9
-        xor eax, eax
-        call net_sum
-        pop rdx
-        cmp eax, 0xFFFF
-        jne .r                  ; changed on the way
-        cmp byte [r9], 0        ; an echo's answer
-        je .mine
-        cmp byte [r9], 8        ; an echo
-        jne .r
-        cmp byte [lx_inlo], 0
-        je .r
-        mov byte [r9], 0        ; 8 less in the message, so 8 more in its checksum
-        add word [r9 + 2], 8
-        adc word [r9 + 2], 0
-.mine:  mov ax, [r9 + 4]        ; its number
-        lea rcx, [lx_tcbs]
-        lea r10, [lx_tcbs + LX_TCBS * TC_SIZE]
-.f:     cmp dword [rcx + TC_STATE], TS_UDP
-        jne .n
-        cmp ax, [rcx + TC_LPORT]
-        jne .n
-        test byte [rcx + TC_FLAGS], TF_ICMP
-        jnz .got
-.n:     add rcx, TC_SIZE
-        cmp rcx, r10
-        jb .f
-.r:     ret
-.got:   sub r9, 8               ; net_udpin skips a UDP header's 8 bytes
-        jmp net_udpin.got
+; lk_came: a connection came in to a listener, r12, and took the spare rings of rbx: it
+; gets a file, for accept to hand out. One nobody wants any more is closed.
+lk_came:
+        mov dword [rbx + SK_WANT], SW_CONN
+        mov eax, [r12 + TC_RIP]
+        mov [rbx + SK_RIP], eax
+        mov eax, [r12 + TC_RPORT]       ; their port, then ours
+        mov [rbx + SK_RPORT], eax
+        mov r8d, [r12 + TC_LSN]
+        cmp r8d, LK_SOCKS
+        jae .no
+        shl r8d, 7
+        add r8, lx_socks
+        cmp dword [r8 + SK_WANT], SW_LSN
+        jne .no
+        test dword [r8 + SK_FLAGS], SO_GONE
+        jnz .no
+        cmp dword [r8 + SK_QN], LK_QMAX
+        jae .no
+        mov eax, FT_SOCK
+        call lx_fnew
+        test rax, rax
+        jz .no
+        mov ecx, [rbx + SK_RX]
+        mov [rax + F_A], rcx
+        mov ecx, [rbx + SK_TX]
+        mov [rax + F_B], rcx
+        call sk_ix
+        mov [rax + F_TCB], edx
+        imul ecx, [r8 + SK_LS], LS_SIZE
+        add rcx, lx_lsn
+        mov edx, [rcx + LS_N]
+        mov [rcx + LS_Q + rdx * 8], rax
+        inc dword [rcx + LS_N]
+        inc dword [r8 + SK_QN]
+        jmp sk_spares
+.no:    call sk_shut
+        jmp sk_spares
 
-; net_arpin: an ARP packet at rdi, esi bytes. The gateway's tells its MAC; a question
-; for our address gets an answer.
-net_arpin:
-        mov eax, [lx_gw]
-        cmp [rdi + 28], eax
-        jne .nb
-        mov eax, [rdi + 22]
-        mov [lx_gwmac], eax
-        mov ax, [rdi + 26]
-        mov [lx_gwmac + 4], ax
-        jmp .ask
-.nb:    mov eax, [lx_me]        ; another host on our network that asks for us or
-        cmp [rdi + 38], eax     ; answers us: its MAC is kept
-        jne .ask
-        mov eax, [rdi + 28]
-        call net_onnet
-        jne .ask
-        call net_nb
-        mov eax, [rdi + 22]
-        mov [rsi + 4], eax
-        mov ax, [rdi + 26]
-        mov [rsi + 8], ax
-        mov word [rsi + 10], 1  ; answered
-.ask:   cmp word [rdi + 20], 0x0100
-        jne .r
-        mov eax, [lx_me]
-        cmp [rdi + 38], eax
-        jne .r
-        lea rsi, [rdi + 22]
-        mov edx, [rdi + 28]
-        mov ecx, 2
-        jmp net_arpout
-.r:     ret
-
-; net_onnet: eax = an address. ZF when it is another host on our own network, one a
-; frame reaches straight; not us, the gateway or a broadcast. Changes ecx edx.
-net_onnet:
-        mov ecx, [lx_mask]
-        test ecx, ecx
-        jz .no                  ; no mask: all goes by the gateway
-        mov edx, eax
-        xor edx, [lx_me]
-        test edx, ecx
-        jnz .r                  ; another network
-        test edx, edx
-        jz .no                  ; us
-        mov edx, eax
-        or edx, ecx
-        cmp edx, -1
-        je .no                  ; our network's broadcast
-        cmp eax, [lx_gw]
-        je .no
-        cmp eax, eax
+; sk_ix: edx = socket rbx's number + 1, as F_TCB has it. Changes nothing else.
+sk_ix:  mov rdx, rbx
+        sub rdx, lx_socks - SK_SIZE
+        shr edx, 7
         ret
-.no:    test esp, esp           ; ZF clear
-.r:     ret
 
-; net_nb: eax = an address on our network. rsi = its entry in lx_nbs: the one it has,
-; else the next one, taken for it, with no MAC yet. An entry: dd the address, 6 bytes
-; its MAC, dw 1 once an ARP answer gave it, dd when we last asked (ms, 0 never).
-; Changes ecx.
-net_nb:
-        lea rsi, [lx_nbs]
-        mov ecx, LX_NB
-.f:     cmp [rsi], eax
-        je .r
-        add rsi, 16
+; sk_look: ask the tcpip brick to look at socket rbx, unless it has yet to hear the last
+; ask. Changes rax rcx rdx rsi rdi r8-r11.
+sk_look:
+        cmp dword [rbx + SK_ASK], 0
+        jne .r
+        cmp qword [lx_tcp], 0
+        je .r                   ; its LK_UP brings it
+        call sk_ix
+        dec edx
+        mov edi, LINK
+        mov esi, LK_LOOK
+        call send
+        test eax, eax
+        jnz .lost
+        mov dword [rbx + SK_ASK], 1
+.r:     ret
+.lost:  mov byte [lx_sklost], 1 ; the queue was full: the next TICK asks again
+        ret
+
+; sk_new: rax = a free socket, made new, or 0. Changes rcx only.
+sk_new: lea rax, [lx_socks]
+        mov ecx, LK_SOCKS
+.f:     cmp dword [rax + SK_WANT], 0
+        je .got
+        add rax, SK_SIZE
         dec ecx
         jnz .f
-        mov ecx, [lx_nbnext]
-        inc ecx
-        and ecx, LX_NB - 1
-        mov [lx_nbnext], ecx
-        shl ecx, 4
-        lea rsi, [lx_nbs + rcx]
-        mov [rsi], eax
-        xor ecx, ecx
-        mov [rsi + 4], rcx
-        mov [rsi + 12], ecx
-.r:     ret
-
-; net_to: eax = the address a frame goes to. rsi = the MAC it goes to: every card's
-; for a broadcast; for another host on our network, the one its ARP answer gave; else,
-; and until that answer comes, the gateway's. A host with no answer yet gets an ARP
-; question, again a second later. For 127.x.x.x or our own address the frame stays
-; in this machine: lx_lo tells net_txbuf so. Changes rax rcx rdx rsi rdi.
-net_to:
-        cmp al, 127
-        je .lo
-        cmp eax, [lx_me]
-        jne .net
-        test eax, eax
-        jnz .lo
-.net:   lea rsi, [lx_bcmac]
-        cmp eax, -1
-        je .r
-        mov ecx, [lx_mask]
-        not ecx
-        or ecx, [lx_me]
-        cmp eax, ecx            ; our network's broadcast
-        je .r
-        call net_onnet
-        jne .gw
-        call net_nb
-        cmp word [rsi + 10], 0
-        je .ask
-        add rsi, 4              ; its MAC
-.r:     ret
-.ask:   mov rcx, [lx_now]
-        cmp dword [rsi + 12], 0
-        je .q                   ; never asked
-        mov edx, ecx
-        sub edx, [rsi + 12]
-        cmp edx, 1000
-        jb .gw
-.q:     or ecx, 1               ; 0 means never
-        mov [rsi + 12], ecx
-        push r8                 ; tcp_send's flags and lengths
-        push r9
-        push r10
-        push r11
-        mov edx, eax
-        lea rsi, [lx_bcmac]
-        mov ecx, 1
-        call net_arpout
-        pop r11
-        pop r10
-        pop r9
-        pop r8
-.gw:    lea rsi, [lx_gwmac]
-        ret
-.lo:    mov byte [lx_lo], 1
-        lea rsi, [lx_mac]
-        ret
-
-; net_arpout: send an ARP packet: ecx = 1 to ask, 2 to answer; rsi = to which MAC,
-; edx = to which address.
-net_arpout:
-        call net_txbuf
-        test rdi, rdi
-        jz .r
-        push rsi
-        mov ax, 0x0608
-        call net_eth
-        mov eax, 0x00080100     ; for Ethernet and IPv4
-        stosd
-        shl ecx, 24
-        lea eax, [rcx + 0x0406] ; 6-byte and 4-byte addresses; ask or answer
-        stosd
-        lea rsi, [lx_mac]       ; from us
-        movsd
-        movsw
-        mov eax, [lx_me]
-        stosd
-        pop rsi                 ; to them
-        movsd
-        movsw
-        mov eax, edx
-        stosd
-        mov edx, 42
-        jmp net_send
-.r:     ret
-
-; net_eth: an Ethernet header at rdi, to the MAC at rsi, from ours, of type ax.
-; rdi = past it.
-net_eth:
-        movsd
-        movsw
-        lea rsi, [lx_mac]
-        movsd
-        movsw
-        stosw
-        ret
-
-; DHCP: the network gives our address.
-; lx_dhst: 1 asks for an offer (DISCOVER), 2 asks for the address offered (REQUEST),
-; 3 has it, 4 asks to keep it when half the lease is gone. Each ask is sent again after
-; 2 s, then 4, 8 and so on up to 64 s, until an answer comes.
-
-; dh_ask: send the ask lx_dhst calls for, and set when to send it again.
-dh_ask:
-        mov eax, [lx_dhwait]
-        mov rcx, [lx_now]
-        add rcx, rax
-        mov [lx_dhdue], rcx
-        add eax, eax
-        cmp eax, 64000
-        jbe .w
-        mov eax, 64000
-.w:     mov [lx_dhwait], eax
-        call net_txbuf
-        test rdi, rdi
-        jz .r                   ; every buffer is out: the next try sends it
-        mov r9, rdi
         xor eax, eax
-        mov ecx, 342
-        rep stosb
-        dec eax
-        mov [r9], eax           ; to everyone
-        mov [r9 + 4], ax
-        mov eax, [lx_mac]
-        mov [r9 + 6], eax
-        mov ax, [lx_mac + 4]
-        mov [r9 + 10], ax
-        mov word [r9 + 12], 0x0008      ; IPv4
-        mov dword [r9 + 14], 0x48010045 ; a 20-byte header, 328 bytes in all
-        mov dword [r9 + 22], 0x1140     ; TTL 64, UDP; from 0.0.0.0
-        mov dword [r9 + 30], -1         ; to 255.255.255.255
-        lea rsi, [r9 + 14]
-        mov ecx, 20
-        xor eax, eax
-        call net_sum
-        not eax
-        mov [r9 + 24], ax
-        mov dword [r9 + 34], 0x43004400 ; UDP from port 68 to 67
-        mov dword [r9 + 38], 0x3401     ; 308 bytes, no checksum
-        mov dword [r9 + 42], 0x00060101 ; an ask, for Ethernet
-        mov eax, [lx_dhxid]
-        mov [r9 + 46], eax
-        mov eax, [lx_mac]
-        mov [r9 + 70], eax
-        mov ax, [lx_mac + 4]
-        mov [r9 + 74], ax
-        mov dword [r9 + 278], 0x63538263        ; DHCP's magic number
-        lea rdi, [r9 + 282]     ; then its options
-        mov ax, 0x0135          ; 53: which ask
-        stosw
-        mov al, 1               ; DISCOVER
-        cmp byte [lx_dhst], 1
-        je .disc
-        mov al, 3               ; REQUEST
-        stosb
-        mov ax, 0x0432          ; 50: the address it wants
-        stosw
-        mov eax, [lx_dhoff]
-        stosd
-        mov ax, 0x0436          ; 54: from which server
-        stosw
-        mov eax, [lx_dhsrv]
-        stosd
-        jmp .list
-.disc:  stosb
-.list:  mov eax, 0x03010337     ; 55: it wants the mask, the gateway, a name server
-        stosd
-        mov ax, 0xFF06          ; and the end
-        stosw
-        mov edx, 342
-        jmp net_send
-.r:     ret
-
-; dh_timer: no answer came in time, or half the lease is gone.
-dh_timer:
-        mov al, [lx_dhst]
-        cmp al, 3
-        jne .n3
-        mov byte [lx_dhst], 4   ; ask to keep the address
-        mov dword [lx_dhwait], 2000
-        jmp dh_ask
-.n3:    cmp al, 2
-        jne dh_ask              ; 1 and 4 ask again
-        mov byte [lx_dhst], 1   ; the offer went stale: ask for a new one
-        jmp dh_ask
-
-; dh_in: a DHCP answer in the frame at rdi, esi bytes long. An offer gets our REQUEST;
-; the yes (ACK) gives us the address, the gateway and the name server; a no (NAK)
-; starts again.
-dh_in:
-        cmp esi, 282            ; up to its magic number
-        jb .r
-        cmp byte [rdi + 14], 0x45
-        jne .r
-        cmp byte [rdi + 42], 2  ; an answer
-        jne .r
-        mov eax, [lx_dhxid]
-        cmp [rdi + 46], eax     ; to our ask
-        jne .r
-        cmp dword [rdi + 278], 0x63538263
-        jne .r
-        push rbx
-        lea rbx, [rdi + rsi]    ; the end of the frame
-        lea rsi, [rdi + 282]
-        xor r8d, r8d            ; 53, which answer
-        xor r9d, r9d            ; 54, the server
-        xor r10d, r10d          ; 3, the gateway
-        xor r11d, r11d          ; 6, the name server
-        mov edx, -1             ; 51, the lease in seconds: none means forever
-.opt:   lea rax, [rsi + 2]
-        cmp rax, rbx
-        ja .done
-        movzx eax, byte [rsi]
-        cmp al, 255
-        je .done
-        test al, al             ; a pad byte
-        jnz .len
-        inc rsi
-        jmp .opt
-.len:   movzx ecx, byte [rsi + 1]
-        lea rcx, [rsi + rcx + 2]
-        cmp rcx, rbx
-        ja .done                ; runs past the frame
-        cmp al, 53
-        jne .four
-        mov r8b, [rsi + 2]
-        jmp .next
-.four:  cmp byte [rsi + 1], 4   ; the rest it reads are addresses, or 4-byte seconds
-        jb .next
-        mov ecx, [rsi + 2]
-        cmp al, 1               ; the mask of our network
-        jne .o54
-        mov [lx_dhmask], ecx
-        jmp .next
-.o54:   cmp al, 54
-        jne .o3
-        mov r9d, ecx
-        jmp .next
-.o3:    cmp al, 3
-        jne .o6
-        mov r10d, ecx
-        jmp .next
-.o6:    cmp al, 6
-        jne .o51
-        mov r11d, ecx
-        jmp .next
-.o51:   cmp al, 51
-        jne .next
-        bswap ecx
-        mov edx, ecx
-.next:  movzx ecx, byte [rsi + 1]
-        lea rsi, [rsi + rcx + 2]
-        jmp .opt
-.done:  mov eax, [rdi + 58]     ; the address it offers or gives
-        cmp r8b, 2
-        je .offer
-        cmp r8b, 5
-        je .ack
-        cmp r8b, 6
-        jne .out
-        cmp r9d, [lx_dhsrv]     ; NAK: from the server asked, while an ask is out. Any
-        jne .out                ; machine on the network could say it, and then hand
-        mov cl, [lx_dhst]       ; out its own gateway
-        cmp cl, 2
-        je .nak
-        cmp cl, 4
-        jne .out
-.nak:   mov byte [lx_dhst], 1
-        jmp .ask
-.offer: cmp byte [lx_dhst], 1
-        jne .out                ; the first offer only
-        mov [lx_dhoff], eax
-        mov [lx_dhsrv], r9d
-        mov byte [lx_dhst], 2
-.ask:   mov dword [lx_dhwait], 2000
-        pop rbx
-        jmp dh_ask
-.ack:   cmp r9d, [lx_dhsrv]     ; from the server asked
-        jne .out
-        mov cl, [lx_dhst]
-        cmp cl, 2
-        je .yes
-        cmp cl, 4
-        jne .out
-.yes:   mov byte [lx_dhst], 3
-        mov ecx, [lx_dhmask]
-        mov [lx_mask], ecx
-        call dh_half            ; ask to keep it when half the lease is gone
-        jrcxz .due
-        add rcx, [lx_now]
-.due:   mov [lx_dhdue], rcx
-        cmp eax, [lx_me]
-        jne .new
-        cmp r10d, [lx_gw]
-        jne .new
-        mov [lx_dns], r11d
-        jmp .out                ; kept, as it was
-.new:   mov [lx_me], eax
-        mov [lx_gw], r10d
-        mov [lx_dns], r11d
-        lea rdi, [lx_line]
-        lea rsi, [dh_got]
-        call lx_cat
-        mov eax, [lx_me]
-        call lx_ip
-        lea rsi, [dh_gway]
-        call lx_cat
-        mov eax, [lx_gw]
-        call lx_ip
-        lea rsi, [dh_names]
-        call lx_cat
-        mov eax, [lx_dns]
-        call lx_ip
-        mov byte [rdi], 10
-        inc rdi
-        lea rsi, [lx_line]
-        mov rdx, rdi
-        sub rdx, rsi
-        call print
-        pop rbx
-        mov dword [lx_gwmac], -1        ; the gateway's MAC: everyone's, until it answers
-        mov word [lx_gwmac + 4], -1
-        lea rsi, [lx_gwmac]
-        mov edx, [lx_gw]
-        mov ecx, 1
-        jmp net_arpout
-.out:   pop rbx
-.r:     ret
-
-%ifdef TEST
-; net_test: feed net_ip4, tcp_rstok and dh_half what they must refuse or allow. CF if
-; one answers wrong. The old code took the frames with a 60-byte and a 16-byte header,
-; and later those with a wrong header checksum or version.
-net_test:
-        push rbx
-        push r13
-        lea rbx, [nt_frames]
-        mov r13d, nt_frames_n
-.f:     mov rdi, rbx
-        mov esi, 42
-        call net_ip4
-        setnc al
-        cmp al, [rbx + 56]      ; 1 when it is to be taken
-        jne .bad
-        test al, al
-        jz .nx
-        cmp ecx, 8              ; the UDP header alone
-        jne .bad
-.nx:    add rbx, 57
-        dec r13d
-        jnz .f
-        lea rbx, [nt_tcb]       ; a connection that waits for byte 1000
-        lea r13, [nt_tcp]
-        mov dword [rbx + TC_STATE], TS_EST
-        mov dword [rbx + TC_RCV], 1000
-        mov dword [r13 + 4], 0xE7030000         ; 999, as the wire has it
-        call tcp_rstok
-        je .bad
-        mov dword [r13 + 4], 0xE8030000         ; 1000
-        call tcp_rstok
-        jne .bad
-        mov dword [rbx + TC_STATE], TS_SYN      ; one that waits for its SYN's answer
-        mov dword [rbx + TC_NXT], 5000
-        mov dword [r13 + 8], 0x88130000         ; 5000
-        mov byte [r13 + 13], 4                  ; RST alone
-        call tcp_rstok
-        je .bad
-        mov byte [r13 + 13], 0x14               ; RST and ACK
-        call tcp_rstok
-        jne .bad
-        mov dword [r13 + 8], 0x87130000         ; 4999
-        call tcp_rstok
-        je .bad
-        xor edx, edx            ; a lease of 0: ask again in 30 s
-        call dh_half
-        cmp rcx, 30000
-        jne .bad
-        mov edx, -1             ; forever: never
-        call dh_half
-        test rcx, rcx
-        jnz .bad
-        mov edx, 7200           ; two hours: in one
-        call dh_half
-        cmp rcx, 3600000
-        jne .bad
-        lea rdi, [nt_dh]        ; DHCP answers from a server never asked: a NAK while
-        mov byte [rdi + 14], 0x45       ; the address is kept, then a NAK and an ACK
-        mov byte [rdi + 42], 2          ; while an ask is out. Nothing may change
-        mov eax, [lx_dhxid]
-        mov [rdi + 46], eax
-        mov dword [rdi + 278], 0x63538263
-        mov dword [rdi + 282], 0x36060135       ; 53, 1, NAK; 54, 4, 2.2.2.2;
-        mov byte [rdi + 286], 4                 ; 1, 4, 255.0.0.0; the end
-        mov dword [rdi + 287], 0x02020202
-        mov word [rdi + 291], 0x0401
-        mov dword [rdi + 293], 0x000000FF
-        mov byte [rdi + 297], 255
-        movzx eax, byte [lx_dhst]
+        ret
+.got:   push rdi
         push rax
-        push qword [lx_dhsrv]
-        mov r13d, [lx_mask]
-        mov dword [lx_dhsrv], 0x01010101
-        mov bl, 3
-        call .try
-        jne .dhbad
-        mov bl, 2
-        call .try
-        jne .dhbad
-        mov byte [nt_dh + 284], 5
-        call .try
-        jne .dhbad
+        mov rdi, rax
+        mov ecx, SK_SIZE / 8
+        xor eax, eax
+        cld
+        rep stosq
         pop rax
-        mov [lx_dhsrv], eax
-        pop rax
-        mov [lx_dhst], al
-        clc
-        jmp .out
-.dhbad: pop rax
-        mov [lx_dhsrv], eax
-        pop rax
-        mov [lx_dhst], al
-.bad:   stc
-.out:   pop r13
-        pop rbx
+        pop rdi
+.g:     inc dword [lx_skgen]    ; a number of its own, never 0
+        jz .g
+        mov ecx, [lx_skgen]
+        mov [rax + SK_GEN], ecx
+        mov dword [rax + SK_WANT], SW_NEW
         ret
-.try:   mov [lx_dhst], bl       ; one DHCP answer in state bl: ZF if nothing changed
-        lea rdi, [nt_dh]
-        mov esi, 300
-        push rbx
-        push r13
-        call dh_in
-        pop r13
-        pop rbx
-        cmp [lx_dhst], bl
-        jne .t
-        cmp [lx_mask], r13d
-.t:     ret
 
-; Frames for net_test, 42 bytes long: Ethernet, then an IPv4 header (its first byte,
-; its length, its flags, and what to flip in its checksum, made right here), then 57th
-; byte 1 when net_ip4 is to take it.
-%macro NTF 5
-        times 14 db 0
-        db %1, 0, (%2) >> 8, (%2) & 255, 0, 0, %3, 0
-%assign ntck ((%1) << 8) + (%2) + ((%3) << 8)
-%assign ntck (~((ntck & 0xFFFF) + (ntck >> 16)) & 0xFFFF) ^ (%4)
-        db 0, 0, ntck >> 8, ntck & 255  ; no TTL or protocol, then the checksum
-        times 30 db 0
-        db %5
-%endmacro
-nt_frames:
-        NTF 0x45, 28, 0, 0, 1           ; a UDP header and nothing else: taken
-        NTF 0x4F, 28, 0, 0, 0           ; a 60-byte header in a 28-byte packet
-        NTF 0x44, 28, 0, 0, 0           ; a 16-byte header
-        NTF 0x45, 28, 0x20, 0, 0        ; a piece of a bigger packet
-        NTF 0x45, 100, 0, 0, 0          ; longer than the frame
-        NTF 0x45, 28, 0, 0x100, 0       ; a wrong header checksum
-        NTF 0x65, 28, 0, 0, 0           ; IP version 6
-nt_frames_n equ ($ - nt_frames) / 57
-nt_ok:  db "linux: the network input checks are right", 10
-nt_ok_n equ $ - nt_ok
-nt_bad: db "linux: the network input checks are WRONG", 10
-nt_bad_n equ $ - nt_bad
-%endif
+; sk_in: channel eax is socket rbx's ring in, open at both ends. Changes rax rcx rdx.
+sk_in:  mov [rbx + SK_RX], eax
+        call sk_open
+        mov [rbx + SK_IN], rax
+        mov [rbx + SK_INN], ecx
+        lea rax, [lx_chans + rdx + CH_HEAD]
+        mov [rbx + SK_INC], rax
+        ret
+; sk_out: the same for its ring out.
+sk_out: mov [rbx + SK_TX], eax
+        call sk_open
+        mov [rbx + SK_OUT], rax
+        mov [rbx + SK_OUTN], ecx
+        lea rax, [lx_chans + rdx + CH_TAIL]
+        mov [rbx + SK_OUTC], rax
+        ret
+; sk_open: rax = where channel eax's bytes are, ecx = their room, edx = eax * 16
+sk_open:
+        call sk_ix
+        mov [lx_chtcb + rax], dl
+        mov ecx, eax
+        mov edx, eax
+        shl edx, 4
+        mov dword [lx_chans + rdx + CH_R], 1
+        mov dword [lx_chans + rdx + CH_W], 1
+        jmp chan_at
 
-; dh_half: edx = the lease in seconds, -1 for forever. rcx = when to ask to keep it,
-; in ms from now: half the lease, but never under 30 s (a lease of 0 would ask again
-; and again), and 0 for never.
-dh_half:
-        xor ecx, ecx
-        cmp edx, -1
+; sk_chs: socket rbx's channels, if it has any, are free again. Changes rax.
+sk_chs: cmp qword [rbx + SK_IN], 0
+        je .o
+        mov eax, [rbx + SK_RX]
+        call .ch
+        mov qword [rbx + SK_IN], 0
+.o:     cmp qword [rbx + SK_OUT], 0
         je .r
-        mov ecx, edx
-        cmp ecx, 60
-        jae .h
-        mov ecx, 60
-.h:     imul rcx, rcx, 500
-.r:     ret
+        mov eax, [rbx + SK_TX]
+        call .ch
+        mov qword [rbx + SK_OUT], 0
+.r:     jmp chan_sweep          ; big rings go back
+.ch:    mov byte [lx_chtcb + rax], 0
+        shl eax, 4
+        mov qword [lx_chans + rax + CH_R], 0    ; readers and writers
+        ret
+
+; sk_free: the tcpip brick has no connection for socket rbx, and no program has it: it
+; is free. Changes rax rcx rdx.
+sk_free:
+        call sk_chs
+        mov dword [rbx + SK_WANT], 0
+        cmp byte [lx_spon], 0
+        jne sk_spares           ; a spare may want its channels
+        ret
+
+; sk_spares: keep LK_SPARE sockets with two small rings each for connections that come
+; in, as many as there are channels for. Changes rax rcx rdx.
+sk_spares:
+        push rbx
+.again: lea rbx, [lx_socks]
+        xor edx, edx
+.c:     cmp dword [rbx + SK_WANT], SW_SPARE
+        jne .n
+        inc edx
+.n:     add rbx, SK_SIZE
+        cmp rbx, lx_socks + LK_SOCKS * SK_SIZE
+        jb .c
+        cmp edx, LK_SPARE
+        jae .r
+        call sk_new
+        test rax, rax
+        jz .r
+        mov rbx, rax
+        call chan_new
+        test eax, eax
+        js .no
+        call sk_in
+        call chan_new
+        test eax, eax
+        js .no
+        call sk_out
+        mov dword [rbx + SK_WANT], SW_SPARE
+        jmp .again
+.no:    call sk_chs
+        mov dword [rbx + SK_WANT], 0
+.r:     pop rbx
+        ret
+
+; sk_shut: no program has socket rbx: the tcpip brick sends what is in its ring out, then
+; ends the connection, and its LK_SEE frees the socket. Changes rax rcx rdx rsi rdi r8-r11.
+sk_shut:
+        or dword [rbx + SK_FLAGS], SO_GONE | SO_END
+        cmp qword [rbx + SK_IN], 0
+        je .o
+        mov eax, [rbx + SK_RX]
+        shl eax, 4
+        mov dword [lx_chans + rax + CH_R], 0    ; the program's ends
+.o:     cmp qword [rbx + SK_OUT], 0
+        je sk_look
+        mov eax, [rbx + SK_TX]
+        shl eax, 4
+        mov dword [lx_chans + rax + CH_W], 0
+        jmp sk_look
 
 ; lx_ip: write the address in eax, as the wire has it, at rdi as 10.0.2.15.
 ; Changes rax, rcx, rdx.
@@ -13527,1576 +13028,69 @@ lx_ip:  push rbx
 .r:     pop rbx
         ret
 
-; net_txbuf: rdi = room for the next frame out, or 0 while the card has every buffer.
-; A frame net_to found for this machine gets a place in the loop ring instead, or 0
-; while that is full. Changes rax.
-net_txbuf:
-        xor edi, edi
-        movzx eax, byte [lx_lo]
-        mov byte [lx_lo], 0
-        mov [lx_lotx], al
-        test eax, eax
-        jnz .lo
-        cmp dword [lx_txfree], 0
-        je .r
-        movzx eax, byte [lx_ntxw]
-        and eax, NET_TXBUFS - 1
-        shl eax, 11
-        lea rdi, [lx_ntx + rax]
-.r:     ret
-.lo:    cmp dword [lx_lon], LX_LOS
-        jae .r                  ; TCP sends it again (net_kick, after lx_lodo)
-        mov eax, [lx_low]
-        and eax, LX_LOS - 1
-        shl eax, 11
-        lea rdi, [lx_lobuf + rax]
-        ret
-
-; net_send: lend the card the frame from net_txbuf, edx bytes long, with WIRE.
-; Changes rax, rdx, rdi.
-net_send:
-        cmp byte [lx_lotx], 0
-        jne net_lo
-        push rsi
-        push r9
-        push r10
-        mov esi, edx
-        movzx eax, byte [lx_ntxw]
-        and eax, NET_TXBUFS - 1
-        shl eax, 11
-        lea rax, [lx_ntx + rax]
-        call phys
-        mov rdx, rax
-        mov edi, WIRE
-        call send
-        test eax, eax
-        jnz .r                  ; lost on a full queue, as a frame on a wire can be
-        inc byte [lx_ntxw]
-        dec dword [lx_txfree]
-.r:     pop r10
-        pop r9
-        pop rsi
-        ret
-
-; net_lo: the frame from net_txbuf, edx bytes long, is for this machine. It waits in
-; the loop ring; the next RESUME hands it to net_frame (lx_lodo).
-net_lo:
-        mov byte [lx_lotx], 0
-        mov eax, [lx_low]
-        and eax, LX_LOS - 1
-        mov [lx_lolen + rax * 4], edx
-        inc dword [lx_low]
-        inc dword [lx_lon]
-        cmp byte [lx_rpend], 0
-        jne .r
-        mov byte [lx_rpend], 1
-        push rsi
-        push r9
-        push r10
-        mov edi, RESUME
-        xor esi, esi
-        call send
-        pop r10
-        pop r9
-        pop rsi
-.r:     ret
-
-; lx_lodo: hand net_frame each frame in the loop ring, those there now: the answers
-; they make wait for the next RESUME. Then send what waited for room in it.
-lx_lodo:
-        push qword [lx_low]
-.f:     mov eax, [lx_lor]
-        cmp eax, [rsp]
-        je .done
-        and eax, LX_LOS - 1
-        mov esi, [lx_lolen + rax * 4]
-        shl eax, 11
-        lea rdi, [lx_lobuf + rax]
-        mov byte [lx_inlo], 1
-        call net_frame
-        mov byte [lx_inlo], 0
-        inc dword [lx_lor]
-        dec dword [lx_lon]
-        jmp .f
-.done:  pop rax
-        cmp byte [lx_txwait], 0
-        jne net_kick
-        ret
-
-; net_sum: add ecx bytes at rsi to the sum in eax, as the Internet checksum adds.
-; eax = the sum, in 16 bits. Changes rcx, rdx, rsi.
-net_sum:
-        sub ecx, 2
-        jb .odd
-        movzx edx, word [rsi]
-        add eax, edx
-        add rsi, 2
-        jmp net_sum
-.odd:   cmp ecx, -1
-        jne .fold
-        movzx edx, byte [rsi]
-        add eax, edx
-.fold:  mov edx, eax
-        shr edx, 16
-        movzx eax, ax
-        add eax, edx
-        cmp eax, 0xFFFF
-        ja .fold
-        ret
-
-; net_l4ok: is the checksum of the TCP or UDP segment at r9, ecx bytes, in the IPv4
-; packet at r8 right? CF when not. Keeps rcx, r8 and r9; changes rax, rdx and rsi.
-net_l4ok:
-        push rcx
-        mov eax, ecx            ; first what the sum covers with it: the length, the
-        xchg al, ah             ; protocol and both addresses
-        movzx edx, byte [r8 + 9]
-        shl edx, 8
-        add eax, edx
-        lea rsi, [r8 + 12]
-        mov ecx, 8
-        call net_sum
-        mov ecx, [rsp]
-        mov rsi, r9
-        call net_sum
-        pop rcx
-        cmp eax, 0xFFFF         ; a right one sums to all ones, and CF is clear
-        je .r
-        stc
-.r:     ret
-
-; net_tcpin: a TCP segment in the frame at rdi, esi bytes long. One whose checksum is
-; wrong was changed on the way, and is dropped.
-net_tcpin:
-        push rbx
-        push r12
-        push r13
-        push r14
-        push r15
-        call net_ip4
-        jc .out
-        call net_l4ok
-        jc .out
-        mov r12, r8             ; the IP header
-        mov r13, r9             ; the TCP header
-        mov r14d, ecx
-        movzx eax, byte [r13 + 12]
-        and eax, 0xF0           ; its length, in 4-byte words, above 4 bits kept free
-        shr eax, 2
-        cmp eax, 20
-        jb .out
-        lea r15, [r13 + rax]    ; the bytes
-        sub r14d, eax           ; how many
-        jb .out
-        mov eax, [r12 + 12]     ; from where
-        mov edx, [r13]          ; their port, then ours
-        lea rbx, [lx_tcbs]
-.f:     cmp dword [rbx + TC_STATE], TS_SYN
-        jb .n
-        cmp eax, [rbx + TC_RIP]
-        jne .n
-        cmp edx, [rbx + TC_RPORT]
-        je .got
-.n:     add rbx, TC_SIZE
-        lea rcx, [lx_tcbs + LX_TCBS * TC_SIZE]
-        cmp rbx, rcx
-        jb .f
-        movzx eax, byte [r13 + 13]
-        and eax, 0x16           ; SYN, RST, ACK
-        cmp eax, 2              ; a SYN alone: a socket may listen on that port
-        je .syn
-        cmp eax, 0x10           ; an ACK alone: it may answer our SYN, ACK
-        jne .rst
-        call tcp_accept
-        jc .out                 ; its listener's queue is full
-        test rbx, rbx
-        jnz .got                ; a new connection: this segment is its first
-.rst:   call tcp_rst            ; no connection of ours
-        jmp .out
-.syn:   call tcp_passive
-        jmp .out
-.got:   movzx eax, byte [r13 + 13]
-        test al, 4              ; RST: it is gone, if it is from the other end
-        jz .live
-        call tcp_rstok
-        je .reset
-        jmp .out                ; a guess at the ports: never mind it
-.live:  cmp dword [rbx + TC_STATE], TS_SYN
-        jne .est
-        and al, 0x12            ; SYN and ACK, for our SYN: connected
-        cmp al, 0x12
-        jne .out
-        mov eax, [r13 + 8]
-        bswap eax
-        cmp eax, [rbx + TC_NXT]
-        jne .out
-        mov [rbx + TC_UNA], eax
-        mov eax, [r13 + 4]
-        bswap eax
-        inc eax                 ; its SYN takes a number
-        mov [rbx + TC_RCV], eax
-        call tcp_oo0
-        call tcp_mss
-        cmp byte [lx_sackin], 0
-        je .nsk
-        or dword [rbx + TC_FLAGS], TF_SACK
-.nsk:   mov al, [lx_wsin]       ; it scales windows too: from now on both ends do
-        test al, al
-        jz .nows
-        dec al
-        mov [rbx + TC_FLAGS + 3], al
-        mov byte [rbx + TC_FLAGS + 2], LX_WS
-.nows:  mov dword [rbx + TC_STATE], TS_EST
-        call tcp_heard
-        mov dword [rbx + TC_TRIES], 0
-        mov qword [rbx + TC_DUE], 0
-        movzx eax, word [r13 + 14]
-        xchg al, ah
-        mov [rbx + TC_WND], eax
-        call tcp_ack
-        call tcp_out            ; what the program wrote while it waited
-        call lx_wake
-        jmp .out
-.reset: mov eax, 104            ; ECONNRESET
-        cmp dword [rbx + TC_STATE], TS_SYN
-        jne .fail
-        mov al, 111             ; ECONNREFUSED
-.fail:  call tcp_fail
-        jmp .out
-.est:   call tcp_heard          ; it is there: ask again only after a quiet minute
-        test al, 0x10           ; an ACK: bytes the other end has
-        jz .data
-        mov eax, [r13 + 8]
-        bswap eax
-        mov ecx, eax
-        sub ecx, [rbx + TC_UNA] ; new to us
-        jz .dup
-        mov edx, [rbx + TC_NXT]
-        sub edx, [rbx + TC_UNA]
-        cmp ecx, edx
-        ja .wnd                 ; past what we sent
-        mov [rbx + TC_UNA], eax
-        mov eax, [rbx + TC_TX]
-        shl eax, 4
-        mov edx, [lx_chans + rax + CH_TAIL]
-        sub edx, [lx_chans + rax + CH_HEAD]
-        cmp ecx, edx
-        cmova ecx, edx          ; our FIN takes a number, but no byte
-        add [lx_chans + rax + CH_HEAD], ecx
-        mov dword [rbx + TC_TRIES], 0
-        mov qword [rbx + TC_DUE], 0
-        call tcp_grow
-        call lx_wake            ; a writer may wait for room
-        jmp .wnd
-.dup:   test r14d, r14d
-        jnz .wnd
-        test byte [r13 + 13], 3 ; a SYN or FIN is no sign of loss
-        jnz .wnd
-        mov eax, [rbx + TC_NXT]
-        cmp eax, [rbx + TC_UNA]
-        je .wnd                 ; nothing is out
-        call tcp_dup
-.wnd:   movzx eax, word [r13 + 14]
-        xchg al, ah
-        movzx ecx, byte [rbx + TC_FLAGS + 3]    ; its scale, 0 if none was agreed
-        shl eax, cl
-        mov [rbx + TC_WND], eax
-        test eax, eax           ; a shut window, said by a peer that answers: it is
-        jnz .data               ; there, so keep asking at the slowest pace and do
-        cmp dword [rbx + TC_TRIES], 5   ; not give the connection up (an ssh stopped
-        jbe .data                       ; with Ctrl-S once lost it after two minutes)
-        mov dword [rbx + TC_TRIES], 5
-.data:  mov eax, [r13 + 4]
-        bswap eax
-        mov ecx, [rbx + TC_RCV]
-        sub ecx, eax            ; bytes of it we have already
-        js .gap                 ; it starts past a gap: keep it for when the gap fills
-        cmp ecx, r14d
-        jae .fin                ; nothing new
-        lea rsi, [r15 + rcx]
-        mov edx, r14d
-        sub edx, ecx
-        mov ecx, [rbx + TC_RX]
-        mov eax, ecx
-        shl eax, 4
-        cmp dword [lx_chans + rax + CH_R], 0
-        je .drop                ; the program has closed it: keep nothing
-        call chan_put           ; what does not fit was past our window
-        add [rbx + TC_RCV], eax
-        call tcp_oojoin
-        call lx_wake
-        jmp .fin
-.drop:  add [rbx + TC_RCV], edx
-.fin:   test byte [r13 + 13], 1 ; FIN: no more bytes come
-        jz .ack
-        mov eax, [r13 + 4]
-        bswap eax
-        add eax, r14d
-        cmp eax, [rbx + TC_RCV]
-        jne .ack                ; bytes before it are missing, or it came before
-        inc dword [rbx + TC_RCV]
-        mov eax, [rbx + TC_RX]
-        shl eax, 4
-        mov dword [lx_chans + rax + CH_W], 0    ; reads now end
-        call lx_wake
-.ack:   test r14d, r14d         ; bytes or a FIN, new or not: say what we have
-        jnz .send
-        test byte [r13 + 13], 1
-        jz .more
-.send:  call tcp_ack
-.more:  call tcp_out
-        call tcp_done
-.out:   pop r15
-        pop r14
-        pop r13
-        pop r12
-        pop rbx
-        ret
-.gap:   call tcp_ookeep
-        jmp .ack
-
-; Bytes that come after a gap are kept, not dropped: one lost segment used to cost every
-; segment after it, which the other end then sent again one at a time. They go into the
-; channel in where they belong, past its tail. lx_oos notes up to LX_OON stretches kept
-; per connection: each its first number and the number after its last (equal: none),
-; then which stretch changed last. A segment that touches stretches joins them; one that
-; finds no free place is dropped. When a gap fills, the channel's tail jumps over the
-; stretch behind it. An answer names up to three stretches (SACK), the newest first, so
-; the other end sends only what is missing.
-
-; tcp_oop: rdx = the stretches of connection rbx. Changes nothing else.
-tcp_oop:
-        mov rdx, rbx
-        sub rdx, lx_tcbs
-        shr rdx, 6
-        imul rdx, rdx, LX_OOSZ
-        add rdx, lx_oos
-        ret
-
-; tcp_oo0: connection rbx starts: nothing is kept. Changes nothing else.
-tcp_oo0:
-        push rax
-        push rcx
-        push rdx
-        push rdi
-        call tcp_oop
-        mov rdi, rdx
-        mov ecx, LX_OOSZ / 8
-        xor eax, eax
-        cld
-        rep stosq
-        pop rdi
-        pop rdx
-        pop rcx
-        pop rax
-        ret
-
-; tcp_ookeep: a segment for connection rbx that starts past a gap: r13 = its TCP header,
-; r15 = its bytes, r14d = how many. Changes rax, rcx, rdx, rsi, rdi, r8-r11.
-tcp_ookeep:
-        test r14d, r14d
-        jz .r
-        mov ecx, [rbx + TC_RX]
-        shl ecx, 4
-        cmp dword [lx_chans + rcx + CH_R], 0
-        je .r                   ; the program has closed it
-        mov r8d, [lx_chans + rcx + CH_HEAD]
-        sub r8d, [lx_chans + rcx + CH_TAIL]
-        mov ecx, [rbx + TC_RX]
-        call chan_at
-        lea eax, [r8 + rcx]     ; the channel's room
-        mov r10d, [r13 + 4]
-        bswap r10d              ; the segment's first number
-        mov r8d, r10d
-        sub r8d, [rbx + TC_RCV] ; how far past the tail it goes
-        lea edx, [r8 + r14]
-        cmp edx, eax
-        ja .r                   ; past our window
-        lea r11d, [r10 + r14]   ; the number after its last
-        call tcp_oop
-        mov r9, rdx
-        xor ecx, ecx
-.i:     mov eax, [r9 + rcx * 8] ; every stretch it touches joins it
-        mov edx, [r9 + rcx * 8 + 4]
-        cmp eax, edx
-        je .ni
-        mov esi, edx
-        sub esi, r10d
-        js .ni                  ; it starts past this stretch's end
-        mov esi, r11d
-        sub esi, eax
-        js .ni                  ; it ends before this stretch starts
-        mov esi, r10d
-        sub esi, eax
-        js .i1
-        mov r10d, eax           ; the stretch starts earlier
-.i1:    mov esi, r11d
-        sub esi, edx
-        jns .i2
-        mov r11d, edx           ; the stretch ends later
-.i2:    mov qword [r9 + rcx * 8], 0
-.ni:    inc ecx
-        cmp ecx, LX_OON
-        jb .i
-        xor ecx, ecx
-.f:     mov eax, [r9 + rcx * 8] ; a free place for what it is now
-        cmp eax, [r9 + rcx * 8 + 4]
-        je .put
-        inc ecx
-        cmp ecx, LX_OON
-        jb .f
-        jmp .r                  ; none: it comes again later
-.put:   mov [r9 + rcx * 8], r10d
-        mov [r9 + rcx * 8 + 4], r11d
-        mov [r9 + LX_OON * 8], ecx
-        mov ecx, [rbx + TC_RX]  ; copy it to where it belongs in the ring
-        mov eax, ecx
-        shl eax, 4
-        add r8d, [lx_chans + rax + CH_TAIL]
-        mov r9d, r8d
-        call chan_at
-        mov rdi, rax
-        lea r8d, [rcx - 1]
-        and r8d, r9d
-        mov eax, r14d
-        sub ecx, r8d            ; up to the ring's end, then from its start
-        cmp ecx, eax
-        cmova ecx, eax
-        sub eax, ecx
-        mov rsi, r15
-        push rdi
-        add rdi, r8
-        cld
-        rep movsb
-        pop rdi
-        mov ecx, eax
-        rep movsb
-.r:     ret
-
-; tcp_oojoin: bytes came in order for connection rbx. Each stretch they reach is taken
-; in: the tail and TC_RCV jump to its end. Changes rax, rcx, rdx, r9.
-tcp_oojoin:
-        push r8
-        call tcp_oop
-        mov r9, rdx
-.again: xor r8d, r8d
-.i:     mov eax, [r9 + r8 * 8]
-        mov edx, [r9 + r8 * 8 + 4]
-        cmp eax, edx
-        je .n
-        mov ecx, [rbx + TC_RCV]
-        sub eax, ecx
-        jg .n                   ; a gap before it is still there
-        mov qword [r9 + r8 * 8], 0
-        sub edx, ecx            ; the bytes of it that are new
-        jle .n
-        add [rbx + TC_RCV], edx
-        mov ecx, [rbx + TC_RX]
-        shl ecx, 4
-        add [lx_chans + rcx + CH_TAIL], edx
-        jmp .again
-.n:     inc r8d
-        cmp r8d, LX_OON
-        jb .i
-        pop r8
-        ret
-
-; tcp_lsn: rbx = the socket that listens on the port of the segment at r13, or 0. One
-; bound to 127.0.0.1 hears only this machine. Changes rcx, rdx.
-tcp_lsn:
-        mov dx, [r13 + 2]       ; our port
-        lea rbx, [lx_tcbs]
-.f:     cmp dword [rbx + TC_STATE], TS_LSN
-        jne .n
-        cmp dx, [rbx + TC_LPORT]
-        jne .n
-        test byte [rbx + TC_FLAGS], TF_LOCAL
-        jz .r                   ; not one bound to 127.0.0.1,
-        cmp byte [lx_inlo], 0
-        jne .r                  ; or it is, and this came from this machine
-.n:     add rbx, TC_SIZE
-        lea rcx, [lx_tcbs + LX_TCBS * TC_SIZE]
-        cmp rbx, rcx
-        jb .f
-        xor ebx, ebx
-.r:     ret
-
-; tcp_passive: a SYN that found no connection (r12, r13, r14 as in net_tcpin). If a
-; socket listens on its port with room in its queue, a SYN, ACK answers it; with its
-; queue full, nothing does, as on Linux, and the client sends its SYN again; with no
-; socket, a reset does. Nothing is kept: the SYN, ACK's number is a cookie (tcp_cookie), and the ACK
-; that comes back makes the connection (tcp_accept). So SYNs from forged addresses,
-; which never come back, fill no table (SYN cookies, RFC 4987).
-tcp_passive:
-        push rbx
-        call tcp_lsn
-        test rbx, rbx
-        jz .rst
-        imul eax, [rbx + TC_RX], LS_SIZE
-        cmp dword [lx_lsn + rax + LS_N], LS_MAX
-        jae .out                ; its queue is full
-        lea rbx, [lx_tcbrst]    ; the answer, made in the spare connection
-        mov eax, [r12 + 12]
-        mov [rbx + TC_RIP], eax
-        mov eax, [r13]          ; their port, then ours
-        mov [rbx + TC_RPORT], eax
-        mov dword [rbx + TC_RX], 0
-        mov dword [rbx + TC_TX], 0
-        mov edi, [r13 + 4]
-        bswap edi               ; their first number
-        lea eax, [rdi + 1]      ; its SYN takes a number
-        mov [rbx + TC_RCV], eax
-        call tcp_oo0
-        mov dword [rbx + TC_MSS], 536
-        call tcp_mss
-        mov eax, [rbx + TC_MSS] ; the MSS index: the biggest in tcp_msss it may take
-        xor edx, edx
-.m:     cmp edx, 3
-        je .c
-        cmp ax, [tcp_msss + rdx * 2 + 2]
-        jb .c
-        inc edx
-        jmp .m
-.c:     mov rsi, [lx_now]
-        shr rsi, 16             ; the time slot, 65.5 s
-        call tcp_cookie
-        mov [rbx + TC_UNA], eax
-        mov r8d, 0x12           ; SYN, ACK
-        xor r9d, r9d
-        xor r10d, r10d
-        call tcp_send
-        jmp .out
-.rst:   call tcp_rst
-.out:   pop rbx
-        ret
-
-; tcp_accept: an ACK alone that found no connection (r12, r13, r14 as in net_tcpin).
-; If its number less one is a cookie from this time slot or the last one, and a socket
-; listens on its port with room in its queue, it makes a new connection, connected,
-; that waits for accept. rbx = the connection, or 0; CF when the queue was full: then
-; the segment is dropped, as on Linux, and the client sends it again.
-tcp_accept:
-        push r15
-        call tcp_lsn
-        test rbx, rbx
-        jz .out
-        imul r15d, [rbx + TC_RX], LS_SIZE
-        add r15, lx_lsn
-        cmp dword [r15 + LS_N], LS_MAX
-        jae .full
-        mov edi, [r13 + 4]
-        bswap edi
-        dec edi                 ; their first number
-        mov eax, [r13 + 8]
-        bswap eax
-        dec eax                 ; the cookie, if it is one
-        mov edx, eax
-        shr edx, 28
-        and edx, 3              ; its MSS index
-        mov rsi, [lx_now]
-        shr rsi, 16             ; this time slot,
-        mov ecx, esi
-        shl ecx, 30
-        xor ecx, eax
-        shr ecx, 30
-        jz .slot
-        dec esi                 ; or the last one
-        mov ecx, esi
-        shl ecx, 30
-        xor ecx, eax
-        shr ecx, 30
-        jnz .no
-.slot:  push rax
-        call tcp_cookie
-        pop rcx
-        cmp eax, ecx
-        jne .no
-        lea esi, [rcx + 1]      ; our SYN took a number
-        call tcp_new            ; keeps rsi, rdx and rdi
-        test rax, rax
-        jz .no
-        mov rbx, rax
-        mov eax, [r12 + 12]
-        mov [rbx + TC_RIP], eax
-        mov eax, [r13]          ; their port, then ours
-        mov [rbx + TC_RPORT], eax
-        mov [rbx + TC_UNA], esi
-        mov [rbx + TC_NXT], esi
-        inc edi                 ; their SYN took a number
-        mov [rbx + TC_RCV], edi
-        call tcp_oo0
-        mov word [rbx + TC_FLAGS + 2], 0        ; a SYN, ACK by cookie agrees no window scale
-        add edi, 0xFFFF         ; the room our SYN, ACK told of
-        mov [rbx + TC_EDGE], edi
-        movzx eax, word [tcp_msss + rdx * 2]
-        mov [rbx + TC_MSS], eax
-        call chan_new           ; in
-        test eax, eax
-        js .free
-        mov [rbx + TC_RX], eax
-        shl eax, 4
-        mov dword [lx_chans + rax + CH_R], 1
-        mov dword [lx_chans + rax + CH_W], 1
-        call chan_new           ; out
-        test eax, eax
-        js .undo
-        mov [rbx + TC_TX], eax
-        shl eax, 4
-        mov dword [lx_chans + rax + CH_R], 1
-        mov dword [lx_chans + rax + CH_W], 1
-        mov eax, FT_SOCK        ; its file, for accept to hand out
-        call lx_fnew
-        test rax, rax
-        jz .undo2
-        mov ecx, [rbx + TC_RX]
-        mov [rax + F_A], rcx
-        mov edx, [rbx + TC_TX]
-        mov [rax + F_B], rdx
-        mov r8, rbx
-        sub r8, lx_tcbs
-        shr r8d, 6
-        inc r8d
-        mov [rax + F_TCB], r8d
-        mov [lx_chtcb + rcx], r8b
-        mov [lx_chtcb + rdx], r8b
-        mov ecx, [r15 + LS_N]
-        mov [r15 + LS_Q + rcx * 8], rax
-        inc dword [r15 + LS_N]
-        mov dword [rbx + TC_STATE], TS_EST
-        call lx_wake            ; accept may wait
-        jmp .out
-.undo2: mov eax, [rbx + TC_TX]
-        shl eax, 4
-        mov qword [lx_chans + rax + CH_R], 0
-.undo:  mov eax, [rbx + TC_RX]
-        shl eax, 4
-        mov qword [lx_chans + rax + CH_R], 0
-.free:  mov dword [rbx + TC_STATE], 0
-.no:    xor ebx, ebx
-.out:   pop r15
-        clc
-        ret
-.full:  xor ebx, ebx
-        pop r15
-        stc
-        ret
-
-tcp_msss:       dw 536, 1300, 1440, 1460        ; the MSS a cookie can say, as Linux's
-
-; tcp_cookie: eax = our first number for a connection from the address at [r12 + 12],
-; the ports at [r13], their first number edi, time slot esi and MSS index edx (0-3).
-; It is the slot's low 2 bits, the index, then 28 bits of SipHash-2-4 of all of them,
-; keyed by a secret made at the first use: someone who never sees our SYN, ACK guesses
-; it 1 time in 2^28. Changes rcx.
-tcp_cookie:
-        push rdx
-        push r8
-        push r9
-        push r10
-        push r11
-        mov rax, [lx_ckey]
-        or rax, [lx_ckey + 8]
-        jnz .k
-        call lx_rdrand
-        mov [lx_ckey], rax
-        call lx_rdrand
-        mov [lx_ckey + 8], rax
-        mov rdx, [rsp + 32]     ; lx_rdrand changed it
-.k:     mov r8, 0x736f6d6570736575      ; SipHash's four words, from the secret
-        xor r8, [lx_ckey]
-        mov r9, 0x646f72616e646f6d
-        xor r9, [lx_ckey + 8]
-        mov r10, 0x6c7967656e657261
-        xor r10, [lx_ckey]
-        mov r11, 0x7465646279746573
-        xor r11, [lx_ckey + 8]
-        mov eax, [r13]          ; the ports, then the address
-        shl rax, 32
-        mov ecx, [r12 + 12]
-        or rax, rcx
-        call .eat
-        lea eax, [rsi * 4 + rdx]        ; the slot and the index, then their number
-        shl rax, 32
-        mov ecx, edi
-        or rax, rcx
-        call .eat
-        mov rax, 16 << 56       ; the length, 16 bytes
-        call .eat
-        xor r10, 0xFF
-        call .round
-        call .round
-        call .round
-        call .round
-        xor r8, r9
-        xor r8, r10
-        xor r8, r11
-        mov eax, esi
-        shl eax, 2
-        or eax, edx
-        shl eax, 28
-        and r8d, 0x0FFFFFFF
-        or eax, r8d
-        pop r11
-        pop r10
-        pop r9
-        pop r8
-        pop rdx
-        ret
-.eat:   xor r11, rax            ; one 8-byte word
-        call .round
-        call .round
-        xor r8, rax
-        ret
-.round: add r8, r9
-        rol r9, 13
-        xor r9, r8
-        rol r8, 32
-        add r10, r11
-        rol r11, 16
-        xor r11, r10
-        add r8, r11
-        rol r11, 21
-        xor r11, r8
-        add r10, r9
-        rol r9, 17
-        xor r9, r10
-        rol r10, 32
-        ret
-
-; tcp_rstok: may the RST in the TCP header at r13 end the connection at rbx? ZF when
-; it may: its number is the next one we wait for, or, while we wait for the answer to
-; our SYN, it answers it (ACK of our number). Anyone who can guess the ports and
-; addresses could send one with any number (RFC 5961). Changes rax.
-tcp_rstok:
-        cmp dword [rbx + TC_STATE], TS_SYN
-        je .syn
-        mov eax, [r13 + 4]
-        bswap eax
-        cmp eax, [rbx + TC_RCV]
-        ret
-.syn:   test byte [r13 + 13], 0x10
-        jnz .ack
-        or eax, 1               ; ZF clear: an RST with no ACK says nothing
-        ret
-.ack:   mov eax, [r13 + 8]
-        bswap eax
-        cmp eax, [rbx + TC_NXT]
-        ret
-
-; tcp_mss: take the most bytes per segment from the options of the SYN at r13, and note
-; its window scale in lx_wsin (0 if it gave none).
-tcp_mss:
-        mov byte [lx_wsin], 0
-        mov byte [lx_sackin], 0
-        movzx ecx, byte [r13 + 12]
-        and ecx, 0xF0
-        shr ecx, 2
-        lea rsi, [r13 + 20]
-        lea rdx, [r13 + rcx]
-.o:     cmp rsi, rdx
-        jae .r
-        movzx eax, byte [rsi]
-        test eax, eax           ; the end
-        jz .r
-        cmp eax, 1              ; nothing, for alignment
-        jne .k
-        inc rsi
-        jmp .o
-.k:     cmp eax, 3              ; its window scale: kept + 1 for whoever asked for one
-        jne .m
-        mov al, [rsi + 2]
-        cmp al, 14
-        jbe .ws
-        mov al, 14
-.ws:    inc al
-        mov [lx_wsin], al
-        jmp .skip
-.m:     cmp eax, 4              ; it reads which bytes past a gap we have (SACK)
-        jne .m2
-        mov byte [lx_sackin], 1
-        jmp .skip
-.m2:    cmp eax, 2              ; MSS
-        jne .skip
-        movzx eax, word [rsi + 2]
-        xchg al, ah
-        cmp eax, 64
-        jb .r
-        cmp eax, 1460
-        jbe .set
-        mov eax, 1460
-.set:   mov [rbx + TC_MSS], eax
-        jmp .skip
-.r:     ret
-.skip:  movzx eax, byte [rsi + 1]
-        test eax, eax
-        jz .r
-        add rsi, rax
-        jmp .o
-
-; tcp_rst: answer the segment at r12 (IP) and r13 (TCP), r14d bytes, with a reset.
-tcp_rst:
-        movzx eax, byte [r13 + 13]
-        test al, 4              ; never a reset for a reset
-        jnz .r
-        push rbx
-        lea rbx, [lx_tcbrst]
-        mov ecx, [r12 + 12]
-        mov [rbx + TC_RIP], ecx
-        mov ecx, [r13]
-        mov [rbx + TC_RPORT], ecx       ; their port, then ours
-        mov dword [rbx + TC_RX], 0
-        mov dword [rbx + TC_TX], 0
-        mov r8d, 4              ; RST
-        test al, 0x10
-        jz .noack
-        mov ecx, [r13 + 8]      ; with an ACK: our number is the one it expects
-        bswap ecx
-        mov [rbx + TC_UNA], ecx
-        mov dword [rbx + TC_RCV], 0     ; and no ACK, so 0 where it goes, not one
-        jmp .s                          ; from the last reset
-.noack: mov dword [rbx + TC_UNA], 0
-        mov ecx, [r13 + 4]      ; without: ack all it sent
-        bswap ecx
-        add ecx, r14d
-        test al, 2
-        jz .f
-        inc ecx
-.f:     test al, 1
-        jz .a
-        inc ecx
-.a:     mov [rbx + TC_RCV], ecx
-        mov r8d, 0x14           ; RST, ACK
-.s:     xor r9d, r9d
-        xor r10d, r10d
-        call tcp_send
-        pop rbx
-.r:     ret
-
-; tcp_send: send connection rbx a segment: r8d = its flags, r9d = how many bytes, taken
-; from its channel out r10d bytes past the first one not acked, whose number it gets.
-; eax = 1 if it went, 0 if no buffer was free.
-tcp_send:
-        push r12
-        mov eax, [rbx + TC_RIP]
-        call net_to
-        mov r12, rsi            ; to which MAC
-        call net_txbuf
-        test rdi, rdi
-        jnz .go
-        or dword [rbx + TC_FLAGS], TF_ACK
-        mov byte [lx_txwait], 1 ; SENT sends it again (net_kick)
-        xor eax, eax
-        jmp .r
-.go:    mov rsi, r12
-        mov ax, 0x0008
-        call net_eth            ; IPv4
-        mov r12, rdi            ; the IP header
-        lea r11d, [r9 + 20]     ; the TCP length
-        test r8b, 2
-        jz .sk
-        add r11d, 4             ; a SYN tells our MSS,
-        test r8b, 0x10
-        jnz .ip
-        add r11d, 8             ; and one we open, that we scale our window and that
-        jmp .ip                 ; we can say which bytes past a gap we have
-.sk:    call tcp_sackq          ; an answer with no bytes names the stretch kept
-        add r11d, eax
-.ip:    lea eax, [r11 + 20]
-        xchg al, ah
-        shl eax, 16
-        or eax, 0x45            ; IPv4, a 20-byte header, then the length
-        mov [r12], eax
-        mov dword [r12 + 4], 0x00400000 ; no number, do not fragment
-        mov dword [r12 + 8], 0x0640     ; TTL 64, TCP, then the checksum
-        mov eax, [rbx + TC_RIP] ; to 127.x.x.x: from that address too, as on Linux
-        cmp al, 127
-        je .src
-        mov eax, [lx_me]
-.src:   mov [r12 + 12], eax
-        mov eax, [rbx + TC_RIP]
-        mov [r12 + 16], eax
-        mov rsi, r12
-        mov ecx, 20
-        xor eax, eax
-        call net_sum
-        not eax
-        mov [r12 + 10], ax
-        lea rdi, [r12 + 20]     ; the TCP header
-        mov eax, [rbx + TC_RPORT]
-        rol eax, 16             ; our port, then theirs
-        mov [rdi], eax
-        mov eax, [rbx + TC_UNA]
-        add eax, r10d
-        bswap eax
-        mov [rdi + 4], eax
-        mov eax, [rbx + TC_RCV]
-        bswap eax
-        mov [rdi + 8], eax
-        mov eax, 5 << 4         ; the header's length in dwords, then the flags
-        test r8b, 2
-        jz .sk2
-        mov eax, 6 << 4
-        mov dword [rdi + 20], 0xB4050402        ; MSS 1460
-        test r8b, 0x10
-        jnz .fl
-        mov eax, 8 << 4
-        mov dword [rdi + 24], 0x00030301 | (LX_WS << 24)        ; nothing, then the scale
-        mov dword [rdi + 28], 0x02040101                        ; nothing twice, then SACK
-        jmp .fl
-.sk2:   call tcp_sackq
-        test eax, eax
-        jnz .sk3
-        mov eax, 5 << 4
-        jmp .fl
-.sk3:   push rdx
-        push rcx
-        push rsi
-        push r8
-        lea ecx, [rax - 2]      ; nothing twice, then SACK and its length
-        shl ecx, 24
-        or ecx, 0x00050101
-        mov [rdi + 20], ecx
-        lea esi, [rax - 4]
-        shr esi, 3              ; how many stretches it names
-        lea r8, [rdi + 24]
-        call tcp_oop
-        mov ecx, [rdx + LX_OON * 8]
-        call tcp_sackb          ; the one that changed last comes first
-        xor ecx, ecx
-.sk4:   cmp ecx, [rdx + LX_OON * 8]
-        je .sk6
-        call tcp_sackb
-.sk6:   inc ecx
-        cmp ecx, LX_OON
-        jb .sk4
-        mov rax, r8
-        sub rax, rdi            ; the header's bytes: its dwords go in the high half
-        shl eax, 2
-        pop r8
-        pop rsi
-        pop rcx
-        pop rdx
-.fl:    mov ecx, r8d
-        shl ecx, 8
-        or eax, ecx
-        mov [rdi + 12], ax
-        call tcp_window
-        xchg al, ah
-        mov [rdi + 14], ax
-        mov dword [rdi + 16], 0 ; the checksum, nothing urgent
-        movzx eax, byte [rdi + 12]
-        shr eax, 2
-        add rdi, rax
-        call tcp_peek           ; the bytes
-        mov eax, r11d           ; the checksum covers both addresses, TCP and the length
-        xchg al, ah
-        add eax, 0x0600
-        lea rsi, [r12 + 12]
-        mov ecx, 8
-        call net_sum
-        lea rsi, [r12 + 20]
-        mov ecx, r11d
-        call net_sum
-        not eax
-        mov [r12 + 36], ax
-        lea edx, [r11 + 34]     ; Ethernet, IP, TCP
-        call net_send
-        mov eax, 1
-.r:     pop r12
-        ret
-
-; tcp_sackq: eax = the bytes of SACK option a segment of r9d bytes for connection rbx
-; takes: 0 if it has bytes, the other end does not read the option, or no stretch past
-; a gap is kept; else 4 and 8 for each stretch, up to three. Changes nothing else.
-tcp_sackq:
-        xor eax, eax
-        test r9d, r9d
-        jnz .r
-        push rdx
-        push rcx
-        push rsi
-        lea rdx, [lx_tcbrst]
-        cmp rbx, rdx
-        je .p
-        test dword [rbx + TC_FLAGS], TF_SACK
-        jz .p
-        call tcp_oop
-        xor ecx, ecx
-.n:     mov esi, [rdx + rcx * 8]
-        cmp esi, [rdx + rcx * 8 + 4]
-        je .e
-        inc eax
-.e:     inc ecx
-        cmp ecx, LX_OON
-        jb .n
-        cmp eax, 3
-        jbe .c
-        mov eax, 3
-.c:     test eax, eax
-        jz .p
-        lea eax, [rax * 8 + 4]
-.p:     pop rsi
-        pop rcx
-        pop rdx
-.r:     ret
-
-; tcp_sackb: write stretch ecx of the table at rdx to r8, if it is kept and esi more may
-; go: r8 moves on and esi counts down. Changes eax.
-tcp_sackb:
-        test esi, esi
-        jz .r
-        mov eax, [rdx + rcx * 8]
-        cmp eax, [rdx + rcx * 8 + 4]
-        je .r
-        bswap eax
-        mov [r8], eax
-        mov eax, [rdx + rcx * 8 + 4]
-        bswap eax
-        mov [r8 + 4], eax
-        add r8, 8
-        dec esi
-.r:     ret
-
-; tcp_window: eax = the window to offer connection rbx: the room in its channel in.
-; Once both ends said they scale windows, the number is the room / 32 (TC_FLAGS + 2 has
-; our shift), so a 2 MiB ring can say all its room.
-tcp_window:
-        push rdx
-        mov eax, 0xFFFF         ; a SYN, ACK by cookie (or a reset) has no channel yet:
-        xor ecx, ecx
-        lea rdx, [lx_tcbrst]    ; it offers what a new connection's channel has
-        cmp rbx, rdx
-        je .w
-        mov ecx, [rbx + TC_RX]
-        call chan_at
-        mov eax, [rbx + TC_RX]
-        shl eax, 4
-        add ecx, [lx_chans + rax + CH_HEAD]
-        sub ecx, [lx_chans + rax + CH_TAIL]
-        mov eax, ecx            ; the room
-        movzx ecx, byte [rbx + TC_FLAGS + 2]
-        shr eax, cl
-        cmp eax, 0xFFFF
-        jbe .w
-        mov eax, 0xFFFF
-.w:     mov edx, eax
-        shl edx, cl
-        add edx, [rbx + TC_RCV]
-        mov [rbx + TC_EDGE], edx
-        pop rdx
-        ret
-
-; tcp_peek: copy r9d bytes of connection rbx's channel out, from r10d bytes past its
-; first, to rdi. They stay there until acked.
-tcp_peek:
-        mov ecx, [rbx + TC_TX]
-        mov eax, ecx
-        shl eax, 4
-        mov edx, [lx_chans + rax + CH_HEAD]
-        add edx, r10d
-        call chan_at            ; the ring, and its size
-        mov rsi, rax
-        lea eax, [rcx - 1]
-        and edx, eax
-        sub ecx, edx            ; up to the ring's end, then from its start
-        cmp ecx, r9d
-        cmova ecx, r9d
-        mov eax, r9d
-        sub eax, ecx
-        push rsi
-        add rsi, rdx
-        rep movsb
-        pop rsi
-        mov ecx, eax
-        rep movsb
-        ret
-
-; tcp_ack: tell connection rbx what has come in, and how much room is left.
-tcp_ack:
-        mov r8d, 0x10
-        xor r9d, r9d
-        mov r10d, [rbx + TC_NXT]
-        sub r10d, [rbx + TC_UNA]
-        jmp tcp_send
-
-; tcp_syn: ask to connect, again if need be.
-tcp_syn:
-        mov r8d, 2
-        xor r9d, r9d
-        xor r10d, r10d
-        call tcp_send
-        jmp tcp_arm
-
-; tcp_out: send what connection rbx may send now: bytes waiting in its channel out,
-; as far as the other end has room, then a FIN once the program has closed it.
-tcp_out:
-        cmp dword [rbx + TC_STATE], TS_EST
-        jne .r
-        push r12
-.more:  test dword [rbx + TC_FLAGS], TF_FIN
-        jnz .arm                ; nothing can follow the FIN
-        mov eax, [rbx + TC_TX]
-        shl eax, 4
-        mov r12d, [lx_chans + rax + CH_TAIL]
-        sub r12d, [lx_chans + rax + CH_HEAD]    ; bytes not acked
-        mov r10d, [rbx + TC_NXT]
-        sub r10d, [rbx + TC_UNA]                ; of them sent
-        mov r9d, r12d
-        sub r9d, r10d                           ; not sent yet
-        jz .fin
-        mov eax, [rbx + TC_WND]
-        call tcp_ix
-        cmp eax, [lx_cwnd + rdx*4]
-        cmova eax, [lx_cwnd + rdx*4]            ; no more than the network took so far
-        sub eax, r10d                           ; the room it has left
-        jbe .arm
-        cmp r9d, eax
-        cmova r9d, eax
-        cmp r9d, [rbx + TC_MSS]
-        cmova r9d, [rbx + TC_MSS]
-        mov r8d, 0x18           ; PSH, ACK
-        call tcp_send
-        test eax, eax
-        jz .arm                 ; no buffer: net_kick goes on
-        add [rbx + TC_NXT], r9d
-        jmp .more
-.fin:   mov eax, [rbx + TC_TX]
-        shl eax, 4
-        cmp dword [lx_chans + rax + CH_W], 0
-        jne .arm                ; the program may write more
-        mov r8d, 0x11           ; FIN, ACK
-        call tcp_send
-        test eax, eax
-        jz .arm
-        inc dword [rbx + TC_NXT]
-        or dword [rbx + TC_FLAGS], TF_FIN
-.arm:   mov eax, [rbx + TC_NXT] ; the timer runs while bytes are out or waiting
-        cmp eax, [rbx + TC_UNA]
-        jne .on
-        mov eax, [rbx + TC_TX]
-        shl eax, 4
-        mov ecx, [lx_chans + rax + CH_TAIL]
-        cmp ecx, [lx_chans + rax + CH_HEAD]
-        jne .on
-        mov qword [rbx + TC_DUE], 0
-        jmp .q
-.on:    cmp qword [rbx + TC_DUE], 0
-        jne .q
-        call tcp_arm
-.q:     pop r12
-.r:     ret
-
-; tcp_arm: start connection rbx's timer: 1 s, doubled each time it fires.
-tcp_arm:
-        mov ecx, [rbx + TC_TRIES]
-        mov eax, 1000
-        shl eax, cl
-        add rax, [lx_now]
-        mov [rbx + TC_DUE], rax
-        mov rdx, [lx_tcpdue]
-        test rdx, rdx
-        jz .s
-        cmp rax, rdx
-        jae .r
-.s:     mov [lx_tcpdue], rax
-.r:     ret
-
-; tcp_timer: a TCP timer is due: run every one that is.
-tcp_timer:
-        push rbx
-        mov qword [lx_tcpdue], 0
-        lea rbx, [lx_tcbs]
-.t:     mov rax, [rbx + TC_DUE]
-        test rax, rax
-        jz .n
-        cmp rax, [lx_now]
-        ja .later
-        mov qword [rbx + TC_DUE], 0
-        call tcp_again          ; it starts its timer again itself
-        jmp .n
-.later: call tcp_first
-.n:     cmp dword [rbx + TC_STATE], TS_EST
-        jne .n2
-        call tcp_ix             ; a quiet connection: is the other end still there?
-        mov rax, [lx_kadue + rdx*8]
-        test rax, rax
-        jz .n2
-        cmp rax, [lx_now]
-        ja .kl
-        call tcp_quiet
-        cmp dword [rbx + TC_STATE], TS_EST
-        jne .n2
-        call tcp_ix
-        mov rax, [lx_kadue + rdx*8]
-        test rax, rax
-        jz .n2
-.kl:    call tcp_first
-.n2:    add rbx, TC_SIZE
-        lea rcx, [lx_tcbs + LX_TCBS * TC_SIZE]
-        cmp rbx, rcx
-        jb .t
-        pop rbx
-        ret
-
-; tcp_first: a timer is due at rax: lx_tcpdue is the first of them. Changes rdx.
-tcp_first:
-        mov rdx, [lx_tcpdue]
-        test rdx, rdx
-        jz .s
-        cmp rax, rdx
-        jae .r
-.s:     mov [lx_tcpdue], rax
-.r:     ret
-
-; A connection that waits for the other end's answer has nothing of its own to send
-; again, so a dead one waited for ever: a program once sat 32 minutes on an answer that
-; could not come. So after a quiet minute a connection sends a segment with no bytes
-; and a number one too low; a live other end answers it. Five of them with no answer,
-; 10 s apart, and the connection ends with ETIMEDOUT. A program sets its own times with
-; TCP_KEEPIDLE, TCP_KEEPINTVL and TCP_KEEPCNT (lx_kaset, in seconds, 0 for ours).
-
-; tcp_heard: connection rbx heard from the other end: it is there. Changes nothing.
-tcp_heard:
-        push rax
-        push rcx
-        push rdx
-        call tcp_ix
-        mov dword [lx_katry + rdx*4], 0
-        mov qword [lx_kadue + rdx*8], 0
-        cmp byte [rbx + TC_RIP], 127    ; this machine itself is always there
-        je .r
-        lea rcx, [rdx + rdx*2]
-        mov eax, [lx_kaset + rcx*4]
-        imul eax, eax, 1000
-        test eax, eax
-        jnz .t
-        mov eax, 60000
-.t:     add rax, [lx_now]
-        mov [lx_kadue + rdx*8], rax
-        call tcp_first
-.r:     pop rdx
-        pop rcx
-        pop rax
-        ret
-
-; tcp_quiet: connection rbx heard nothing for its quiet time: ask, or give it up.
-tcp_quiet:
-        cmp qword [rbx + TC_DUE], 0
-        jne tcp_heard           ; it sends bytes again: that timer judges it
-        call tcp_ix
-        lea rcx, [rdx + rdx*2]
-        mov eax, [lx_kaset + rcx*4 + 8]
-        test eax, eax
-        jnz .c
-        mov eax, 5
-.c:     cmp [lx_katry + rdx*4], eax
-        jae .give
-        inc dword [lx_katry + rdx*4]
-        mov eax, [lx_kaset + rcx*4 + 4]
-        imul eax, eax, 1000
-        test eax, eax
-        jnz .g
-        mov eax, 10000
-.g:     add rax, [lx_now]
-        mov [lx_kadue + rdx*8], rax
-        mov r8d, 0x10           ; an ACK,
-        xor r9d, r9d            ; no bytes,
-        mov r10d, -1            ; the number before the first one not acked
-        jmp tcp_send
-.give:  mov qword [lx_kadue + rdx*8], 0
-        mov eax, 110            ; ETIMEDOUT
-        jmp tcp_fail
-
-; tcp_again: connection rbx heard nothing back in time: send the oldest thing not
-; acked again, or give up after six times.
-tcp_again:
-        inc dword [rbx + TC_TRIES]
-        cmp dword [rbx + TC_TRIES], 6
-        ja .give
-        cmp dword [rbx + TC_STATE], TS_SYN
-        je tcp_syn
-        cmp dword [rbx + TC_STATE], TS_EST
-        jne .r
-        mov eax, [rbx + TC_TX]
-        shl eax, 4
-        mov r9d, [lx_chans + rax + CH_TAIL]
-        sub r9d, [lx_chans + rax + CH_HEAD]
-        mov eax, [rbx + TC_NXT]
-        sub eax, [rbx + TC_UNA]
-        cmp r9d, eax
-        cmova r9d, eax          ; bytes sent and not acked
-        test r9d, r9d
-        jnz .data
-        test eax, eax
-        jnz .fin                ; only the FIN
-        cmp dword [rbx + TC_WND], 0
-        jne tcp_out
-        mov dword [rbx + TC_WND], 1     ; its window is shut: try one byte
-        jmp tcp_out
-.data:  call tcp_lost
-        mov eax, [rbx + TC_MSS]
-        mov [lx_cwnd + rdx*4], eax      ; start anew from one segment
-        mov dword [lx_dups + rdx*4], 3  ; and send the next again when this one is acked
-        call tcp_head
-        jmp tcp_arm
-.fin:   lea r10d, [rax - 1]
-        mov r8d, 0x11
-        call tcp_send
-        jmp tcp_arm
-.give:  mov eax, 110            ; ETIMEDOUT
-        jmp tcp_fail
-.r:     ret
-
-; tcp_fail: connection rbx broke, eax = why. Reads end, writes fail.
-tcp_fail:
-        mov [rbx + TC_ERR], eax
-        mov dword [rbx + TC_STATE], TS_DEAD
-        mov qword [rbx + TC_DUE], 0
-        mov eax, [rbx + TC_RX]
-        shl eax, 4
-        mov dword [lx_chans + rax + CH_W], 0
-        mov eax, [rbx + TC_TX]
-        shl eax, 4
-        mov dword [lx_chans + rax + CH_R], 0
-        test dword [rbx + TC_FLAGS], TF_APP
-        jz lx_wake
-        jmp tcp_free
-
-; tcp_done: free connection rbx once its program has closed it and the other end
-; has acked every byte and our FIN. What it sends after that gets a reset.
-tcp_done:
-        mov eax, [rbx + TC_FLAGS]
-        and eax, TF_APP | TF_FIN
-        cmp eax, TF_APP | TF_FIN
-        jne .r
-        mov eax, [rbx + TC_NXT]
-        cmp eax, [rbx + TC_UNA]
-        je tcp_free
-.r:     ret
-
-; tcp_free: connection rbx is let go, with the network's ends of its channels.
-tcp_free:
-        cmp dword [rbx + TC_STATE], TS_NEW
-        je .z                   ; it never had channels
-        mov eax, [rbx + TC_RX]
-        mov byte [lx_chtcb + rax], 0
-        shl eax, 4
-        mov dword [lx_chans + rax + CH_W], 0
-        mov eax, [rbx + TC_TX]
-        mov byte [lx_chtcb + rax], 0
-        shl eax, 4
-        mov dword [lx_chans + rax + CH_R], 0
-        call chan_sweep         ; the program let go before us: big rings go back
-.z:     mov dword [rbx + TC_STATE], 0
-        mov qword [rbx + TC_DUE], 0
-        ret
-
-; tcp_new: rax = a free connection, made new, or 0. Keeps rsi and rdx.
-tcp_new:
-        lea rax, [lx_tcbs]
-        lea rcx, [lx_tcbs + LX_TCBS * TC_SIZE]
-.f:     cmp dword [rax + TC_STATE], 0
-        je .got
-        add rax, TC_SIZE
-        cmp rax, rcx
-        jb .f
-        xor eax, eax
-        ret
-.got:   push rdi
-        push rax
-        mov rdi, rax
-        mov ecx, TC_SIZE / 8
-        xor eax, eax
-        rep stosq
-        pop rax
-        pop rdi
-        mov dword [rax + TC_STATE], TS_NEW
-        lea rcx, [lx_tcbs]
-        neg rcx
-        add rcx, rax
-        shr rcx, 6
-        mov dword [lx_cwnd + rcx*4], 14600      ; ten segments to start with, as Linux
-        mov dword [lx_ssth + rcx*4], 0x7FFFFFFF
-        mov dword [lx_dups + rcx*4], 0
-        mov dword [lx_katry + rcx*4], 0
-        mov qword [lx_kadue + rcx*8], 0
-        lea rcx, [rcx + rcx*2]
-        mov qword [lx_kaset + rcx*4], 0
-        mov dword [lx_kaset + rcx*4 + 8], 0
-        ret
-
-; A connection sends no more at once than lx_cwnd says. It starts at ten segments and
-; grows by what each ACK acks; after a loss it is halved and grows a segment per round.
-; Without it a 2 MiB ring went out in one burst, and the network dropped most of it.
-; A loss shows as three ACKs in a row for the same byte: the first segment goes again at
-; once, and so does the next one each time an ACK moves on but not past lx_rec.
-
-; tcp_ix: edx = which connection rbx is. Changes nothing else.
-tcp_ix: lea rdx, [lx_tcbs]
-        neg rdx
-        add rdx, rbx
-        shr rdx, 6
-        ret
-
-; tcp_head: send connection rbx's first segment not acked again.
-tcp_head:
-        mov eax, [rbx + TC_TX]
-        shl eax, 4
-        mov r9d, [lx_chans + rax + CH_TAIL]
-        sub r9d, [lx_chans + rax + CH_HEAD]
-        mov eax, [rbx + TC_NXT]
-        sub eax, [rbx + TC_UNA]
-        cmp r9d, eax
-        cmova r9d, eax
-        test r9d, r9d
-        jz .r                   ; only the FIN is out: its timer sends it
-        cmp r9d, [rbx + TC_MSS]
-        cmova r9d, [rbx + TC_MSS]
-        xor r10d, r10d
-        mov r8d, 0x18
-        call tcp_send
-.r:     ret
-
-; tcp_lost: connection rbx lost a segment: halve what may be out (two segments at
-; least), and note where the loss may reach. Changes rax, rcx, rdx.
-tcp_lost:
-        call tcp_ix
-        mov ecx, [rbx + TC_NXT]
-        mov [lx_rec + rdx*4], ecx
-        sub ecx, [rbx + TC_UNA]
-        shr ecx, 1
-        mov eax, [rbx + TC_MSS]
-        add eax, eax
-        cmp ecx, eax
-        cmovb ecx, eax
-        mov [lx_ssth + rdx*4], ecx
-        mov [lx_cwnd + rdx*4], ecx
-        ret
-
-; tcp_grow: an ACK acked ecx new bytes of connection rbx.
-tcp_grow:
-        call tcp_ix
-        mov esi, edx
-        cmp dword [lx_dups + rsi*4], 3
-        jb .open
-        mov eax, [lx_rec + rsi*4]
-        sub eax, [rbx + TC_UNA]
-        test eax, eax
-        jle .left
-        jmp tcp_head            ; the next one was lost too
-.left:  mov dword [lx_dups + rsi*4], 0
-        ret
-.open:  mov dword [lx_dups + rsi*4], 0
-        mov eax, [lx_cwnd + rsi*4]
-        cmp eax, [lx_ssth + rsi*4]
-        jb .add
-        mov eax, [rbx + TC_MSS]
-        imul rax, rcx
-        xor edx, edx
-        mov ecx, [lx_cwnd + rsi*4]
-        div rcx
-        mov ecx, eax
-        test ecx, ecx
-        jnz .add
-        inc ecx
-.add:   add ecx, [lx_cwnd + rsi*4]
-        cmp ecx, LX_CWMAX
-        jbe .s
-        mov ecx, LX_CWMAX
-.s:     mov [lx_cwnd + rsi*4], ecx
-        ret
-
-; tcp_dup: an ACK with no bytes acked nothing new while bytes are out. The third in a
-; row means a segment was lost: send it again now.
-tcp_dup:
-        call tcp_ix
-        inc dword [lx_dups + rdx*4]
-        cmp dword [lx_dups + rdx*4], 3
-        jne .r
-        call tcp_lost
-        jmp tcp_head
-.r:     ret
-
-; tcp_connect: connect on a TCP socket: rax = its file, rsi = a sockaddr_in. It sends
-; a SYN; a nonblocking socket returns EINPROGRESS, others wait for the answer.
+; tcp_connect: connect on a TCP socket: rax = its file, rsi = a sockaddr_in. A
+; nonblocking socket returns EINPROGRESS, others wait for the answer.
 tcp_connect:
         push rbx
         push r12
         mov r12, rax
-        mov eax, [rax + F_TCB]
-        shl eax, 6
-        lea rbx, [lx_tcbs + rax - TC_SIZE]
-        cmp dword [rbx + TC_STATE], TS_UDP
+        mov ebx, [rax + F_TCB]
+        shl ebx, 7
+        add rbx, lx_socks - SK_SIZE
+        cmp dword [rbx + SK_WANT], SW_UDP
         je .udp
+        cmp dword [rbx + SK_WANT], SW_NEW
+        je .new
         mov rax, -114           ; EALREADY: on its way
-        cmp dword [rbx + TC_STATE], TS_SYN
+        cmp dword [rbx + SK_ST], TS_SYN
         je .out
         mov rax, -106           ; EISCONN, or it broke before
-        cmp dword [rbx + TC_STATE], TS_NEW
-        jne .out
-        mov rax, -97
+        jmp .out
+.new:   mov rax, -97
         cmp word [rsi], 2       ; AF_INET
         jne .out
-        mov rax, -101           ; ENETUNREACH: no card, and not this machine
-        cmp byte [lx_neton], 0
+        mov rax, -101           ; ENETUNREACH: no card, and not this machine, or no
+        cmp qword [lx_tcp], 0   ; tcpip brick
+        je .out
+        cmp dword [lx_ti + TI_ON], 0
         jne .card
         cmp byte [rsi + 4], 127
         jne .out
 .card:  mov eax, [rsi + 4]
-        mov [rbx + TC_RIP], eax
-        mov eax, [rsi]
-        shr eax, 16             ; the port, as the wire has it
-        mov [rbx + TC_RPORT], ax
-        mov word [rbx + TC_FLAGS + 2], 0        ; no window scale agreed yet
-        call chan_tcp           ; in
+        mov [rbx + SK_RIP], eax
+        mov ax, [rsi + 2]       ; the port, as the wire has it
+        mov [rbx + SK_RPORT], ax
+        call chan_tcp
         test eax, eax
         js .full
-        mov [rbx + TC_RX], eax
-        mov ecx, eax
-        shl ecx, 4
-        mov dword [lx_chans + rcx + CH_R], 1
-        mov dword [lx_chans + rcx + CH_W], 1
-        call chan_tcp           ; out
+        call sk_in
+        call chan_tcp
         test eax, eax
-        js .undo
-        mov [rbx + TC_TX], eax
-        mov ecx, eax
-        shl ecx, 4
-        mov dword [lx_chans + rcx + CH_R], 1
-        mov dword [lx_chans + rcx + CH_W], 1
+        js .full
+        call sk_out
+        mov eax, [rbx + SK_RX]
+        mov [r12 + F_A], rax
+        mov eax, [rbx + SK_TX]
         mov [r12 + F_B], rax
-        mov ecx, [rbx + TC_RX]
-        mov [r12 + F_A], rcx
-        mov edx, [r12 + F_TCB]
-        mov [lx_chtcb + rcx], dl
-        mov [lx_chtcb + rax], dl
         call net_port
-        call lx_rdrand          ; the first number: random. The clock's count let
-                                ; someone who saw one guess the next, and forge
-                                ; packets into a connection they never see
-        mov [rbx + TC_UNA], eax
-        inc eax
-        mov [rbx + TC_NXT], eax
-        mov dword [rbx + TC_MSS], 536
-        mov dword [rbx + TC_STATE], TS_SYN
-        call tcp_syn
+        mov dword [rbx + SK_ST], TS_SYN
+        mov dword [rbx + SK_WANT], SW_CONN
+        call sk_look
         mov rax, -115           ; EINPROGRESS
         test dword [r12 + F_FLAGS], 0x800
         jnz .out
-.wait:  cmp dword [rbx + TC_STATE], TS_SYN
+.wait:  cmp dword [rbx + SK_ST], TS_SYN
         jne .done
         call lx_sleep
         jmp .wait
-.done:  mov eax, [rbx + TC_ERR]
+.done:  mov eax, [rbx + SK_ERR]
         neg rax
         jmp .out
-.undo:  mov eax, [rbx + TC_RX]
-        shl eax, 4
-        mov qword [lx_chans + rax + CH_R], 0
-.full:  mov rax, -105           ; ENOBUFS
+.full:  call sk_chs
+        mov rax, -105           ; ENOBUFS
         jmp .out
-.uns:   mov [rbx + TC_RIP], eax
-        mov [rbx + TC_RPORT], ax
+.uns:   mov [rbx + SK_RIP], eax
+        mov [rbx + SK_RPORT], ax
         jmp .out
 .udp:   xor eax, eax            ; UDP: only where datagrams go from now on
         cmp word [rsi], 0       ; AF_UNSPEC: nowhere (glibc does this)
@@ -15105,105 +13099,109 @@ tcp_connect:
         cmp word [rsi], 2
         jne .out
         mov eax, [rsi + 4]
-        mov [rbx + TC_RIP], eax
+        mov [rbx + SK_RIP], eax
         mov ax, [rsi + 2]
-        mov [rbx + TC_RPORT], ax
+        mov [rbx + SK_RPORT], ax
         call net_port
         xor eax, eax
 .out:   pop r12
         pop rbx
         ret
 
-; net_port: connection rbx gets a port of our own, unless it has one: a random one
-; from 49152 up that no other connection has. Ports in order let someone off the
-; network guess the next one; a forged DNS answer then needs only the query's 16-bit
-; number right.
+; net_port: socket rbx gets a port of our own, unless it has one: a random one from 49152
+; up that no other socket has. Ports in order let someone off the network guess the next
+; one; a forged DNS answer then needs only the query's 16-bit number right.
+; Changes rax rcx rdx rsi rdi r8-r11.
 net_port:
-        cmp word [rbx + TC_LPORT], 0
+        cmp word [rbx + SK_LPORT], 0
         jne .r
-        push rcx
-        push rdx
 .try:   call lx_rdrand
         or eax, 0xC000
         xchg al, ah             ; as the wire has it
-        lea rcx, [lx_tcbs]
-.c:     cmp dword [rcx + TC_STATE], 0
+        lea rcx, [lx_socks]
+.c:     cmp dword [rcx + SK_WANT], 0
         je .n
-        cmp [rcx + TC_LPORT], ax
+        cmp [rcx + SK_LPORT], ax
         je .try                 ; taken: another
-.n:     add rcx, TC_SIZE
-        lea rdx, [lx_tcbs + LX_TCBS * TC_SIZE]
-        cmp rcx, rdx
+.n:     add rcx, SK_SIZE
+        cmp rcx, lx_socks + LK_SOCKS * SK_SIZE
         jb .c
-        mov [rbx + TC_LPORT], ax
-        pop rdx
-        pop rcx
+        mov [rbx + SK_LPORT], ax
+        cmp dword [rbx + SK_WANT], SW_UDP
+        je sk_look              ; what comes to that port is for this socket now
 .r:     ret
 
-; net_bind: bind on a TCP or UDP socket: ecx = its connection + 1, rsi = a
-; sockaddr_in. It takes that port, or one of our own for port 0. An address of
-; 127.x.x.x is this machine only: nothing from the network reaches the socket then
-; (Syncthing's web page waits there, and the whole wifi could reach it once).
+; net_bind: bind on a TCP or UDP socket: ecx = its number + 1, rsi = a sockaddr_in. It
+; takes that port, or one of our own for port 0. An address of 127.x.x.x is this machine
+; only: nothing from the network reaches the socket then (Syncthing's web page waits
+; there, and the whole wifi could reach it once).
 net_bind:
         push rbx
-        shl ecx, 6
-        lea rbx, [lx_tcbs + rcx - TC_SIZE]
+        mov ebx, ecx
+        shl ebx, 7
+        add rbx, lx_socks - SK_SIZE
+        mov rax, -22            ; EINVAL: connected, or it was
+        cmp dword [rbx + SK_WANT], SW_CONN
+        je .out
+        cmp dword [rbx + SK_WANT], SW_DEAD
+        je .out
         mov rax, -97
         cmp word [rsi], 2
         jne .out
         mov ax, [rsi + 2]
-        mov [rbx + TC_LPORT], ax
+        mov [rbx + SK_LPORT], ax
         cmp byte [rsi + 4], 127
         jne .any
-        or dword [rbx + TC_FLAGS], TF_LOCAL
+        or dword [rbx + SK_FLAGS], SO_LOCAL
 .any:   call net_port
-        xor eax, eax
+        cmp dword [rbx + SK_WANT], SW_UDP
+        jne .ok
+        call sk_look
+.ok:    xor eax, eax
 .out:   pop rbx
         ret
 
-; udp_new: socket() for UDP, esi = its type and flags. It gets a connection slot and
-; one channel, where the datagrams that come in wait. With edx = 1 (ICMP) it is a ping
-; socket: what it sends is an ICMP echo, and the answers to it come in.
+; udp_new: socket() for UDP, esi = its type and flags. It gets one channel, where the
+; datagrams that come in wait. With edx = 1 (ICMP) it is a ping socket: what it sends is
+; an ICMP echo, and the answers to it come in.
 udp_new:
-        push rdx
-        call tcp_new
-        pop rdx
+        push rbx
+        call sk_new
         test rax, rax
-        jz lx_enfile
-        mov r8, rax
+        jz .none
+        mov rbx, rax
         cmp edx, 1
         jne .udp
-        or dword [r8 + TC_FLAGS], TF_ICMP
+        mov dword [rbx + SK_FLAGS], SO_ICMP
 .udp:   call chan_new
         test eax, eax
         js .full
-        mov [r8 + TC_RX], eax
-        mov ecx, eax
-        shl ecx, 4
-        mov dword [lx_chans + rcx + CH_R], 1
-        mov dword [lx_chans + rcx + CH_W], 1
-        mov dword [r8 + TC_STATE], TS_UDP
+        call sk_in
         mov eax, FT_SOCK
         call lx_fnew
         test rax, rax
-        jz .nof
-        mov ecx, [r8 + TC_RX]
+        jz .full
+        mov ecx, [rbx + SK_RX]
         mov [rax + F_A], rcx
         mov dword [rax + F_PKT], 1
-        sub r8, lx_tcbs
-        shr r8d, 6
-        inc r8d
-        mov [rax + F_TCB], r8d
+        call sk_ix
+        mov [rax + F_TCB], edx
+        mov dword [rbx + SK_WANT], SW_UDP
+        push rax
+        push rsi
+        call sk_look
+        pop rsi
+        pop rax
+        pop rbx
         jmp lx_install
-.nof:   mov eax, [r8 + TC_RX]
-        shl eax, 4
-        mov qword [lx_chans + rax + CH_R], 0
-.full:  mov dword [r8 + TC_STATE], 0
+.full:  call sk_chs
+        mov dword [rbx + SK_WANT], 0
+.none:  pop rbx
         jmp lx_enfile
 
 ; udp_send: one datagram from UDP socket rax: rsi = its buffers (iovec), rdx = how
-; many, r8 = a sockaddr_in to send it to, or 0 for the one it connected to. One that
-; finds every buffer out is lost, as on a busy network.
+; many, r8 = a sockaddr_in to send it to, or 0 for the one it connected to. The tcpip
+; brick reads it from lx_dgs; when all of those are on their way, the program waits.
 udp_send:
         push rbx
         push r12
@@ -15212,10 +13210,10 @@ udp_send:
         mov r12, rsi
         mov r13, rdx
         mov ebx, [rax + F_TCB]
-        shl ebx, 6
-        add rbx, lx_tcbs - TC_SIZE
-        mov r14d, [rbx + TC_RIP]        ; r14: the address, its port above it
-        movzx eax, word [rbx + TC_RPORT]
+        shl ebx, 7
+        add rbx, lx_socks - SK_SIZE
+        mov r14d, [rbx + SK_RIP]        ; r14: the address, its port above it
+        movzx eax, word [rbx + SK_RPORT]
         test r8, r8
         jz .to
         mov rax, -97
@@ -15240,89 +13238,55 @@ udp_send:
 .sized: mov rax, -90            ; EMSGSIZE: more than one frame takes
         cmp r11, 1472
         ja .out
-        test byte [rbx + TC_FLAGS], TF_ICMP
+        test dword [rbx + SK_FLAGS], SO_ICMP
         jz .fits
         mov rax, -22            ; an echo is 8 bytes at least
         cmp r11, 8
         jb .out
 .fits:  push r11
         call net_port
-        mov eax, r14d
-        call net_to
-        push rsi                ; to which MAC
-        call net_txbuf
-        pop rsi
-        test rdi, rdi
-        jz .sent                ; lost
-        mov ax, 0x0008
-        call net_eth            ; IPv4
-        mov r9, rdi             ; the IP header
-        mov r11, [rsp]
-        lea eax, [r11 + 28]
-        test byte [rbx + TC_FLAGS], TF_ICMP
-        jz .len
-        sub eax, 8              ; a ping has no UDP header
-.len:   xchg al, ah
-        shl eax, 16
-        or eax, 0x45
-        mov [r9], eax
-        mov dword [r9 + 4], 0x00400000  ; no number, do not fragment
-        mov dword [r9 + 8], 0x1140      ; TTL 64, UDP, then the checksum
-        test byte [rbx + TC_FLAGS], TF_ICMP
-        jz .pr
-        mov byte [r9 + 9], 1    ; ICMP
-.pr:
-        mov eax, r14d           ; to 127.x.x.x: from that address too
-        cmp al, 127
-        je .src
-        mov eax, [lx_me]
-.src:   mov [r9 + 12], eax
-        mov [r9 + 16], r14d
-        mov rsi, r9
-        mov ecx, 20
-        xor eax, eax
-        call net_sum
-        not eax
-        mov [r9 + 10], ax
-        lea rdi, [r9 + 20]      ; the UDP header: our port, theirs, the size
-        test byte [rbx + TC_FLAGS], TF_ICMP
-        jnz .cp
-        mov ax, [rbx + TC_LPORT]
-        stosw
+.slot:  cmp qword [lx_tcp], 0
+        je .sent                ; no tcpip brick: lost
+        cmp dword [lx_dgn], LX_DGS
+        jb .room
+        call lx_yield
+        jmp .slot
+.room:  mov edx, [lx_dgw]
+        and edx, LX_DGS - 1
+        imul edx, edx, DG_SIZE
+        add rdx, lx_dgs
+        mov rax, rbx
+        sub rax, lx_socks
+        shr eax, 7
+        mov [rdx + DG_SOCK], eax
+        mov [rdx + DG_IP], r14d
         mov rax, r14
         shr rax, 32
-        stosw
+        mov [rdx + DG_PORT], ax
         mov rax, [rsp]
-        add eax, 8
-        xchg al, ah
-        stosw
-        xor eax, eax            ; and no checksum, which IPv4 allows
-        stosw
-.cp:    test r13, r13           ; the bytes
+        mov [rdx + DG_N], eax
+        lea rdi, [rdx + DG_DATA]
+        lea r8, [rdi + rax]     ; another thread may make a buffer longer meanwhile
+        cld
+.cp:    test r13, r13
         jz .go
         mov rsi, [r12]
         mov rcx, [r12 + 8]
+        mov rax, r8
+        sub rax, rdi
+        cmp rcx, rax
+        cmova rcx, rax
         rep movsb
         add r12, 16
         dec r13
         jmp .cp
-.go:    mov edx, [rsp]
-        add edx, 42             ; Ethernet, IP, UDP
-        test byte [rbx + TC_FLAGS], TF_ICMP
-        jz .tx
-        sub edx, 8
-        mov ax, [rbx + TC_LPORT]        ; the echo's number is our port, and its
-        mov [r9 + 24], ax               ; checksum is made here, as Linux does
-        mov word [r9 + 22], 0
-        lea rsi, [r9 + 20]
-        mov ecx, [rsp]
-        xor eax, eax
-        push rdx
-        call net_sum
-        pop rdx
-        not eax
-        mov [r9 + 22], ax
-.tx:    call net_send
+.go:    mov edi, LINK
+        mov esi, LK_DGRAM
+        call send
+        test eax, eax
+        jnz .sent               ; the queue was full: lost, as on a busy network
+        inc dword [lx_dgn]
+        inc dword [lx_dgw]
 .sent:  pop rax
 .out:   pop r14
         pop r13
@@ -15394,68 +13358,54 @@ udp_recv:
         pop rbx
         ret
 
-; tcp_drop: eax = the connection + 1 of a socket its program has closed.
+; tcp_drop: eax = the number + 1 of a socket its program has closed.
 tcp_drop:
         push rbx
-        dec eax
-        shl eax, 6
-        lea rbx, [lx_tcbs + rax]
-        cmp dword [rbx + TC_STATE], TS_UDP
-        je .udp
-        or dword [rbx + TC_FLAGS], TF_APP
-        cmp dword [rbx + TC_STATE], TS_NEW
-        je .free
-        mov eax, [rbx + TC_RX]
-        shl eax, 4
-        mov dword [lx_chans + rax + CH_R], 0    ; the program's ends
-        mov eax, [rbx + TC_TX]
-        shl eax, 4
-        mov dword [lx_chans + rax + CH_W], 0
-        cmp dword [rbx + TC_STATE], TS_EST
-        jne .free               ; not connected, or broken: nobody to say goodbye to
-        call tcp_out            ; the FIN goes after the bytes
-        call tcp_done
+        mov ebx, eax
+        shl ebx, 7
+        add rbx, lx_socks - SK_SIZE
+        cmp dword [rbx + SK_WANT], SW_LSN
+        jb .now                 ; never connected, or the connection went
+        cmp qword [lx_tcp], 0
+        je .now
+        call sk_shut
         jmp .r
-.free:  call tcp_free
-        jmp .r
-.udp:   mov eax, [rbx + TC_RX]  ; UDP: its channel goes, and the slot
-        shl eax, 4
-        mov qword [lx_chans + rax + CH_R], 0
-        mov dword [rbx + TC_STATE], 0
+.now:   call sk_free
 .r:     pop rbx
         jmp lx_wake
 
-; tcp_push: eax = the connection + 1 whose program wrote to it: send what may go.
+; tcp_push: eax = the number + 1 of a socket whose program wrote to it.
 tcp_push:
         push rbx
-        dec eax
-        shl eax, 6
-        lea rbx, [lx_tcbs + rax]
-        call tcp_out
+        mov ebx, eax
+        shl ebx, 7
+        add rbx, lx_socks - SK_SIZE
+        call sk_look
         pop rbx
         ret
 
-; tcp_win: eax = the connection + 1 whose program read from it. If that made 16 KiB
-; more room than the other end knows of, tell it, or it waits.
+; tcp_win: eax = the number + 1 of a socket whose program read from it. If that made
+; 16 KiB more room than the other end knows of, the tcpip brick tells it, or it waits.
 tcp_win:
         push rbx
-        dec eax
-        shl eax, 6
-        lea rbx, [lx_tcbs + rax]
-        cmp dword [rbx + TC_STATE], TS_EST
+        mov ebx, eax
+        shl ebx, 7
+        mov rdx, [lx_tcp]
+        test rdx, rdx
+        jz .r
+        lea rdx, [rdx + rbx + TI_TCBS - TC_SIZE]
+        add rbx, lx_socks - SK_SIZE
+        cmp dword [rbx + SK_WANT], SW_CONN
         jne .r
-        mov ecx, [rbx + TC_RX]
-        call chan_at
-        mov eax, [rbx + TC_RX]
-        shl eax, 4
-        add ecx, [lx_chans + rax + CH_HEAD]
-        sub ecx, [lx_chans + rax + CH_TAIL]
-        mov eax, ecx            ; the room now
-        add eax, [rbx + TC_RCV]
-        sub eax, [rbx + TC_EDGE]
+        mov rax, [rbx + SK_INC]
+        mov eax, [rax]
+        add eax, [rbx + SK_INN]
+        sub eax, [rdx + TC_ITAIL]       ; the room now
+        add eax, [rdx + TC_RCV]
+        sub eax, [rdx + TC_EDGE]
         cmp eax, 0x4000
         jl .r
-        call tcp_ack
+        call sk_look
 .r:     pop rbx
         ret
 
@@ -15925,11 +13875,10 @@ lx_ptab: dq .none, .tty, .both, .pr, .pw, .sock, .lsn, .ptm, .pts, .drm, .kbd, .
         mov edx, [rax + F_TCB]
         test edx, edx
         jz .sk
-        shl edx, 6
-        mov edx, [lx_tcbs + rdx - TC_SIZE + TC_STATE]
-        cmp edx, TS_SYN         ; a TCP socket still connecting: nothing yet
-        je .none
-        cmp edx, TS_UDP
+        shl edx, 7
+        cmp dword [lx_socks + rdx - SK_SIZE + SK_ST], TS_SYN
+        je .none                ; a TCP socket still connecting: nothing yet
+        cmp dword [lx_socks + rdx - SK_SIZE + SK_WANT], SW_UDP
         jne .sk
         call lx_cin             ; UDP: datagrams that wait, and room out always
         or eax, 4
@@ -16675,9 +14624,6 @@ lx_dlast_len    equ $ - lx_dlast
 lx_nostart:     db "linux: cannot start a program", 10
 lx_nostart_len  equ $ - lx_nostart
 lx_pre:         db "linux: ", 0
-dh_got:         db "linux: the network gave us ", 0
-dh_gway:        db ", gateway ", 0
-dh_names:       db ", name server ", 0
 dh_nsline:      db "nameserver ", 0
 lx_broke:       db " broke: CPU fault ", 0
 lx_fat:         db " at 0x", 0
@@ -17092,11 +15038,6 @@ lx_fpu0:        resb FX_SIZE    ; the SSE registers a new program starts with
 lx_xsave:       resb 1          ; 1: the CPU has XSAVE, and AVX is on if it has AVX
         alignb 8
 lx_ofiles:      resb LX_FILES * F_SIZE
-%ifdef TEST
-nt_tcb: resb TC_SIZE            ; net_test's connection and TCP header
-nt_tcp: resb 20
-nt_dh:  resb 304                ; and its DHCP answer
-%endif
 lx_ptn:         resb 16         ; readlink: /dev/pts/N
 lx_floor:       resq 1          ; lx_find: .. goes no lower in lx_pbuf than this
 lx_omode:       resd 1          ; open's mode, for a file it makes
@@ -17155,9 +15096,7 @@ lx_passseq:     resd 1          ; the order fds were passed in
 lx_pass:        resb LX_PASS * PS_SIZE
 lx_mems:        resb LX_MEMS * MO_LEN
                 alignb 8
-lx_tcpdue:      resq 1          ; when the first TCP timer is due, 0 for none
 lx_dfail:       resb 1          ; 1: the disk in use failed, and sync says EIO
-lx_dhmask:      resd 1          ; the mask a DHCP answer names, kept once it is an ACK
 lx_dnext:       resq 1          ; when to save the files that changed, 0 for no disk
 lx_saves:       resd 1          ; how many saves have ended
 lx_swant:       resd 1          ; the last save a sync waits for
@@ -17185,45 +15124,27 @@ lx_dhold:       resb 1          ; Ctrl-G: 1 holds the saves, 2 cuts the next one
 %endif
                 alignb 512      ; so a USB transfer of it stays inside 64 KiB
 lx_dsec:        resb 512        ; the first sector of the files' place
-lx_txfree:      resd 1          ; buffers out not lent to the card
-lx_ntxw:        resb 1          ; the next buffer out to fill
-lx_neton:       resb 1          ; there is a network card: its SENT came
-lx_mac:         resb 6          ; our MAC address
 lx_wifib:       resb 4096       ; /etc/wifi's bytes, as lx_nets hands them to the wifi brick
 lx_alfrom:      resb 104        ; /etc/alias: another name for a folder,
 lx_alto:        resb 104        ; and the folder
 lx_aln:         resd 1          ; the other name's length, 0 when there is none,
 lx_alm:         resd 1          ; and the folder's
-lx_gwmac:       resb 6          ; the gateway's, all ones until it answers
-lx_me:          resd 1          ; our address, as the wire has it; 0 until DHCP gives one
-lx_gw:          resd 1          ; the gateway's
-lx_mask:        resd 1          ; our network's mask, from DHCP; 0: all by the gateway
-lx_nbnext:      resd 1          ; the lx_nbs entry taken last
 lx_secn:        resd 1          ; seccomp filters in use: 0 means no call is checked
-lx_dns:         resd 1          ; the name server's
-lx_dhoff:       resd 1          ; the address offered
-lx_dhsrv:       resd 1          ; by which DHCP server
-lx_dhxid:       resd 1          ; the number our asks carry
-lx_dhwait:      resd 1          ; ms until it asks again
-lx_dhst:        resb 1          ; DHCP's state, 0 with no card
                 alignb 8
-lx_nbs:         resb LX_NB * 16 ; hosts on our network and their MACs (net_nb)
 lx_secf:        resb LX_SECF * SECF_SIZE        ; seccomp filters (lx_secset)
-lx_dhdue:       resq 1          ; when to ask again (ms since boot), 0 for never
-lx_txwait:      resb 1          ; 1: a segment waits for a buffer out
-lx_lo:          resb 1          ; 1: net_to found the frame is for this machine
-lx_lotx:        resb 1          ; 1: net_txbuf gave a place in the loop ring
-lx_inlo:        resb 1          ; 1: net_frame has a frame from the loop ring
                 alignb 4
-lx_low:         resd 1          ; frames put in the loop ring, ever
-lx_lor:         resd 1          ; and handed to net_frame
-lx_lon:         resd 1          ; waiting there now
-lx_lolen:       resd LX_LOS     ; each one's bytes
-lx_chtcb:       resb LX_CHANS   ; a channel's TCP connection + 1, or 0
+lx_chtcb:       resb LX_CHANS   ; a channel's socket in lx_socks + 1, or 0
                 alignb 64
-lx_tcbs:        resb LX_TCBS * TC_SIZE
-lx_tcbrst:      resb TC_SIZE    ; for a reset to a stray segment, or a SYN, ACK by cookie
-lx_ckey:        resq 2          ; the SYN cookies' secret, made at the first use
+lx_socks:       resb LK_SOCKS * SK_SIZE         ; the sockets: SK_ in types.inc
+lx_dgs:         resb LX_DGS * DG_SIZE           ; datagrams out, for the tcpip brick to read
+lx_dgn:         resd 1          ; how many of those it has yet to read,
+lx_dgw:         resd 1          ; and how many there were, ever
+lx_skgen:       resd 1          ; the last SK_GEN given
+                alignb 8
+lx_tcp:         resq 1          ; the tcpip brick's TI_ block, 0 without that brick
+lx_ti:          resb TI_NBS     ; and its first words, copied when they change: our address
+lx_spon:        resb 1          ; 1: a TCP socket listened, so rings are kept ready (sk_spares)
+lx_sklost:      resb 1          ; 1: a LINK found the queue full, so the next TICK asks again
 lx_nextpid:     resd 1
 lx_pppid:       resq 1          ; the N of the last /proc/N/... found
 lx_ptxt:        resb 8192       ; a /proc file as it is read (/proc/ps: 128 lines)
@@ -17278,8 +15199,6 @@ lx_bgot:        resb 1          ; and it came
         alignb 4096
 lx_hwpdpt:      resq 512        ; /dev/mem's window (lx_hwmap): one entry used
 lx_bbk:         resb LX_BOOTB   ; /dev/boot's sectors, lent to the disk
-lx_ntx:        resb NET_TXBUFS * 2048  ; frames out, lent to the card with WIRE
-lx_lobuf:       resb LX_LOS * 2048      ; frames inside this machine (net_lo)
 lx_pds:         resb LX_PROCS * 4096    ; each program's table of page directories
 lx_args:        resb LX_ARGS    ; dd words, dd settings, then the strings
                 resb 8192       ; a stack for execve and endings, off the program's own
@@ -17293,24 +15212,12 @@ lx_atb2:        resb 256        ; and renameat's second one
 lx_cmask:       resb LX_NSYS    ; and which of its arguments are addresses
 lx_wnet:        resb 33         ; the wifi network's name, as /dev/wifi gives it,
 lx_wnetn:       resb 1          ; and its length: 0 when the card is on none
-lx_oo:          resq LX_TCBS + 1        ; not used any more (lx_oos); kept so what follows stays put
-                                        ; (the last one is lx_tcbrst's, which tcp_oo0 empties too)
 lx_bigr:        resq LX_CHANS - LX_BIGC ; where the big channels' rings are, 0 until first used
-lx_wsin:        resb 1                  ; the window scale + 1 of the SYN tcp_mss last read
                 alignb 4
-lx_cwnd:        resd LX_TCBS + 1        ; per connection: how many bytes may be out, not acked
-lx_ssth:        resd LX_TCBS + 1        ; below this lx_cwnd doubles per round, above it grows slowly
-lx_dups:        resd LX_TCBS + 1        ; ACKs in a row that acked nothing new; 3 or more: a
-lx_rec:         resd LX_TCBS + 1        ; segment was lost, and all up to lx_rec may be too
-lx_sackin:      resb 1                  ; 1 if the SYN tcp_mss last read takes SACK
                 alignb 8
-lx_oos:         resb (LX_TCBS + 1) * LX_OOSZ    ; per connection: the stretches kept from past a gap
 lx_shold:       resb 1          ; 1 while a save writes again what changed under it: no program runs
 lx_dslow:       resb 1          ; test: 1 the next save waits after a piece, 2 it waits, 3 it ends
                 alignb 8
-lx_kadue:       resq LX_TCBS + 1        ; per connection: when to ask a quiet other end (ms), 0 never
-lx_katry:       resd LX_TCBS + 1        ; how many times it was asked with no answer
-lx_kaset:       resd (LX_TCBS + 1) * 3  ; the program's own quiet time, gap and count, 0 for ours
 lx_tzline:      resb 64         ; the log line that says the login screen's clock
                 alignb 8
 lx_tlast:       resq 1          ; the last TICK's time, where lx_now is the time now

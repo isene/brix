@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.235 (2026-12-17)
+
+- The network is a brick of its own, `tcpip`: TCP, UDP, ping, ARP and DHCP, 2,800 lines cut
+  out of the linux brick. This is the code that strangers on the network reach.
+- When something breaks it, the base starts it again. Open connections end, as if the other
+  end had reset them. The desktop, the programs and those that wait on a port go on.
+  Until now such a break took every program with it.
+- `SO_ERROR`, `getpeername` and the rest work as before; `bind` on a connected socket now
+  says `EINVAL`, as Linux does.
+- This version changes the linux brick's memory, so it needs a restart, not `tools/swap`.
+- Idle cost: none. The network brick wakes for a frame, a program's call or its own timers,
+  as before; each of those now takes one or two messages more inside the machine.
+
 ## 0.0.234 (2026-12-17)
 
 - The files that reach the hardware (`/dev/mem`, `/dev/msr`, `/dev/port`, `/dev/pci`,

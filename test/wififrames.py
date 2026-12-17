@@ -105,6 +105,12 @@ for rsn in (1, 0):
     txcheck(r[2], 1, peer, 0x0800, big, rsn)
     need([e[:2] for e in r[3:]] == [(SENT, 1)] * 5, 'too long, too short, two sent, one off the network: SENT 1 each (%r)' % (r[3:],))
 
+# an empty WIRE: a tcpip brick that was started again asks what there is. One frame is on
+# the ring, so the brick takes 63, and it says the address while it is on the network
+for off, n, a in ((0, 63, mac + b'\0\0'), (1, 64, bytes(8))):
+    r = run(1, ([rec(4, bytes([27]))] if off else [rec(1, eth(ALL, 0x0806, small))]) + [rec(1, b'')])
+    need(r[-1] == (SENT, n, a), 'an empty WIRE, %s the network: SENT %d (%r)' % ('off' if off else 'on', n, r[-1]))
+
 u = lambda **k: pkt(mac, small, **k)
 cases = [  # on a network with keys: the packet, and whether it passes
     (u(pn=5), 1), (u(pn=5), 0), (u(pn=4), 1), (u(pn=4), 0), (u(pn=6, pad=True), 1), (u(pn=7, qos=False), 1),

@@ -327,7 +327,7 @@ const SYSTEM = {
       body: `<p>Files programs make live in memory (the top GiB) and are saved here. A QEMU run uses
         <code>disk.img</code>; a USB stick keeps them in its second partition.</p>` },
     { id: 'devices', kind: 'part', x: 40, y: 300, w: 340, h: 96, kicker: '3,813 lines · ten bricks',
-      title: 'Device bricks', sub: 'serial · screen · keyboard · usb · timer · quiet · dell · disk · sound · cavs · crypt · net',
+      title: 'Device bricks', sub: 'serial · screen · keyboard · usb · timer · quiet · dell · disk · sound · cavs · crypt · tcpip · net',
       body: `<p>Each owns one piece of hardware and turns it into messages.</p>` +
         T(['Brick', 'Lines', 'What it does', 'Sends', 'Acts on'], [
           ['serial', '82', 'the first serial port', 'KEY', 'TEXT, IRQ 4'],
@@ -341,7 +341,7 @@ const SYSTEM = {
           ['sound', '158', 'the AC97 sound card', 'ROOM', 'SOUND, TICK, VOLUME'],
           ['cavs', '1,400', 'the laptop\'s sound chip and amplifiers', 'ROOM', 'SOUND, NETS, TICK, VOLUME'],
           ['crypt', '756', "a ciphered files' place: asks the passphrase, then AES-256-XTS between linux and the disk", 'DISK, VDONE', 'VAULT, DONE, KEY'],
-          ['net', '310', "QEMU's virtio network card, after linux", 'FRAME, SENT', 'IRQ, WIRE, its own FRAME'],
+          ['net', '310', "QEMU's virtio network card, after tcpip", 'FRAME, SENT', 'IRQ, WIRE, its own FRAME'],
         ]) },
     { id: 'linux', kind: 'part', x: 480, y: 300, w: 520, h: 96, kicker: '17,328 lines · make bare, make desk',
       title: 'linux brick', sub: '124 Linux system calls and files, no driver',
@@ -443,13 +443,13 @@ const LINUX = {
       body: `<p>At start it reads the saved files back; once a second it saves the pieces that changed. It
         asks with <code>DISK</code>, lending the piece, and goes on when <code>DONE</code> comes. Programs
         run on meanwhile.</p>` },
-    { id: 'l-net', kind: 'part', x: 1120, y: 480, w: 320, h: 88, kicker: '1,274 lines · line 7343',
-      title: 'The network', sub: 'ARP, IPv4, TCP, UDP over the net brick',
+    { id: 'l-net', kind: 'part', x: 1120, y: 480, w: 320, h: 88, kicker: 'about 800 lines',
+      title: 'The network', sub: 'sockets and their rings; LINK to the tcpip brick',
       body: T(['Part', 'Lines', 'What it does'], [
-        ['frames', 'about 100', 'lx_frame, lx_sent, net_txbuf, net_send: FRAME in, WIRE out'],
-        ['ARP, IPv4', 'about 80', 'net_arpin, net_arpout, net_eth, net_sum'],
-        ['TCP', 'about 830', 'connect, listen, send again, windows, ports'],
-        ['UDP', 'about 250', 'net_udpin, udp_new, udp_send, udp_recv'],
+        ['LINK', 'about 200', 'lx_link, lk_see, lk_came: what the tcpip brick says changed'],
+        ['sockets', 'about 200', 'sk_new, sk_free, sk_spares: rings, and spare ones for connections that come in'],
+        ['TCP', 'about 170', 'tcp_connect, tcp_drop, tcp_push, tcp_win, net_port'],
+        ['UDP', 'about 190', 'udp_new, udp_send, udp_recv'],
       ]) },
   ],
   edges: [
@@ -469,7 +469,7 @@ const LEGO = {
   nodes: [
     { id: 'g-progs', kind: 'web', x: 480, y: 20, w: 520, h: 76, title: 'Linux programs', sub: 'see no change',
       body: `<p>Nothing changes for programs. The system calls stay the same.</p>` },
-    { id: 'g-files', kind: 'legacy', x: 40, y: 150, w: 360, h: 88, kicker: 'after tcpip',
+    { id: 'g-files', kind: 'legacy', x: 40, y: 150, w: 360, h: 88, kicker: 'after the walls',
       title: 'files brick', sub: 'paths, \\files, saved files',
       body: `<p>About 1,500 lines: the built-in list, the files programs make, path lookup, rename,
         unlink, truncate and the disk save. Each <code>open</code> and <code>stat</code> becomes a
@@ -480,17 +480,14 @@ const LEGO = {
     { id: 'g-linux', kind: 'part', x: 480, y: 150, w: 520, h: 88, kicker: '17,328 lines, no driver left',
       title: 'linux brick', sub: 'programs, memory, files, pipes, terminals, sockets',
       body: `<p>What stays is what makes it Linux to a program. It asks the drivers by message and
-        never calls another brick.</p><p>About 7,000 lines once TCP/IP leaves too.</p>` },
-    { id: 'g-tcp', kind: 'legacy', x: 1080, y: 150, w: 360, h: 88, kicker: 'after the walls',
+        never calls another brick. TCP/IP left in 0.0.235.</p>` },
+    { id: 'g-tcp', kind: 'part', x: 1080, y: 150, w: 360, h: 88, kicker: 'done in 0.0.235',
       title: 'tcpip brick', sub: 'ARP, IPv4, TCP, UDP',
-      body: `<p>About 2,100 lines. The channel code calls <code>tcp_win</code> and <code>tcp_push</code>
-        directly today, so this cut is harder than the drivers.</p>
-        <p>The review's first choice: this is the code strangers on the network reach. As a brick
-        marked <code>RESTART</code>, a bad packet would cost the open connections; today it would
-        take the linux brick, and every program, with it.</p>
-        <p>Messages: <code>OPEN</code>, <code>BIND</code>, <code>LISTEN</code>, <code>CONNECT</code>,
-        <code>CLOSE</code>; <code>OUT</code> and <code>IN</code> lend bytes; <code>STATE</code> says
-        connected, accepted or failed.</p>` },
+      body: `<p>About 2,800 lines. This is the code strangers on the network reach. It is marked
+        <code>RESTART</code>: a packet that breaks it costs the open connections. Until 0.0.234 it
+        would have taken the linux brick, and every program, with it.</p>
+        <p>One message, <code>LINK</code>: linux says a socket changed, tcpip says a connection did.
+        Each reads the other's table, and the bytes lie in rings both reach.</p>` },
     { id: 'g-bus', kind: 'gateway', x: 40, y: 320, w: 1400, h: 88, kicker: 'one new rule, since 0.0.31',
       title: 'The bus', sub: 'a message may lend a buffer: the receiver uses it until it answers',
       body: `<p>Messages carry 24 bytes of data. A disk piece is 2 MiB, a picture several MiB, so the drivers
