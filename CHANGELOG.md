@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.248 (2026-12-17)
+
+- A text link in gaze can be clicked, and the pointer turns green over it.
+  SlopOS used Linux's font settings without the files they read, so "sans-serif"
+  led nowhere. WebKit then gave each text link in such a font a box 0 pixels
+  tall, and a pointer over it found the paragraph instead. Pictures and buttons
+  worked, text links never. SlopOS now has its own `/etc/fonts/fonts.conf`
+  (`programs/fonts.conf`): sans-serif, serif and monospace lead to DejaVu fonts,
+  and `web.list` brings DejaVu Serif and DejaVu Sans Mono.
+- The desk's PATH has `/home/slop/bin`, so `gaze` typed in a glass starts, as on
+  Linux.
+
 ## 0.0.247 (2026-12-17)
 
 - Over a link, GTK programs show frame's green hand, as on Linux. SlopOS had

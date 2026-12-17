@@ -7,7 +7,7 @@
 /usr/bin/zenity
 /usr/bin/ssh             logs in to another machine: ssh user@host
 /usr/bin/ssh-keygen      makes a key pair for ssh
-/etc/fonts/fonts.conf
+programs/fonts.conf => /etc/fonts/fonts.conf
 /etc/localtime           the builder's time zone: without it every clock shows UTC
 /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf        the wallpaper's text (astro)
 /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf   its headings

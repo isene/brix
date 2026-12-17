@@ -14987,10 +14987,12 @@ lx_rows:        dw 24
 
 %ifdef DESK
   %define LX_HOME "HOME=/home/slop"
+  %define LX_PATH "PATH=/bin:/usr/bin:/home/slop/bin"   ; gaze and the rest of ~/bin, as on Linux
 %else
   %define LX_HOME "HOME=/"
+  %define LX_PATH "PATH=/bin:/usr/bin"
 %endif
-%define LX_ENV LX_HOME, 0, "PATH=/bin:/usr/bin", 0, "TERM=xterm-256color", 0, "USER=slop", 0, "SHELL=/bin/bare", 0, "DISPLAY=:7", 0, LX_GTK
+%define LX_ENV LX_HOME, 0, LX_PATH, 0, "TERM=xterm-256color", 0, "USER=slop", 0, "SHELL=/bin/bare", 0, "DISPLAY=:7", 0, LX_GTK
 %define LX_GTK "GSK_RENDERER=cairo", 0, "GDK_BACKEND=x11", 0, "NO_AT_BRIDGE=1", 0, "XDG_RUNTIME_DIR=/tmp", 0, "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1", 0, "GIGACAGE_ENABLED=no", 0, "LIBGL_ALWAYS_SOFTWARE=1", 0, "XCURSOR_PATH=/usr/share/chasm/xcursors", 0
 LX_ENVC  equ 14                 ; how many settings LX_ENV has; GTK draws with cairo, WebKit with software GL
 lx_boot:                        ; what starts at boot, as lx_args keeps it

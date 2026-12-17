@@ -492,6 +492,12 @@ seen "XC/usr/share/chasm/xcursors" && grep -aq 'XCURSOR_PATH=/usr/share/chasm/xc
     && grep -aq '/usr/share/chasm/xcursors/default/cursors/hand' "$T/desk.efi" \
     && ok "GTK finds frame's hand pointer for a link: XCURSOR_PATH at boot and in the desk, and the file" \
     || bad "GTK finds frame's hand pointer for a link: XCURSOR_PATH at boot and in the desk, and the file"
+type_line "dash -c 'sed -n -E \"s/.*<family>sans-serif<.*<prefer><family>([^<]*)<.*/FC \\1/p\" /etc/fonts/fonts.conf'"
+seen "FC DejaVu Sans" && ok "a page's sans-serif text gets DejaVu Sans, so a text link has a box the pointer finds" \
+    || bad "a page's sans-serif text gets DejaVu Sans, so a text link has a box the pointer finds"
+grep -aq 'PATH=/bin:/usr/bin:/home/slop/bin' build/greet-session && grep -aq 'PATH=/bin:/usr/bin:/home/slop/bin' "$T/desk.efi" \
+    && ok "the desk's PATH has ~/bin, so gaze typed in a glass starts, as on Linux" \
+    || bad "the desk's PATH has ~/bin, so gaze typed in a glass starts, as on Linux"
 type_line "dash -c 'printf \"ab\\000hello\\000xy\" > /tmp/sg; strings /tmp/sg | sed s/^/SG/; chmod +x /tmp/sg && echo CH\"\"OK; chmod 755 /nope || echo CN\"\"O; chmod go=,u-x /tmp/sg; ls -l /tmp/sg | sed s/^/LS/'"
 seen "SGhello" && seen "CHOK" && seen "CNO" && has "LS-rw------- " \
     && ok "strings finds the text in a file, chmod sets a file's mode and says no for none" \

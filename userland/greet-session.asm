@@ -92,7 +92,7 @@ a_display:  db "--display", 0
 path_tile:  db "/bin/tile", 0
 a_tile:     db "tile", 0
 e0:  db "HOME=/home/slop", 0
-e1:  db "PATH=/bin:/usr/bin", 0
+e1:  db "PATH=/bin:/usr/bin:/home/slop/bin", 0   ; ~/bin too, as on Linux
 e2:  db "TERM=xterm-256color", 0
 e3:  db "USER=slop", 0
 e4:  db "SHELL=/bin/bare", 0

@@ -66,13 +66,13 @@ build/ca-certificates.crt: $(wildcard /usr/share/ca-certificates/mozilla/*.crt)
 	mkdir -p build
 	cat /usr/share/ca-certificates/mozilla/*.crt > $@
 
-build/files: files.list tools/mkfiles build/ca-certificates.crt
+build/files: files.list tools/mkfiles build/ca-certificates.crt programs/fonts.conf
 	mkdir -p build
 	tools/mkfiles files.list build/files.asm
 	nasm -f bin build/files.asm -o $@
 
 # test/run.sh boots with these: build/files and the files of test/files.list
-build/testfiles: files.list test/files.list test/hosts tools/mkfiles build/ca-certificates.crt
+build/testfiles: files.list test/files.list test/hosts tools/mkfiles build/ca-certificates.crt programs/fonts.conf
 	mkdir -p build
 	cat files.list test/files.list > build/test.list
 	tools/mkfiles build/test.list build/testfiles.asm
