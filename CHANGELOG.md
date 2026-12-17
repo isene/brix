@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.246 (2026-12-17)
+
+- An input event from `/dev/input/event0` carries the time since 1970, as Linux
+  stamps it. It carried the time since boot. frame takes X's event times from
+  these stamps, and its other times from the clock since 1970. GTK saw times from
+  two clocks, and a click in gaze did nothing while glass, which uses no event
+  times, worked.
+
 ## 0.0.245 (2026-12-17)
 
 - A byte through a pipe, socket or terminal wakes only the programs that wait on

@@ -1157,7 +1157,7 @@ seen "x86_pkg_temp" && { seen "NOHEAT" || seen_re "[0-9]+000"; } && type_line "e
     || bad "the CPU's heat is in Linux's file, or the file says there is none, and the programs run on"
 # Ctrl-V gives the test image's dell brick a controller made of a table, whose charge
 # rises 1% at each look; Ctrl-U takes the key out of bare's line
-type_line "dash -c 'dd if=/dev/input/event0 bs=24 count=8 status=none | od -An -v -tu2 -w24 | while read a b c d e f g h t k v w; do [ \$t = 1 ] && echo -n \"KE\"\"Y\$k:\$v \"; done; echo' &"
+type_line "dash -c 'dd if=/dev/input/event0 bs=24 count=8 status=none | od -An -v -tu2 -w24 | { while read a b c d e f g h t k v w; do [ \$t = 1 ] && echo -n \"KE\"\"Y\$k:\$v \" && s=\$((a + b * 65536)); done; echo; echo EV\"\"T \$s; }' &"
 sleep 0.5
 printf '\026\025' >&3
 sleep 1.5                       # numbers older than a second are asked for anew
@@ -1169,6 +1169,10 @@ seen "BAT 76 Charging 12000000 1000000 1" && has "dell: the battery can be read"
 has "KEY225:1 KEY225:0 KEY224:1 KEY224:0" \
     && ok "a laptop's two brightness keys, which come through its firmware, reach a program" \
     || bad "a laptop's two brightness keys, which come through its firmware, reach a program"
+has "EVT " && n=$(lines | grep -m1 -oE 'EVT [0-9]+' | cut -d' ' -f2) && d=$(($(date +%s) - n)) \
+    && [ "${d#-}" -le 30 ] \
+    && ok "an input event carries the time since 1970, as on Linux, so frame's X event times come from one clock" \
+    || bad "an input event carries the time since 1970, as on Linux, so frame's X event times come from one clock"
 # the timer brick reads the clock chip and says CLOCK
 type_line "dash -c 'echo NO\"\"W \$(date +%s)'"
 seen_re "NOW [0-9]+" && n=$(lines | grep -m1 -oE '^NOW [0-9]+$' | cut -d' ' -f2) && d=$(($(date +%s) - n)) \

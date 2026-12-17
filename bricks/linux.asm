@@ -539,9 +539,11 @@ lx_kev: mov r8d, [lx_kev_tail]
         mov [r10 + 16], ax
         mov [r10 + 18], cx
         mov [r10 + 20], edx
-        mov rax, [lx_now]
-        xor edx, edx
-        mov ecx, 1000
+        mov rax, [lx_now]       ; the time since 1970 (CLOCK_REALTIME), as Linux stamps
+        imul rcx, [lx_epoch], 1000      ; input events: frame takes X's event times
+        add rax, rcx                    ; from them, and its other times from that clock.
+        xor edx, edx                    ; With the time since boot here, GTK saw times
+        mov ecx, 1000                   ; from two clocks, and its clicks did nothing
         div rcx
         mov [r10], rax          ; seconds
         imul rdx, rdx, 1000
