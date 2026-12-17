@@ -88,11 +88,11 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | Brick | Lines | What it owns |
 |-------|------:|--------------|
 | serial | 82 | the first serial port: `TEXT` out, `KEY` in |
-| screen | 863 | the screen UEFI handed over: draws `TEXT` in the 8x13 font, and the pictures and pointer frame lends with `PICTURE` and `POINTER` |
+| screen | 976 | the screen UEFI handed over: draws `TEXT` in the 8x13 font, and the pictures and pointer frame lends with `PICTURE` and `POINTER` |
 | keyboard | 226 | the PS/2 chip: `SCAN`, `KEY` and `MOUSE` |
 | usb | 1,759 | the xHCI USB chip: keyboards, mice, hubs, one stick |
 | timer | 331 | the CPU's own timer, else the PIT chip, or the HPET when the PIT stands still: a `TICK` 100 times a second; the clock chip, read once for `CLOCK` |
-| quiet | 1,713 | cards no brick drives: asleep from the start; RC6 for Intel graphics (0x7Dxx); NVIDIA power cut (D3cold) on one laptop's firmware; started again if it breaks |
+| quiet | 1,723 | cards no brick drives: asleep from the start; RC6 for Intel graphics (0x7Dxx); NVIDIA power cut (D3cold) on one laptop's firmware; started again if it breaks |
 | dell | 600 | a Dell's embedded controller: the battery (`LOOK` asks, `BATTERY` answers), the lid, and the backlight while it is closed |
 | ish | 523 | Intel's sensor hub: greets it as Linux does, so the Dell's touch row follows the light; answers "is the system awake?" |
 | wifi | 3,617 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); then a network card to tcpip, as net is |
@@ -108,7 +108,7 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 | hostile | 62 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
 
-The base and the bricks come to 35,747 lines of assembly. The linux brick is
+The base and the bricks come to 35,871 lines of assembly. The linux brick is
 43% of them.
 
 ### A key press, step by step
