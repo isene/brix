@@ -8498,20 +8498,23 @@ lx_hwio:
         pop rdx
         jmp .did
 .wread: push rsi                ; a read: the name of the network the card is on and a
-        push rdx                ; new line, or nothing when it is on none
-        lea rsi, [lx_wnet]
-        lea rdi, [lx_swtxt]
+        push rdx                ; new line, then its signal in dBm and a new line, or
+        lea rdi, [lx_swtxt]     ; nothing when it is on none
         movzx ecx, byte [lx_wnetn]
+        jrcxz .wnone
+        lea rsi, [lx_wnet]
         cld
         rep movsb
-        mov byte [rdi], 10
-        movzx ecx, byte [lx_wnetn]
-        pop rdx
+        movzx eax, byte [lx_wsig]
+        test eax, eax
+        jz .v4
+        mov word [rdi], 0x2D0A  ; a new line, then "-"
+        add rdi, 2
+        call lx_dec
+        jmp .v4
+.wnone: pop rdx
         pop rdi
-        test ecx, ecx
-        jz .zero
-        inc ecx
-        jmp .text
+        jmp .zero
 .vol:   test r9d, r9d           ; /dev/volume: " 30", or " 30[off]" when it is muted, as a
         jz .vread               ; status bar shows it. A write takes the same
         xor eax, eax
@@ -12837,9 +12840,14 @@ lx_sent:
         cmp byte [rdi + 24], 0
         je .is
         mov byte [lx_wnetn], 0  ; the wifi brick is off its network: /dev/wifi is empty
+        mov byte [lx_wsig], 0
         cmp byte [rdi + 24], 1  ; it tries again, or it just started: it wants
         je lx_nets              ; /etc/wifi anew
-.is:    cmp qword [rdi + 8], 0
+.is:    mov al, [rdi + 27]      ; a wifi card's signal (-dBm) rides on each SENT
+        test al, al
+        jz .ad
+        mov [lx_wsig], al
+.ad:    cmp qword [rdi + 8], 0
         je linux.ret
         movzx ecx, byte [rdi + 25]      ; a wifi card says its network's name with its
         dec ecx                         ; address: 1 to 32 bytes
@@ -15103,6 +15111,8 @@ lx_uname_f:
         LXF EXE, "/bin/bits-mem", "programs/bits-mem"
         LXF EXE, "/bin/bits-battery", "programs/bits-battery"
         LXF EXE, "/bin/bits-disk", "programs/bits-disk"
+        LXF EXE, "/bin/bits-net", "programs/bits-net"   ; reads /dev/wifi; curl for the IP
+        LXF EXE, "/bin/bits-mailbox-multi", "programs/bits-mailbox-multi"
 %ifdef GLUON
         LXF EXE, "/bin/gluon", "build/gluon"    ; mail, calendar and tasks: make gluon
 %endif
@@ -15433,4 +15443,5 @@ lx_hwlock:      resb 1          ; 1: a ciphered files' place was found, so the h
                 alignb 4        ; files need its passphrase (P_HW)
 lx_lnow:        resd 1          ; the backlight's level, and full: 0 with no brick for it
 lx_lfull:       resd 1
+lx_wsig:        resb 1          ; the wifi network's signal (-dBm), 0 when not known
 section .text

@@ -14,7 +14,7 @@ def rec(kind, b): return struct.pack('<BH', kind, len(b)) + b
 def eth(dst, kind, data, src=None): return dst + (src or mac) + struct.pack('>H', kind) + data
 
 def pkt(to, data, kind=0x0800, pn=None, qos=True, pad=False, status=DEC | MIC, mic=8,
-        frm=None, src=None, flags2=0, tid=0, llc=LLC, ds=2, sub=0, htc=False, idx=0, own=None, keyid=0):
+        frm=None, src=None, flags2=0, tid=0, llc=LLC, ds=2, sub=0, htc=False, idx=0, own=None, keyid=0, sig=0):
     """A frame from the network as the card hands it over: a descriptor, then the frame."""
     fc0 = 0x08 | (0x80 if qos else 0) | sub
     fc1 = ds | (0x40 if pn is not None else 0) | (0x80 if htc else 0)
@@ -30,7 +30,7 @@ def pkt(to, data, kind=0x0800, pn=None, qos=True, pad=False, status=DEC | MIC, m
     d = bytearray(72)
     d[0:4] = struct.pack('<I', 68 + len(f)); d[4] = 0xC1
     d[8:10] = struct.pack('<H', len(f)); d[10] = (mic // 2) << 4; d[11] = flags2; d[12] = idx
-    d[20:24] = struct.pack('<I', status)
+    d[20:24] = struct.pack('<I', status); d[48] = d[49] = sig
     return rec(2, bytes(d) + f)
 
 def txdone(ssn):
@@ -48,6 +48,7 @@ def run(rsn, recs):
         elif t == 0xF9: out.append(('tlc', o[0], o[1:41])); o = o[41:]
         elif t == 0xF7: out.append(('cmd', o[:n])); o = o[n:]
         elif t == 0xF6: out.append(('look',))
+        elif t == 0xF5: out.append(('sig', n))
         elif t == 0xF8: out.append(('dtx', o[:n - 4], struct.unpack('<HH', o[n - 4:n]))); o = o[n:]
         elif t == 0xFB: out.append(('pmk', o[0], o[1], o[2:34])); o = o[34:]
         else: out.append((t, n, o[:8])); o = o[8:]
@@ -240,6 +241,11 @@ for aps in ([beacon(100, 40, fast), beacon(6, 80, HT + WMM, b'Home')], [beacon(6
     need(phy[1] == 6, 'the network /etc/wifi names first is picked, though the second is far stronger (%r)' % (phy,))
 r = onfast(HT + htop(100, 1) + VHT + vhtop(106))
 need([e[2] for e in r if e[0] == 'tlc'] == [bytes(40)], 'a plain network gets no rates command')
+
+# the network's signal rides on each SENT, for /dev/wifi: that of the last frame heard
+# from the network
+r = run(0, [pkt(mac, small, sig=47), rec(1, eth(peer, 0x0800, small)), txdone(1)])
+need([e[1] for e in r if e[0] == 'sig'] == [47], 'SENT carries the signal of the last frame from the network (%r)' % (r,))
 
 # /etc/wifi with several networks: which names it knows, and the PMK of the one picked
 cfg = b'name=Alpha\npassword=alphapass1\nname=Open net\nname=Beta\r\npassword=betapassword\r\n\nname=Short\npassword=1234567\nname=Alph\n'

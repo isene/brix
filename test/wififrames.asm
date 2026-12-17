@@ -327,6 +327,14 @@ send:   push rsi
         jmp .out
 .word:  mov [rdi], rdx
         add rdi, 8
+        cmp al, SENT
+        jne .out
+        mov ecx, r8d
+        shr ecx, 24                     ; the network's signal riding on a SENT: a record
+        jz .out                         ; of its own
+        mov byte [rdi], 0xF5
+        mov [rdi + 1], cx
+        add rdi, 3
 .out:   mov [outp], rdi
         pop rcx
         pop rdi

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.241 (2026-12-17)
+
+- The bar shows the same segments as on Linux. The net segment is chasm-bits `net`
+  (`bits-net`), with the outside address, the signal and the speed; the mail segment
+  is `mailbox-multi` (`bits-mailbox-multi`), so the colours after it line up again.
+- `/dev/wifi` gives the network's signal in dBm on a second line. The wifi brick takes
+  it from each frame its network sends and passes it on with each SENT.
+
 ## 0.0.240 (2026-12-17)
 
 - `tools/swap quiet` put the laptop's disk to sleep while the nvme brick used it, and files

@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.240-blue)
+![Version](https://img.shields.io/badge/version-0.0.241-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -298,8 +298,10 @@ scan heard. `wifi NAME PASSWORD` saves that network first in
 `/etc/wifi` and joins it at once; `wifi NAME` alone keeps the password
 the file has for it. Of the networks in reach SlopOS
 joins the one the file names first, however weak; `wifi again` joins anew after you
-changed the file by hand. The bar shows the network's name; it reads
-`/dev/wifi`, which is empty while the machine is on no network.
+changed the file by hand. `/dev/wifi` gives the network's name and, on a second line,
+its signal in dBm; it is empty while the machine is on no network. The bar's net
+segment (chasm-bits `net`, as `bits-net`) reads it, and asks `curl` for the outside
+address and the speed once each time the network changes.
 [roam](https://github.com/isene/roam) does the same in a list: the
 networks the last scan heard, Enter to join one (it asks for a
 password the first time), `f` to forget one. It is roam built with

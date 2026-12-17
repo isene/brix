@@ -169,7 +169,7 @@ if [[ -f ~/.striprc ]]; then      # your status bar, with SlopOS's own segment p
             while read -r p n; do
                 case $n in
                     brightness) l=${l%%"$p"*}"/bin/brightnessctl b 3600" ;;
-                    net) l=${l/"$p"/"/bin/cat /dev/wifi"} ;;
+                    net) l=${l//"$p"/"/bin/bits-net"}; echo curl | tools_of ;;
                     *) if builtin_ "bits-$n"; then l=${l//"$p"/"/bin/bits-$n"}; fi ;;
                 esac
             done < <(grep -oP "\Q$HOME/\E\S*/chasm-bits/[\w-]+" <<< "$l" | sed 's,.*/\(.*\),& \1,')

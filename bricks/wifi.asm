@@ -2356,6 +2356,10 @@ wf_up:  mov byte [wf_state], WF_ON
         mov rcx, rax
         mov r8d, [wf_ssidn]
         shl r8d, 8
+        movzx eax, byte [wf_apsig]      ; and its signal (-dBm) in the fourth, as each SENT
+        mov [wf_rxsig], al              ; has it from now on
+        shl eax, 24
+        or r8d, eax
         jmp send
 
 ; wf_fast: on a network with the fast modes, tell the firmware what the network can take
@@ -2638,7 +2642,13 @@ wf_in:  mov al, [rdi]
         mov ax, [rdi + 14]
         cmp ax, [wf_bssid + 4]
         jne .r
-        mov eax, [rdi + 16]             ; this card's own frame to all, sent on by the
+        push rcx
+        call wf_sig                     ; its signal, for /dev/wifi: each SENT carries the
+        pop rcx                         ; last one heard
+        test eax, eax
+        jz .sg
+        mov [wf_rxsig], al
+.sg:    mov eax, [rdi + 16]             ; this card's own frame to all, sent on by the
         cmp eax, [wf_mac]               ; network: not for us
         jne .to
         mov ax, [rdi + 20]
@@ -2961,7 +2971,8 @@ wf_sent:
         mov edi, SENT
         xor edx, edx
         xor ecx, ecx
-        xor r8d, r8d
+        movzx r8d, byte [wf_rxsig]      ; the network's signal (-dBm), for /dev/wifi
+        shl r8d, 24
         jmp send
 
 ; wf_ba: once several data frames wait, the firmware sends them in one go and the network
@@ -3005,7 +3016,8 @@ wf_ba:  cmp byte [wf_state], WF_ON
         mov edi, SENT
         xor edx, edx
         xor ecx, ecx
-        xor r8d, r8d
+        movzx r8d, byte [wf_rxsig]      ; the network's signal (-dBm), for /dev/wifi
+        shl r8d, 24
         jmp send
 .r:     ret
 
@@ -3601,4 +3613,5 @@ wf_rxb:         resq 1                  ; the buffer wf_buffer reads
 wf_rxo:         resd 1                  ; where its next packet starts
 wf_gid:         resb 1          ; the number of the group key in use
 wf_ekc:         resb 1          ; 1: wf_eapo's next key message goes out ciphered
+wf_rxsig:       resb 1          ; the network's signal (-dBm) in the last frame from it
 section .text
