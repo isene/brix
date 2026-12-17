@@ -653,14 +653,15 @@ type_line "churn"
 has "churn: 300 files of 4 MiB came and went, a write past the end left zeros, ftruncate cut and grew a file, and F_GETLK found no lock" \
     && ok "a deleted file gives its room to the next one (2.4 GiB of files through 1 GiB), a write past the end leaves zeros, ftruncate sizes a file, F_GETLK finds no lock" \
     || bad "a deleted file gives its room to the next one (2.4 GiB of files through 1 GiB), a write past the end leaves zeros, ftruncate sizes a file, F_GETLK finds no lock"
-# files fill the memory: the write gets ENOSPC, 32 MiB stays for programs, rm gives it back
+# files fill the memory: the write gets ENOSPC, and yes and seq end with 1; 32 MiB stays for
+# programs, and rm gives it back
 # (the test machine has 110 MiB, so the file is small: about 20 MiB comes back, 2 MiB less
 # when wc, ended for want of memory, has not yet given its own back)
-type_line "dash -c 'yes 0123456789012345678901234567890123456789012345678901234567890123456789 > /full; echo FULL \$?; df; wc -c /full; head -2 /proc/meminfo; rm /full; head -2 /proc/meminfo; echo FREED'"
+type_line "dash -c ': > /more; yes 0123456789012345678901234567890123456789012345678901234567890123456789 > /full; echo FULL \$?; seq 300000 >> /more; echo MORE \$?; rm /more; df; wc -c /full; head -2 /proc/meminfo; rm /full; head -2 /proc/meminfo; echo FREED'"
 seen "FREED"; read -r m1 m2 <<< "$(lines | grep -a '^MemFree:' | tail -2 | grep -oE '[0-9]+' | tr '\n' ' ')"
-seen "FULL 0" && has "linux: wc found no free memory and was ended" && [ $((${m2:-0} - ${m1:-0})) -gt 16000 ] \
-    && ok "files that fill the memory get ENOSPC, programs still start, and rm gives the memory back (${m1:-?} -> ${m2:-?} kB free)" \
-    || bad "files that fill the memory get ENOSPC, programs still start, and rm gives the memory back (${m1:-?} -> ${m2:-?} kB free)"
+seen "FULL 1" && seen "MORE 1" && has "linux: wc found no free memory and was ended" && [ $((${m2:-0} - ${m1:-0})) -gt 16000 ] \
+    && ok "files that fill the memory get ENOSPC, yes and seq say so with 1, programs still start, and rm gives the memory back (${m1:-?} -> ${m2:-?} kB free)" \
+    || bad "files that fill the memory get ENOSPC, yes and seq say so with 1, programs still start, and rm gives the memory back (${m1:-?} -> ${m2:-?} kB free)"
 type_line "dash -c 'cd /tmp && seq 300000 > big && cp big big2 && tar cf b.tar big && mkdir bx && cd bx && tar xf ../b.tar && cmp ../big ../big2 && cmp ../big big && cd .. && rm -r big big2 b.tar bx && echo BIG\"\"OK'"
 has "BIGOK" && ok "cp and tar copy and pack a 2 MB file, byte for byte" \
     || bad "cp and tar copy and pack a 2 MB file, byte for byte"

@@ -1,5 +1,6 @@
 ; yes: prints y (or the words given) over and over until whoever reads it stops.
-; A write that fails ends it, so yes | head -3 stops after three lines.
+; A write that fails ends it with 1, so yes | head -3 stops after three lines, and
+; yes > file on a full disk says that it did not finish.
 ; Build: nasm -f elf64 yes.asm -o yes.o && ld yes.o -o yes
 default rel
 section .text
@@ -52,8 +53,8 @@ _start:
         syscall
         test rax, rax
         jg .out
-        mov eax, 60                     ; the reader has gone
-        xor edi, edi
+        mov eax, 60                     ; the reader has gone, or the disk is full
+        mov edi, 1
         syscall
 
 section .bss

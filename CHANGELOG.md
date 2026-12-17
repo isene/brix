@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.237 (2026-12-17)
+
+- On a full disk, `seq`, `cat`, `cp`, `tar` and the other Simpler tools now say that their
+  output could not be written in full, and end with 1. Before, they ended with 0 and the file
+  was cut short with no word about it. They are built again with Simpler's fix.
+- `yes` ends with 1 when it cannot write, as GNU `yes` does.
+
 ## 0.0.236 (2026-12-17)
 
 - A new brick, `ish`, greets Intel's sensor hub the way Linux's driver does. On the Dell the
