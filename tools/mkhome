@@ -6,6 +6,7 @@
 # homefiles [CLAUDE=1] [SSHD=DIR]. tile keeps SlopOS's start lines; tile, frame and glass
 # keep the SlopOS settings you have no line for. Each program in ~/bin that a key in
 # ~/.tilerc or a segment in ~/.striprc names comes along, with those its script names.
+# ~/.launch comes with the lines SlopOS can run (and their programs), then SlopOS's own.
 # --skip "vpn-up mic" leaves out the keys and segments that name one of these, for what
 # SlopOS cannot do. --claude adds Claude Code, bash and your
 # login to it, in plain text on the stick. build/ is never committed.
@@ -194,6 +195,52 @@ if [[ -f ~/.glassrc ]]; then      # your fonts come along
 fi
 put ~/.barerc .barerc
 for f in ~/.pointer/{conf.json,state.json,lastdir,plugins/*}; do put "$f" "${f#"$HOME"/}"; done
+[[ -f ~/.deck/matrix ]] && put ~/.deck/matrix .deck/matrix     # deck's Matrix decode, if on
+tool() { [[ $1 =~ ^(xdotool|xprop|xclip|xrandr|scrot|ionice|curl|spot)$ ]] && type -P "$1" > /dev/null; }
+runs() {    # can SlopOS run the command of launch line $l? names() gives its programs their places
+    local - w c
+    set -f
+    skips "$l" && return 1
+    c=${l#*=}
+    for w in $c; do
+        w=${w#[\"\']}; w=${w%%[\"\';]*}
+        case $w in
+            "$HOME"/*) ;;                       # yours: ~/bin below, the rest in /home/slop
+            /*) grep -q "\"$w\"" bricks/linux.asm && continue       # SlopOS has it there
+                if builtin_ "${w##*/}"; then l=${l//"$w"/"/bin/${w##*/}"}
+                elif [[ $w == /usr/bin/* ]] && tool "${w##*/}"; then :
+                else return 1; fi ;;
+        esac
+    done
+    read -r w _ <<< "$c"
+    w=${w#[\"\']}
+    [[ $w == /* ]] || builtin_ "$w" || tool "$w" || return 1
+    names
+    for w in $(grep -oP "\Q$HOME/bin/\E\K[\w.-]+" <<< "$l"); do [[ ${taken[$w]+x} ]] || return 1; done
+    return 0
+}
+declare -A listed=()
+launchlist() {  # launchlist FILE [MINE]: its groups and lines, with MINE only those SlopOS
+    local l g= n    # can run; a name listed before, and a group left empty, are left out
+    while IFS= read -r l; do
+        if [[ $l == "##"* ]]; then g=$'\n'$l; continue; fi
+        [[ $l == \#* || $l != *=* ]] && continue
+        n=${l%%=*}; n=${n%%\[*}; n=${n%"${n##*[! ]}"}
+        [[ ${listed[$n]+x} ]] && continue
+        if [[ ${2-} ]]; then runs || continue; fi
+        listed[$n]=1
+        [[ $g ]] && { printf '%s\n' "$g"; g=; }
+        printf '%s\n' "$l"
+    done < "$1"
+    return 0
+}
+if [[ -f ~/.launch ]]; then       # launch: your list, the lines SlopOS can run, then its own
+    { echo "# made by tools/mkhome: your ~/.launch, the lines SlopOS can run, then SlopOS's own"
+      launchlist ~/.launch mine
+      launchlist programs/launchlist; } > "$t"
+    put "$t" .launch
+    put ~/.launchrc .launchrc
+fi
 
 if [[ $claude ]]; then
     c=$(readlink -f ~/.local/bin/claude) || true      # where Claude's installer puts it

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.242 (2026-12-17)
+
+- funkeys shows the games' pictures in glass, where it drew half blocks: the copy in
+  `programs/` was built before glow drew kitty pictures without ImageMagick, which
+  SlopOS does not have. bigger is built anew with it.
+- `make homefiles` brings your `~/.launch`: the lines SlopOS can run (their programs
+  come along), then SlopOS's own list without the names you already have. A group
+  left empty is left out. `~/.launchrc` comes too.
+- `make homefiles` brings `~/.deck/matrix`, so deck's Matrix decode is on as on Linux.
+
 ## 0.0.241 (2026-12-17)
 
 - The bar shows the same segments as on Linux. The net segment is chasm-bits `net`

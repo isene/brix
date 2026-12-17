@@ -63,6 +63,10 @@ nasm -f elf64 -I. test/ishplay.asm -o "$T/ip.o" && ld "$T/ip.o" -o "$T/ip" \
     && python3 test/ishplay.py "$T/ip" 2> /dev/null | grep -qx "hub right" \
     && ok "the ish brick greets the sensor hub, answers that the system is awake, and gives up on a silent one" \
     || bad "the ish brick greets the sensor hub, answers that the system is awake, and gives up on a silent one"
+# funkeys in a kitty terminal with no ImageMagick, as in glass on SlopOS: real pictures
+python3 test/funkpix.py programs/funkeys 2> /dev/null | grep -qx "pictures right" \
+    && ok "funkeys shows its games' pictures as kitty pictures, with no ImageMagick" \
+    || bad "funkeys shows its games' pictures as kitty pictures, with no ImageMagick"
 # the wifi command, run here with its two files in the test folder: a network named with no
 # password keeps its saved one, and "password=..." is read as the password after the "="
 sed "s|/etc/wifi|$T/wfl|g; s|/dev/wifi|$T/wd|g; s|sleep 1|:|" programs/wifi > "$T/wificmd"

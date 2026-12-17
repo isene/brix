@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.241-blue)
+![Version](https://img.shields.io/badge/version-0.0.242-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -527,7 +527,8 @@ To bring your own settings along, run `make homefiles` as yourself first, then
 `sudo tools/mkstick --home /dev/sdX`. It copies your `~/.tilerc`, `~/.framerc`,
 `~/.glassrc` with its fonts, `~/.barerc` and `~/.pointer` to `/home/slop`. tile
 keeps SlopOS's start lines, and your home folder's name becomes `/home/slop` in
-them. `make homefiles CLAUDE=1` adds Claude Code, bash and your Claude login,
+them. Your `~/.launch` comes with the lines SlopOS can run, then SlopOS's own, and
+`~/.deck/matrix` (deck's Matrix decode) if you have it. `make homefiles CLAUDE=1` adds Claude Code, bash and your Claude login,
 in plain text on the stick, so keep such a stick to yourself.
 
 Or cipher the saved files: `make homefiles CLAUDE=1 CRYPT=1`, then
