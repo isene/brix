@@ -16768,6 +16768,8 @@ lx_uname_f:
 %ifndef DESK
         LXF DIR, "/dev/dri"             ; test/elfs.asm asks the screen for pictures of
         LXDEV FT_DRM, "/dev/dri/card0"  ; sizes that make no sense
+        LXF DIR, "/dev/input"           ; and test/run.sh reads a laptop's special keys
+        LXDEV FT_KBD, "/dev/input/event0"
 %endif
 %endif
 %ifdef DESK

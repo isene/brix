@@ -1025,12 +1025,18 @@ has "BAT0/capacity: cannot open" && ok "with no battery to read, the battery's f
     || bad "with no battery to read, the battery's files do not open"
 # Ctrl-V gives the test image's dell brick a controller made of a table, whose charge
 # rises 1% at each look; Ctrl-U takes the key out of bare's line
+type_line "dash -c 'dd if=/dev/input/event0 bs=24 count=8 status=none | od -An -v -tu2 -w24 | while read a b c d e f g h t k v w; do [ \$t = 1 ] && echo -n \"KE\"\"Y\$k:\$v \"; done; echo' &"
+sleep 0.5
 printf '\026\025' >&3
 sleep 1.5                       # numbers older than a second are asked for anew
 type_line "dash -c 'cd /sys/class/power_supply/BAT0; echo BA\"\"T \$(cat capacity status voltage_now current_now ../AC/online)'"
 seen "BAT 76 Charging 12000000 1000000 1" && has "dell: the battery can be read" \
     && ok "the battery's files show what the dell brick reads, anew after a second, with one look for five files" \
     || bad "the battery's files show what the dell brick reads, anew after a second, with one look for five files"
+# the same made-up controller has two events: the firmware's two brightness keys
+has "KEY225:1 KEY225:0 KEY224:1 KEY224:0" \
+    && ok "a laptop's two brightness keys, which come through its firmware, reach a program" \
+    || bad "a laptop's two brightness keys, which come through its firmware, reach a program"
 # the timer brick reads the clock chip and says CLOCK
 type_line "dash -c 'echo NO\"\"W \$(date +%s)'"
 seen_re "NOW [0-9]+" && n=$(lines | grep -m1 -oE '^NOW [0-9]+$' | cut -d' ' -f2) && d=$(($(date +%s) - n)) \

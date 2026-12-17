@@ -4,7 +4,10 @@
 ; battery when the linux brick asks with LOOK; BATTERY is the answer. Once it has found
 ; its battery at START it says BATTERY too, so linux knows there is one. On another
 ; machine it stays still and says nothing: another make of laptop gets a brick of its own
-; beside this one, with the same messages.
+; beside this one, with the same messages. The two brightness keys come through the
+; firmware and the controller too, and go on as SCAN, like the keyboard's own keys.
+
+DL_ACPI equ 1                   ; 0: never call the firmware; the brightness keys do nothing
 
 ; What this brick may hear and send, and the interrupt lines it may open (types.inc)
 %ifdef TEST
@@ -12,7 +15,7 @@ dell_hears equ bit(START) | bit(TICK) | bit(LOOK) | bit(KEY)
 %else
 dell_hears equ bit(START) | bit(TICK) | bit(LOOK)
 %endif
-dell_sends equ bit(BATTERY) | bit(TEXT)
+dell_sends equ bit(BATTERY) | bit(TEXT) | bit(SCAN)
 dell_lines equ 0
 dell:   mov eax, [rdi]
 %ifdef TEST
@@ -24,6 +27,7 @@ dell:   mov eax, [rdi]
         je .fake
         ud2
 .fake:  mov byte [dl_bat], 1
+        mov byte [dl_fkeys], 2
         lea rsi, [dl_batis]
         mov edx, dl_batis_len
         call print
@@ -37,16 +41,29 @@ dell:   mov eax, [rdi]
         cmp eax, START
         jne .r
         call dl_find
+        call dl_acpi
         jmp dl_look             ; says nothing if there is none
 .r:     ret
 
 ; dl_tick: the lid, looked at once a second on a TICK that comes anyway, so it costs no
-; wake-up of its own: one read of the controller a second. The time since the last look
+; wake-up of its own: one read of the controller a second. And ten times a second one read
+; of a port, for the controller's events (dl_event). The time since the last look
 ; counts without a sign, so a timer brick that starts again at 0 makes a look due.
 dl_tick:
         cmp byte [dl_bat], 0
         je .r
         mov rax, [rdi + 8]
+%if DL_ACPI
+        mov rcx, rax
+        sub rcx, [dl_asked]
+        cmp rcx, 100
+        jb .lid
+        mov [dl_asked], rax
+        push rax
+        call dl_event
+        pop rax
+.lid:
+%endif
         mov rcx, rax
         sub rcx, [dl_last]
         cmp rcx, 1000
@@ -122,7 +139,10 @@ dl_ecrd:
         movzx eax, bl
         lea rdx, [.fake]
         mov al, [rdx + rax]
-        cmp bl, 0x16            ; and 1% more charge at each look
+        cmp bl, 7               ; an event is read once
+        jne .notev
+        xchg al, [dl_fev]
+.notev: cmp bl, 0x16            ; and 1% more charge at each look
         jne .ok
         inc byte [dl_fakes]
         add al, [dl_fakes]
@@ -140,6 +160,10 @@ dl_ecrd:
         mov al, bl
         mov edx, DL_D
         out dx, al
+        jmp dl_ecgot
+.r:     ret
+; dl_ecgot: al = the byte the controller answers with; carry if none.
+dl_ecgot:
         mov ecx, 20000
         mov edx, DL_SC
 .w:     in al, dx
@@ -152,7 +176,7 @@ dl_ecrd:
 .got:   mov edx, DL_D
         in al, dx
         clc
-.r:     ret
+        ret
 %endif
 ; dl_ecrw: eax = the 16 bits at byte numbers bl and bl + 1; carry if no answer.
 dl_ecrw:
@@ -168,7 +192,9 @@ dl_ecrw:
 .r:     ret
 ; dl_sel: tell the controller that the next reads are about the first battery
 ; (byte 3 = 1), as the firmware does before each of its own. Carry if no answer.
-dl_sel:
+dl_sel: mov bx, 0x0103
+; dl_ecwr: write bh to the controller's byte number bl. Carry if no answer.
+dl_ecwr:
 %ifdef TEST
         clc
         ret
@@ -179,12 +205,12 @@ dl_sel:
         out dx, al
         call dl_free
         jc .r
-        mov al, 3
+        mov al, bl
         mov edx, DL_D
         out dx, al
         call dl_free
         jc .r
-        mov al, 1
+        mov al, bh
         mov edx, DL_D
         out dx, al
         call dl_free
@@ -192,16 +218,196 @@ dl_sel:
 
 ; dl_events: read the controller's event words as an ACPI system does (bytes 0x07-0x08
 ; and 0x0B-0x0C; reading clears them). On the Dell events waited unread for ever, and the
-; touch key row went dim two minutes after the start. The controller never raises its "an
-; event waits" status bit, so the words are read at each look, with no question first.
-; Nothing is done with them.
+; touch key row went dim two minutes after the start. Bit 7 of byte 0x07 says that the
+; firmware has something to tell: dl_keys asks it. The rest is not used.
 dl_events:
+        push rbx
         mov bl, 0x0B
         call dl_ecrw
         jc .r
         mov bl, 0x07
         call dl_ecrw
+        jc .r
+        test al, 0x80
+        jz .r
+        call dl_keys
+.r:     pop rbx
+        ret
+
+; dl_event: does an event wait? Bit 5 of the controller's status says so once the firmware
+; runs in ACPI mode. The controller is then asked which; 0x66 is the only one a Dell has,
+; and it means: read the event words.
+dl_event:
+%ifdef TEST
+        cmp byte [dl_fkeys], 0  ; two events wait in the made-up controller
+        je .r
+        dec byte [dl_fkeys]
+        mov byte [dl_fev], 0x80
+        jmp dl_events
+%else
+        mov edx, DL_SC
+        in al, dx
+        test al, 0x20
+        jz .r
+        test al, 1              ; a byte nobody read: not the moment
+        jnz .r
+        call dl_free
+        jc .r
+        mov al, 0x84            ; which event?
+        out dx, al
+        call dl_ecgot
+        jc .r
+        cmp al, 0x66
+        je dl_events
+%endif
 .r:     ret
+
+; dl_keys: ask the firmware what happened, as Dell's own ACPI code does (SMIE and SMEE in
+; its DSDT): function 0x10 says in bit 2 that a key was pressed, and function 0x11 which:
+; bit 2 is brighter, bit 1 is darker. The key goes on as the codes linux knows it by.
+dl_keys:
+        push rbx
+        mov edi, 0x10
+        xor esi, esi
+        call dl_smi
+        test al, 4
+        jz .r
+        mov edi, 0x11
+        xor esi, esi
+        call dl_smi
+        mov ebx, eax
+        test bl, 4
+        jz .dn
+        mov esi, 0x06
+        call .press
+.dn:    test bl, 2
+        jz .r
+        mov esi, 0x05
+        call .press
+.r:     pop rbx
+        ret
+.press: push rbx
+        mov ebx, esi            ; down: E0 and the code, up: E0 and the code + 0x80
+        call .code
+        or ebx, 0x80
+        call .code
+        pop rbx
+        ret
+.code:  mov esi, 0xE0
+        mov edi, SCAN
+        call send
+        mov esi, ebx
+        mov edi, SCAN
+        jmp send
+
+; dl_smi: call Dell's firmware: function edi with the number esi; eax = its answer, 0 if
+; there is no way to call it. The two go into a small piece of memory the firmware keeps
+; for this, and a write to port 0xB2 stops all the cores while it works.
+dl_smi:
+%ifdef TEST
+        mov eax, 4              ; 0x10: a key; 0x11: brighter first, then darker
+        cmp edi, 0x11
+        jne .r
+        movzx ecx, byte [dl_fkeys]
+        xor ecx, 1
+        shr eax, cl
+%else
+        xor eax, eax
+        mov rcx, [dl_smba]
+        test rcx, rcx
+        jz .r
+        mov [rcx], edi
+        mov [rcx + 4], esi
+        mov al, 0xE0
+        out 0xB2, al
+        mov eax, [rcx + 4]
+%endif
+.r:     ret
+
+; dl_acpi: switch the firmware to ACPI mode, as Linux does at its start; before that it
+; keeps the brightness keys to itself. The fixed table names the port and the byte that
+; ask for it, and bit 0 of its PM1a control port says that it is on. Then the controller
+; and the firmware hear that a system of today's type runs (the numbers Dell's code gives
+; for Windows 11, which Linux passes for). Each step that fails ends it, and is said.
+dl_acpi:
+%if DL_ACPI
+        cmp byte [dl_bat], 0
+        je .no
+        push rbx
+        mov rsi, [dl_dsdt]      ; Name (SMBA, number): where the firmware wants its calls
+        mov ecx, [rsi + 4]
+        sub ecx, 10
+        jbe .fail
+        lea r8, [rsi + rcx]
+.s:     cmp dword [rsi + 1], 'SMBA'
+        jne .next
+        cmp byte [rsi], 0x08
+        jne .next
+        cmp byte [rsi + 5], 0x0C
+        je .found
+.next:  inc rsi
+        cmp rsi, r8
+        jb .s
+        jmp .fail
+.found: mov ebx, [rsi + 6]
+        test ebx, ebx
+        jz .fail
+        mov rdi, [dl_fadt]
+        mov r8d, [rdi + 64]
+        test r8d, r8d
+        jz .fail
+        mov edx, r8d
+        in ax, dx
+        test al, 1
+        jnz .on
+        mov edx, [rdi + 48]
+        test edx, edx
+        jz .fail
+        mov al, [rdi + 52]
+        test al, al
+        jz .fail
+        out dx, al
+        mov edx, r8d
+        mov ecx, 300000         ; a third of a second at most
+.w:     in ax, dx
+        test al, 1
+        jnz .on
+        dec ecx
+        jnz .w
+        jmp .fail
+.on:    mov rax, PHYS
+        add rax, rbx
+        mov [dl_smba], rax
+        mov bx, 0x0105          ; the controller: ACPI is on,
+        call dl_ecwr
+        jc .fail
+        mov bx, 0x8001          ; and for whom
+        call dl_ecwr
+        jc .fail
+        mov bx, 0x0816
+        call dl_ecwr
+        jc .fail
+        mov edi, 0x06           ; the same to the firmware
+        mov esi, 0x80
+        call dl_smi
+        mov edi, 0x2E
+        mov esi, 8
+        call dl_smi
+        lea rsi, [dl_kon]
+        mov edx, dl_kon_len
+        jmp .say
+.fail:  mov qword [dl_smba], 0
+        lea rsi, [dl_koff]
+        mov edx, dl_koff_len
+.say:   call print
+        pop rbx
+.no:
+%endif
+        ret
+dl_kon:         db "dell: the firmware passes the brightness keys on", 10
+dl_kon_len      equ $ - dl_kon
+dl_koff:        db "dell: no ACPI mode, so the brightness keys do nothing", 10
+dl_koff_len     equ $ - dl_koff
 
 ; dl_find: dl_bat = 1 if this is a Dell whose controller answers with a battery
 ; that makes sense: a full charge above 0, and no more charge than that in it now.
@@ -242,6 +448,8 @@ dl_find:
         jne .no
         cmp dword [rsi + 10], 'DELL'
         jne .no
+        mov [dl_fadt], rdi
+        mov [dl_dsdt], rsi
         mov edx, DL_SC
         in al, dx
         cmp al, 0xFF            ; no chip at the port
@@ -379,7 +587,14 @@ dl_level:       resd 1          ; the backlight's level from before the lid clos
 dl_bat:         resb 1          ; a Dell's battery can be read
 dl_shut:        resb 1          ; the lid was closed at the last look
 dl_seen:        resb 1          ; the lid has been looked at since START
+        alignb 8
+dl_asked:       resq 1          ; when the controller was last asked for an event
+dl_fadt:        resq 1          ; ACPI's fixed table,
+dl_dsdt:        resq 1          ; its DSDT,
+dl_smba:        resq 1          ; and the memory a call to the firmware goes through
 %ifdef TEST
+dl_fkeys:       resb 1          ; events that wait in the made-up controller
+dl_fev:         resb 1          ; and the one to read now
 dl_fakes:       resb 1          ; the looks at the table in place of a controller
 %endif
 section .text

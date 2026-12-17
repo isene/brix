@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.232 (2026-12-17)
+
+- The brightness keys of a Dell laptop work. Only the laptop's firmware sees them, so the
+  `dell` brick switches it to ACPI mode at start, as Linux does, and asks it which key was
+  pressed. The key then goes to programs like any other.
+- `DL_ACPI equ 0` in `bricks/dell.asm` turns this off, and the firmware is never called.
+- In ACPI mode a short press of the power key may do nothing. Holding it down still
+  switches the laptop off.
+- Idle cost: one read of a port ten times a second, at moments the CPU is awake anyway.
+
 ## 0.0.231 (2026-12-17)
 
 - Fixed: the second brick swapped in could land on top of the first, while that one was
