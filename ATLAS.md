@@ -101,14 +101,14 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | cavs | 1,558 | Intel's Arrow Lake sound chip and its four amplifiers: loads their firmware, then plays what `SOUND` lends; asleep when nothing plays |
 | crypt | 824 | a ciphered files' place: asks for the passphrase, makes the keys (PBKDF2, HMAC-SHA1), then AES-256-XTS between linux's `VAULT` and the disk's `DISK` |
 | shell | 230 | a tiny shell: `help bricks mem echo clear reboot off` |
-| linux | 15,585 | Linux programs (below) |
+| linux | 15,656 | Linux programs (below) |
 | tcpip | 2,806 | TCP, UDP and ping over IPv4, with ARP and DHCP: the connections behind linux's sockets, which `LINK` names; `FRAME` in, `WIRE` out |
 | net | 330 | QEMU's virtio network card: `FRAME` brings frames in, `WIRE` lends one out, `SENT` gives it back |
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 | hostile | 62 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
 
-The base and the bricks come to 36,026 lines of assembly. The linux brick is
+The base and the bricks come to 36,097 lines of assembly. The linux brick is
 43% of them.
 
 ### A key press, step by step
@@ -157,26 +157,26 @@ when it ends. `reboot` and `poweroff` wait the same way, then call the base's
 
 | Part | What it does | Starts at line |
 |------|--------------|---------------:|
-| Start | finds memory, sets up the system call entry, starts the first program | 554 |
-| Running programs | `RESUME`, switching between programs, the 10 ms turn | 1039 |
-| System calls | the table: 124 Linux calls, by Linux's own numbers; signals and their handlers | 1479 |
-| Memory | 2 MiB pieces, given on first touch; `mmap` and `munmap` | 2088 |
-| Programs | `fork`, `execve`, the ELF loader, `ld.so` for shared libraries, threads | 2712 |
-| Time | the clocks, `nanosleep` | 5137 |
-| Open files | the table of open files each program has | 5401 |
-| Built-in files | finding a path; `open`, `stat`, `getdents64`, files programs make | 5762 |
-| Reading and writing | `read` and `write` for each kind of file | 7380 |
-| eventfd and shared memory | `eventfd`, `memfd_create`, `/proc` files written at each read | 7887 |
-| Hardware files | `/dev/mem`, `/dev/msr`, `/dev/port`, `/dev/pci`, `/dev/boot` (the boot partition, so SlopOS installs itself) | 8233 |
-| Channels | 64 KiB rings of bytes under pipes, sockets and terminals | 10261 |
-| Terminals and line mode | `/dev/ptmx`, `/dev/pts/N`, Enter and Backspace | 10743 |
-| Sockets | Unix sockets, and TCP and UDP when there is a network card | 11102 |
-| The files on disk | loads them at start, saves each changed 2 MiB piece, through `DISK` | 11725 |
-| Sound | `/dev/dsp`: full buffers go to the sound brick by `SOUND` | 12768 |
-| The network | the sockets behind TCP and UDP: their rings, ports and what `LINK` says; the tcpip brick has the connections | 12936 |
-| Waiting on many files | `poll` and `epoll` | 13721 |
-| Device settings | `ioctl` for terminals, the screen and input | 14284 |
-| `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 14562 |
+| Start | finds memory, sets up the system call entry, starts the first program | 556 |
+| Running programs | `RESUME`, switching between programs, the 10 ms turn | 1043 |
+| System calls | the table: 124 Linux calls, by Linux's own numbers; signals and their handlers | 1523 |
+| Memory | 2 MiB pieces, given on first touch; `mmap` and `munmap` | 2140 |
+| Programs | `fork`, `execve`, the ELF loader, `ld.so` for shared libraries, threads | 2764 |
+| Time | the clocks, `nanosleep` | 5195 |
+| Open files | the table of open files each program has | 5459 |
+| Built-in files | finding a path; `open`, `stat`, `getdents64`, files programs make | 5824 |
+| Reading and writing | `read` and `write` for each kind of file | 7442 |
+| eventfd and shared memory | `eventfd`, `memfd_create`, `/proc` files written at each read | 7949 |
+| Hardware files | `/dev/mem`, `/dev/msr`, `/dev/port`, `/dev/pci`, `/dev/boot` (the boot partition, so SlopOS installs itself) | 8295 |
+| Channels | 64 KiB rings of bytes under pipes, sockets and terminals | 10323 |
+| Terminals and line mode | `/dev/ptmx`, `/dev/pts/N`, Enter and Backspace | 10807 |
+| Sockets | Unix sockets, and TCP and UDP when there is a network card | 11166 |
+| The files on disk | loads them at start, saves each changed 2 MiB piece, through `DISK` | 11789 |
+| Sound | `/dev/dsp`: full buffers go to the sound brick by `SOUND` | 12832 |
+| The network | the sockets behind TCP and UDP: their rings, ports and what `LINK` says; the tcpip brick has the connections | 13000 |
+| Waiting on many files | `poll` and `epoll` | 13785 |
+| Device settings | `ioctl` for terminals, the screen and input | 14348 |
+| `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 14626 |
 
 ## Memory
 
