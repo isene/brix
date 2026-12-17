@@ -50,6 +50,9 @@ is the same map to click through, with the plan to split the linux brick.
    A write into another brick's memory is a page fault in the brick that made it.
    The linux brick's memory sits on 2 MiB lines, so wall closes most of it with two
    writes to the page directory instead of 839 page entries.
+   A brick marked `RING3` runs in ring 3 (`r3_call`), on `r3_pml4`, where only its
+   own code and its open memory are reachable. Its door calls and its `ret` fault, and
+   `r3_trap` turns them into the call or the return; any other fault unplugs it.
 7. Makes the code read-only after boot, with the data that never changes; only the
    linux brick's data part (its list of built-in files) stays writable.
 
@@ -103,6 +106,7 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | net | 330 | QEMU's virtio network card: `FRAME` brings frames in, `WIRE` lends one out, `SENT` gives it back |
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
+| hostile | 64 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
 
 The base and the bricks come to 35,291 lines of assembly. The linux brick is
 44% of them.

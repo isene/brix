@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.239 (2026-12-17)
+
+- A brick can run in the CPU's ring 3: `RING3` on its line in `bricks.inc`. It runs on
+  page tables of its own, where only its code and its memory are open, so it cannot read
+  another brick, write the base, use a port or turn interrupts off.
+- Its door calls and its return fault on purpose, and the base turns them into the call
+  or the return. It may use nine doors; print and phys only on its own memory.
+- A test brick, `hostile`, makes seven attacks from ring 3; each one breaks it, and it
+  works again after it is started again.
+
 ## 0.0.238 (2026-12-17)
 
 - `/dev/probe` times what each brick does with its messages. `echo on > /dev/probe`

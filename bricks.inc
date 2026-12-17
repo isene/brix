@@ -36,5 +36,6 @@ BRICK shell
 BRICK timer             ; it has no timer, and the watchdog counts its ticks
 BRICK crash             ; breaks on purpose
 BRICK spin              ; and this one hangs on purpose
+BRICK hostile, RESTART | RING3  ; and this one attacks the walls from ring 3
 %endif
 %endif

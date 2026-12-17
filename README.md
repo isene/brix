@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.238-blue)
+![Version](https://img.shields.io/badge/version-0.0.239-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -67,6 +67,10 @@ The whole design fits in eight lines:
    while it runs, every other brick's memory is read-only. A stray write
    into another brick breaks the brick that made it, which is unplugged
    as in 6, and the other brick never sees it.
+   A brick marked `RING3` in `bricks.inc` runs in the CPU's user mode, on
+   page tables where only its own code and memory are open. It cannot read
+   another brick, use a port or stop interrupts, and it reaches the base
+   only through nine of the doors, which check what it points at.
 8. **Code that cannot change.** After boot the code of the base and of
    every brick is read-only, and so is the data that never changes. A
    stray write into it breaks the brick that made it, as in 6.

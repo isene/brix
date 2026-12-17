@@ -12,7 +12,10 @@ CODE_SEL equ 0x08               ; our code segment; data is the next one, 0x10
 USER_SEL equ 0x23               ; programs' data is 0x28, their code 0x30, both ring 3
 Q_LEN   equ 4096                ; messages the queue can hold (a power of two)
 WD_TICKS equ 1000               ; a brick that runs this many 10 ms ticks at once has hung
-RESTART  equ 1                  ; in bricks.inc: start the brick again when it breaks (3 times)
+%define RESTART 1               ; in bricks.inc: start the brick again when it breaks (3 times)
+%define RING3 2                 ; in bricks.inc: the brick runs in ring 3, behind real walls
+R3_STACK equ 8192               ; a ring 3 brick's stack, at the start of its memory
+R3_DOORS equ 0x2FF              ; the doors it may go through: print to tick_want, tick_gone
 KLOG     equ 8192               ; bytes of the log of what the base and the bricks print
 MM_MAX  equ 65536               ; room for UEFI's memory map
 
@@ -310,6 +313,7 @@ start:                          ; rcx = our handle, rdx = UEFI's system table
 .rxn:   inc ecx
         cmp ecx, edx
         jb .rx
+        call r3_setup
         mov rax, cr3
         mov cr3, rax
         cmp qword [fb_base], 0  ; reach the screen through PHYS, since programs
@@ -450,7 +454,7 @@ bus_loop:
         lea rdi, [msg]
         cmp byte [pr_on], 0     ; /dev/probe: time it
         jne .timed
-        call [bricks + rbx*8]
+        call brick_call
 .skip:  mov dword [current], -1
         cmp byte [refused], 0
         jne .say
@@ -479,7 +483,7 @@ probe_call:
         or rax, rdx
         mov [pr_t], rax
         lea rdi, [msg]
-        call [bricks + rbx*8]
+        call brick_call
         cmp byte [pr_on], 0     ; switched off while it ran: that message stays out
         je .r
         rdtsc
@@ -497,6 +501,304 @@ probe_call:
         inc qword [pr_kind + rcx]
         add [pr_kind + rcx + 8], rax
 .r:     ret
+
+; ---- Bricks in ring 3 ----
+; A brick whose line in bricks.inc says RING3 runs in the CPU's ring 3, on tables of its
+; own (r3_pml4) where only its own pages are open: its code, and its memory while the wall
+; has it open. Reading or writing anything else, a port, or an instruction ring 3 may not
+; use, faults; the base then unplugs it as any brick that breaks. Its doors are the same
+; calls as ever: ring 3 may not run them, so each call faults, and r3_trap goes through
+; the door for it, after checking that what it points at is its own. Its ret faults the
+; same way on r3_back, which brings the base back from r3_call.
+
+; brick_call: hand the message at rdi to brick ebx, in ring 0 or in ring 3.
+brick_call:
+        mov eax, ebx
+        shl eax, 4
+        test byte [manifests + rax + 12], RING3
+        jnz r3_call
+        jmp [bricks + rbx * 8]
+
+; r3_call: run brick ebx in ring 3 on the message at rdi. It gets a copy of the message at
+; the top of its stack, with r3_back as its way back. Keeps rbx rbp r12 to r15.
+r3_call:
+        push rbx
+        push rbp
+        push r12
+        push r13
+        push r14
+        push r15
+        mov [r3_ksp], rsp
+        mov rsi, rdi
+        mov rdi, [brick_mem + rbx * 8]
+        add rdi, R3_STACK - 32
+        mov rdx, rdi
+        mov ecx, 4
+        cld
+        rep movsq
+        lea rax, [r3_back]
+        mov [rdx - 8], rax
+        sub rdx, 8
+        mov [r3_rsp], rdx
+        mov rax, [bricks + rbx * 8]
+        mov [r3_rip], rax
+        lea rdi, [r3_regs]      ; its registers: nothing of ours, and rdi the message
+        mov ecx, 15
+        xor eax, eax
+        rep stosq
+        add rdx, 8
+        mov [r3_regs + 40], rdx
+        mov ecx, 0xC0000100     ; FS's base, to put back after it
+        rdmsr
+        shl rdx, 32
+        or rax, rdx
+        mov [r3_fs], rax
+        mov rax, cr3
+        mov [r3_main], rax
+                                ; on to r3_go
+; r3_go: into ring 3 at r3_rip, with its stack at r3_rsp and its registers from r3_regs.
+r3_go:  lea rsi, [pml4 + 256 * 8]       ; the top half as ours: a brick may have shown a
+        lea rdi, [r3_pml4 + 256 * 8]    ; card's registers there since
+        mov ecx, 256
+        cld
+        rep movsq
+        or byte [r3_pml4 + 511 * 8], 4  ; and where SlopOS lies open to ring 3, down to
+        lea rax, [r3_pml4]              ; the pages that are
+        lea rcx, [image]
+        sub rax, rcx
+        add rax, [img_phys]
+        cli
+        push USER_SEL + 8
+        push qword [r3_rsp]
+        push 0x202              ; interrupts on, and no ports
+        push USER_SEL + 16
+        push qword [r3_rip]
+        mov cr3, rax
+        mov byte [r3_in], 1
+        mov rax, [r3_regs]
+        mov rbx, [r3_regs + 8]
+        mov rcx, [r3_regs + 16]
+        mov rdx, [r3_regs + 24]
+        mov rsi, [r3_regs + 32]
+        mov rdi, [r3_regs + 40]
+        mov rbp, [r3_regs + 48]
+        mov r8, [r3_regs + 56]
+        mov r9, [r3_regs + 64]
+        mov r10, [r3_regs + 72]
+        mov r11, [r3_regs + 80]
+        mov r12, [r3_regs + 88]
+        mov r13, [r3_regs + 96]
+        mov r14, [r3_regs + 104]
+        mov r15, [r3_regs + 112]
+        iretq
+
+; r3_back: where a brick in ring 3 returns to. Ring 3 may not run it, so it never runs.
+r3_back:
+        ud2
+
+; r3_trap: a fault in a brick in ring 3, on the interrupt stack with interrupts off:
+; [rsp] the fault, +8 its code, +16 where, +40 the brick's stack. A page fault on the
+; very place it ran is a call: of r3_back, it has returned; of a door it may use, r3_door.
+; Anything else, it broke.
+r3_trap:
+        mov [r3_regs], rax
+        mov [r3_regs + 8], rbx
+        mov [r3_regs + 16], rcx
+        mov [r3_regs + 24], rdx
+        mov [r3_regs + 32], rsi
+        mov [r3_regs + 40], rdi
+        mov [r3_regs + 48], rbp
+        mov [r3_regs + 56], r8
+        mov [r3_regs + 64], r9
+        mov [r3_regs + 72], r10
+        mov [r3_regs + 80], r11
+        mov [r3_regs + 88], r12
+        mov [r3_regs + 96], r13
+        mov [r3_regs + 104], r14
+        mov [r3_regs + 112], r15
+        call r3_out
+        cmp qword [rsp], 14
+        jne .bad
+        mov rax, cr2
+        cmp rax, [rsp + 16]
+        jne .bad
+        lea rcx, [r3_back]
+        cmp rax, rcx
+        je .back
+        lea rcx, [print]        ; the doors, 8 bytes each, print the first
+        sub rax, rcx
+        cmp rax, 32 * 8
+        jae .bad
+        test eax, 7
+        jnz .bad
+        shr eax, 3
+        mov ecx, R3_DOORS
+        bt ecx, eax
+        jnc .bad
+        jmp r3_door
+.back:  mov rsp, [r3_ksp]
+        pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbp
+        pop rbx
+        sti
+        ret
+.bad:   mov rax, [r3_regs]      ; as they were, for the fault path
+        mov rcx, [r3_regs + 16]
+        jmp fault.go
+
+; r3_door: the brick in ring 3 calls door eax. Its way back is on top of its stack, which
+; must be its own; so must the text print shows and the address phys turns physical. Then
+; the door runs on the base's stack, with interrupts on, and the brick goes on after it.
+r3_door:
+        lea rcx, [doors]
+        mov rcx, [rcx + rax * 8]
+        mov [r3_dest], rcx
+        mov r8d, eax
+        mov rsi, [rsp + 40]
+        mov edx, 8
+        call r3_ok
+        jc r3_trap.bad
+        mov rcx, [rsi]
+        mov [r3_rip], rcx
+        add rsi, 8
+        mov [r3_rsp], rsi
+        cmp r8d, 1              ; print and print_out: rsi, rdx bytes
+        ja .phys
+        mov rsi, [r3_regs + 32]
+        mov rdx, [r3_regs + 24]
+        jmp .ok
+.phys:  cmp r8d, 4              ; phys: the address in rax
+        jne .go
+        mov rsi, [r3_regs]
+        mov edx, 1
+.ok:    call r3_ok
+        jc r3_trap.bad
+.go:    mov rsp, [r3_ksp]
+        mov rax, [r3_regs]
+        mov rbx, [r3_regs + 8]
+        mov rcx, [r3_regs + 16]
+        mov rdx, [r3_regs + 24]
+        mov rsi, [r3_regs + 32]
+        mov rdi, [r3_regs + 40]
+        mov rbp, [r3_regs + 48]
+        mov r8, [r3_regs + 56]
+        mov r9, [r3_regs + 64]
+        mov r10, [r3_regs + 72]
+        mov r11, [r3_regs + 80]
+        mov r12, [r3_regs + 88]
+        mov r13, [r3_regs + 96]
+        mov r14, [r3_regs + 104]
+        mov r15, [r3_regs + 112]
+        sti
+        call [r3_dest]
+        cli
+        mov [r3_regs], rax
+        mov [r3_regs + 8], rbx
+        mov [r3_regs + 16], rcx
+        mov [r3_regs + 24], rdx
+        mov [r3_regs + 32], rsi
+        mov [r3_regs + 40], rdi
+        mov [r3_regs + 48], rbp
+        mov [r3_regs + 56], r8
+        mov [r3_regs + 64], r9
+        mov [r3_regs + 72], r10
+        mov [r3_regs + 80], r11
+        mov [r3_regs + 88], r12
+        mov [r3_regs + 96], r13
+        mov [r3_regs + 104], r14
+        mov [r3_regs + 112], r15
+        jmp r3_go
+
+; r3_out: back on the usual tables, with FS's base as it was, if a brick ran in ring 3.
+; Changes rax rcx rdx.
+r3_out: cmp byte [r3_in], 0
+        je .r
+        mov byte [r3_in], 0
+        mov rax, [r3_main]
+        mov cr3, rax
+        mov ecx, 0xC0000100
+        rdmsr
+        shl rdx, 32
+        or rax, rdx
+        cmp rax, [r3_fs]
+        je .r
+        mov rax, [r3_fs]
+        mov rdx, rax
+        shr rdx, 32
+        wrmsr
+.r:     ret
+
+; r3_ok: may the brick in ring 3 read rdx bytes at rsi itself? CF = 1 if not: some page
+; of them is not open to ring 3. Changes rax rcx rdi.
+r3_ok:  mov rax, rsi
+        mov rcx, VBASE
+        sub rax, rcx
+        jc .no
+        mov rcx, rax
+        add rcx, rdx
+        jc .no
+        cmp rcx, IMG_MAX * 0x200000
+        ja .no
+        shr rax, 12
+        dec rcx
+        shr rcx, 12
+        lea rdi, [pt_high]
+.pg:    cmp rax, rcx
+        ja .yes
+        test byte [rdi + rax * 8], 4
+        jz .no
+        inc rax
+        jmp .pg
+.yes:   clc
+        ret
+.no:    stc
+        ret
+
+; r3_setup: at boot. Ring 3 may pass the tables above the image's pages, and the code of
+; each brick in ring 3. The top entry of pml4 keeps it out of all of it, so programs stay
+; out; only r3_pml4's lets it in. Changes rax rcx rdx rdi r8.
+r3_setup:
+        lea rdi, [pdpt_high]
+        or byte [rdi + 510 * 8], 4
+        lea rdi, [pd_high]
+        mov ecx, IMG_MAX
+.pd:    or byte [rdi + rcx * 8 - 8], 4
+        dec ecx
+        jnz .pd
+        xor r8d, r8d
+        lea rdi, [pt_high]
+.brick: mov eax, r8d
+        shl eax, 4
+        test byte [manifests + rax + 12], RING3
+        jz .next
+        mov eax, r8d
+        shl eax, 4
+        lea rdx, [brick_code]
+        mov rcx, [rdx + rax + 8]
+        mov rax, [rdx + rax]
+        lea rdx, [image]
+        sub rax, rdx
+        sub rcx, rdx
+        shr eax, 12
+        shr ecx, 12
+.pg:    or byte [rdi + rax * 8], 4
+        inc eax
+        cmp eax, ecx
+        jb .pg
+.next:  inc r8d
+        cmp r8d, NBRICKS
+        jb .brick
+        ret
+
+brick_code:                     ; where each brick's code starts and ends
+%macro BRICK 1-2 0
+        dq %1_text, %1_text_end
+%endmacro
+%include "bricks.inc"
+%unmacro BRICK 1-2 0
 
 ; boot_show: at boot, when brick ebx has started. The lines the bricks print while they
 ; start wait in the queue behind START, so on a slow start the screen stayed empty for
@@ -538,7 +840,7 @@ boot_show:
         mov dword [wd_ticks], 0
         call wall
         lea rdi, [msg2]
-        call [bricks + rbx*8]
+        call brick_call
 .skip:  mov dword [current], -1
         inc ebx
         cmp ebx, r12d
@@ -663,7 +965,7 @@ swap_apply:
         lea rdi, [start_msg]
 .go:    mov qword [swap_hdr], 0
         mov dword [msg], 31     ; no brick hears 31: should the new brick break, the
-        call [bricks + rbx * 8] ; fault path hands the bricks after it nothing old
+        call brick_call         ; fault path hands the bricks after it nothing old
         mov dword [current], -1
         jmp bus_loop
 
@@ -963,8 +1265,12 @@ wall:   cmp ebx, [wall_open]
         push rdi
         push r8
         push r9
-        mov eax, ebx            ; open this brick's pages
-        mov edx, 2
+        mov eax, ebx            ; open this brick's pages: writable, and to ring 3 for
+        shl eax, 4              ; a brick that runs there
+        mov edx, [manifests + rax + 12]
+        and edx, RING3
+        lea edx, [rdx * 2 + 2]
+        mov eax, ebx
         call wall_set
         mov r8, rsi
         mov r9d, ecx
@@ -1001,7 +1307,8 @@ wall:   cmp ebx, [wall_open]
         jnz .pg
 .pr:    ret
 
-; wall_set: the pages of brick eax become writable (edx = 2) or read-only (edx = 0).
+; wall_set: the pages of brick eax become writable (edx = 2), writable and open to ring 3
+; (edx = 6), or read-only (edx = 0).
 ; A whole 2 MiB of them goes in one write, to its page directory entry; the CPU obeys
 ; the stricter of the two, and their page entries stay writable. That makes the linux
 ; brick's 839 pages two writes. rsi = its first page, ecx = how many. Changes rax rdi.
@@ -1031,7 +1338,7 @@ wall_set:
         jnz .p
         jmp .end
 .pte:   lea rdi, [pt_high]
-        and byte [rdi + rax * 8], ~2
+        and byte [rdi + rax * 8], ~6
         or [rdi + rax * 8], dl
         inc eax
         dec ecx
@@ -1068,6 +1375,10 @@ b_brick_swap:
         cmp eax, SW_BASE - 1    ; or a new base
         jne .inval
 .brick:
+        mov r8d, eax            ; a brick in ring 3 is not swapped yet: its code would
+        shl r8d, 4              ; need its pages opened to ring 3
+        test byte [manifests + r8 + 12], RING3
+        jnz .inval
         mov rdi, [swap_at]
         test rdi, rdi
         jz .inval
@@ -2105,7 +2416,11 @@ irq:    push rax
 ; A brick that set catchers[its number] handles its own faults there instead.
 fault:  cmp qword [rsp], 18     ; a machine check: the CPU itself found a fault
         je mcheck
-        cmp qword [rsp], 14     ; a page fault: a brick may give the page and go on
+        test byte [rsp + 24], 3 ; in ring 3, at a high address: a brick there, which
+        jz .r0                  ; calls a door, comes back, or broke
+        test byte [rsp + 23], 0x80
+        jnz r3_trap
+.r0:    cmp qword [rsp], 14     ; a page fault: a brick may give the page and go on
         jne .go
         cmp qword [pf_hook], 0
         je .go
@@ -2159,7 +2474,7 @@ fault:  cmp qword [rsp], 18     ; a machine check: the CPU itself found a fault
         mov dword [wd_ticks], 0
         sti
         lea rdi, [start_msg]
-        call [bricks + rbx * 8]
+        call brick_call
 .on:    sti                             ; the message it broke on goes on to the bricks
         jmp bus_loop.skip               ; after it: ebx is still the brick that broke
 
@@ -2291,7 +2606,8 @@ mcheck: cli
 ; hung: the timer found one brick running for WD_TICKS ticks, with no program running
 ; for it: a loop that never ends, or hardware that never answers. Unplug it like a
 ; brick that broke, with 256 as the fault, so the rest runs on.
-hung:   mov eax, [current]
+hung:   call r3_out
+        mov eax, [current]
         mov esi, 256
         mov rcx, [rsp + 88]             ; where it was
         jmp fault.out
@@ -2536,9 +2852,19 @@ section .bss align=0x200000     ; aligned as the image is, so alignb below is to
 %endif
   %undef AFTER_BIG
 %1_mem:
+%if (%2) & RING3
+        resb R3_STACK           ; its stack, with the message it is handed on top
+%endif
 section .text
+%if (%2) & RING3
+        align 4096, db 0xCC     ; its code on pages of its own, which ring 3 may run
+%endif
+%1_text:
   %include _file
 %1_text_end:                    ; for tools/swap: where its code ends
+%if (%2) & RING3
+        align 4096, db 0xCC
+%endif
 section .bss
         alignb 4096
         resb SWAP_SLACK         ; room to grow, for a brick swapped in
@@ -2694,6 +3020,15 @@ pdpt_phys:      resq 512
 pd_high:        resq 512
 pt_high:        resq 512 * IMG_MAX
 pd_low:         resq 512
+r3_pml4:        resq 512        ; the tables a brick in ring 3 runs on (r3_go)
+r3_regs:        resq 15         ; its registers, rax rbx rcx rdx rsi rdi rbp r8 to r15
+r3_rip:         resq 1          ; where it goes on
+r3_rsp:         resq 1          ; and its stack
+r3_ksp:         resq 1          ; the base's stack, where r3_call left it
+r3_dest:        resq 1          ; the door it goes through
+r3_main:        resq 1          ; the CPU's usual tables (CR3)
+r3_fs:          resq 1          ; and FS's base, which a brick in ring 3 could change
+r3_in:          resq 1          ; 1 while it runs in ring 3 on r3_pml4 (a byte)
 queue:          resb Q_LEN * 32
 idt:            resb 49 * 16
 mm_buf:         resb MM_MAX

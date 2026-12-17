@@ -215,9 +215,43 @@ seen_re "brick keyboard broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started agai
     && keys e c h o spc k b 2 ret && seen "kb2" \
     && ok "a keyboard brick that breaks is started again, and the keyboard types" \
     || bad "a keyboard brick that breaks is started again, and the keyboard types"
+# hostile runs in ring 3: a door and back, then attacks; each one breaks it, and the base
+# starts it again three times
+# hostile KEY N RE: press KEY, wait for the base's Nth line about hostile, which RE matches
+hostile() {
+    printf '%s' "$1" >&3
+    for _ in $(seq 200); do
+        [ "$(lines | grep -c '^brick hostile ')" -ge "$2" ] && break
+        sleep 0.1
+    done
+    lines | grep '^brick hostile ' | sed -n "$2p" | grep -qxE "$3"
+}
+A='at 0xffffffff8[0-9a-f]+'
+printf 'H\x7f' >&3
+has "hostile: hello from ring 3" && seen "hostile: back from the door" \
+    && ok "a brick in ring 3 calls the base through a door and goes on after it" \
+    || bad "a brick in ring 3 calls the base through a door and goes on after it"
+hostile R 1 "brick hostile broke: CPU fault 14 $A, started again" \
+    && hostile W 2 "brick hostile broke: CPU fault 14 $A, started again" \
+    && hostile P 3 "brick hostile broke: CPU fault 13 $A, started again" \
+    && hostile C 4 "brick hostile broke: CPU fault 13 $A" \
+    && type_line bricks && seen "hostile (unplugged)" && type_line "echo alive3" && seen "alive3" \
+    && ! lines | grep -q "the wall let it through" \
+    && ok "a brick in ring 3 that reads another brick, writes the base, reads a port or stops interrupts breaks there" \
+    || bad "a brick in ring 3 that reads another brick, writes the base, reads a port or stops interrupts breaks there"
 type_line off
 for _ in $(seq 100); do kill -0 $Q 2>/dev/null || break; sleep 0.1; done
 kill -0 $Q 2>/dev/null && bad "off switches the machine off" || ok "off switches the machine off"
+boot "$T/test.efi"
+seen "slop> " && hostile M 1 "brick hostile broke: CPU fault 14 $A, started again" \
+    && hostile J 2 "brick hostile broke: CPU fault 14 $A, started again" \
+    && hostile S 3 "brick hostile hung $A, started again" \
+    && printf 'H\x7f' >&3 && seen "hostile: back from the door" \
+    && ! lines | grep -q "the wall let it through" \
+    && ok "a brick in ring 3 may not print the base's memory, use a door it lacks, or hang; started again, it works" \
+    || bad "a brick in ring 3 may not print the base's memory, use a door it lacks, or hang; started again, it works"
+kill $Q 2>/dev/null
+wait $Q 2>/dev/null
 
 exec 3>&- 4>&-
 # A network card whose 10.0.2.100 port 80 is cat, for the TCP test, and an echo of UDP
