@@ -1097,8 +1097,8 @@ b_swap_gap:
         push rbx
         xor ebx, ebx            ; a bit for each slot that something points into
         lea rdi, [swap_room]
-        lea rsi, [base_keep]
-        lea rcx, [base_keep_end]
+        lea rsi, [doors]        ; on an 8-byte line, which base_keep need not be: from there
+        lea rcx, [base_keep_end]        ; it once saw no door and no brick's entry
         call .scan
         mov rsi, [brick_mem]
         lea rcx, [swap_at]      ; swap_at and the slots come last in the base's state
@@ -2426,6 +2426,10 @@ new_doors:
 new_end:
 section .bss
 %else
+%ifdef TEST
+        align 8, db 0           ; the test has base_keep off the 8-byte line
+        db 0
+%endif
 base_keep:
         align 8, db 0
 doors:

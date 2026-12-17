@@ -1523,6 +1523,10 @@ swap_in linux-b && gap 3 && [ "$room" = "$(printf %016x $((0x28000 - 0x$p3 + 0x$
     && has "base: brick sound swapped in" && gap 1 && [ "$room" = "$(printf %016x $((0x$p2 - 0x$p1)))" ] \
     && ok "a linux brick's room stays its own until the last program asleep in it has woken" \
     || bad "a linux brick's room stays its own until the last program asleep in it has woken"
+# sound-c has nothing but its entry in the base's table to say that it is there
+swap_in linux-a && gap 2 && [ "$room" = "$(printf %016x $((0x$p3 - 0x$p2)))" ] \
+    && ok "a swapped-in brick with no pointers of its own keeps its room" \
+    || bad "a swapped-in brick with no pointers of its own keeps its room"
 # the base itself: each of the broken ones must leave the old one at work, with every
 # program still there (the shell's variable), then a whole one takes over, and another
 FILES="$T/swapfiles" boot "$T/swap.efi" && has "slop@"

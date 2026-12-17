@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.231 (2026-12-17)
+
+- Fixed: the second brick swapped in could land on top of the first, while that one was
+  still in use. On the laptop a new base was written over the running `dell` brick, and
+  SlopOS stopped. The look for free room began two bytes beside the line it needed, so it
+  never saw the table of the bricks' entries.
+- The test system now has that table's start off the line too, so the tests see this.
+- `tools/mkhome`: the brightness keys tell the bar their new level.
+- Idle cost: none. The look runs only when a swap is near.
+
 ## 0.0.230 (2026-12-16)
 
 - Volume: the keys for mute, quieter and louder reach programs, and so do a Dell's two
