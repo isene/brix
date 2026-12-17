@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.239-blue)
+![Version](https://img.shields.io/badge/version-0.0.240-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -368,6 +368,8 @@ The brick plays the parts of Linux they use:
 - on a Dell laptop, the battery's files in `/sys/class/power_supply`
   (charge, status, current, voltage, charger), read from the laptop's
   embedded controller, for the bar's battery segment (`bits-battery`);
+- `/sys/class/thermal/thermal_zone0/temp`, the CPU's heat from its own
+  counters, as Linux's `x86_pkg_temp` gives it, for the cpu segment;
 - `/proc/log`, the last 4 KiB of what the base and the bricks printed,
   but not what programs printed (`dmesg` shows it);
 - `/proc/pci`, a line per card on the PCI bus, which `lspci` names;

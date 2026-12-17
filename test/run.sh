@@ -866,10 +866,10 @@ seen_re "brick timer broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" 
     || bad "a timer brick that breaks is started again: sleep wakes, and the clock goes on (${u1:-} s, then ${u2:-} s)"
 printf '\001' >&3            # the test image's quiet brick breaks on Ctrl-A; Ctrl-U
 seen_re "brick quiet broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" && printf '\025' >&3 \
-    && count " 8086:10d3 asleep (D3hot)" 2 && count " 1b36:0010 asleep (D3hot)" 2 \
-    && count "quiet: 00:02.0 1234:1111 shows the screen: awake" 2 \
-    && ok "a quiet brick that breaks is started again and puts the cards to sleep again" \
-    || bad "a quiet brick that breaks is started again and puts the cards to sleep again"
+    && count " 8086:10d3 asleep (D3hot)" 2 && count "quiet: 00:02.0 1234:1111 shows the screen: awake" 2 \
+    && [ "$(lines | grep -cF " 1b36:0010 asleep (D3hot)")" = 1 ] \
+    && ok "a quiet brick that breaks is started again and puts the cards to sleep again, but leaves the NVMe disk the nvme brick woke" \
+    || bad "a quiet brick that breaks is started again and puts the cards to sleep again, but leaves the NVMe disk the nvme brick woke"
 i1=$(ink "$T/s1.ppm")
 printf '\030' >&3            # the test image's screen brick breaks on Ctrl-X; Ctrl-U
                                  # takes it out of bare's line
@@ -1119,6 +1119,12 @@ seen "NOPCI" && has "unlock: passphrase: " && type_line "test pass 1" && has "un
 type_line "cat < /sys/class/power_supply/BAT0/capacity"
 has "BAT0/capacity: cannot open" && ok "with no battery to read, the battery's files do not open" \
     || bad "with no battery to read, the battery's files do not open"
+# the CPU's heat, as Linux's x86_pkg_temp zone: QEMU's CPU may lack the two counters
+# (dd, since cat takes a read that fails for the end of the file)
+type_line "dash -c 'cd /sys/class/thermal/thermal_zone0; cat type; dd if=temp status=none || echo NO\"\"HEAT'"
+seen "x86_pkg_temp" && { seen "NOHEAT" || seen_re "[0-9]+000"; } && type_line "echo after\"\"heat" && has "afterheat" \
+    && ok "the CPU's heat is in Linux's file, or the file says there is none, and the programs run on" \
+    || bad "the CPU's heat is in Linux's file, or the file says there is none, and the programs run on"
 # Ctrl-V gives the test image's dell brick a controller made of a table, whose charge
 # rises 1% at each look; Ctrl-U takes the key out of bare's line
 type_line "dash -c 'dd if=/dev/input/event0 bs=24 count=8 status=none | od -An -v -tu2 -w24 | while read a b c d e f g h t k v w; do [ \$t = 1 ] && echo -n \"KE\"\"Y\$k:\$v \"; done; echo' &"

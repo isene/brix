@@ -3,7 +3,8 @@
 ; not show the screen (a laptop's second GPU), a network card neither the net nor the
 ; wifi brick drives, an NVMe disk (UEFI has read the files by then), and the kinds in
 ; qt_cls: a camera's and an AI chip, a card reader, a sound card, a USB4 host, and each
-; xHCI but the one the usb brick drives. It looks at
+; xHCI but the one the usb brick drives. Started again while SlopOS runs, it leaves NVMe
+; disks and HD audio as they are: another brick may have woken one. It looks at
 ; bus 0 and the buses under its bridges. Two TICKs later it reads each card back and
 ; says which sleep, which card shows the screen, and which have no power switch. After
 ; that it does nothing. The Intel graphics of Meteor Lake and Arrow Lake show the screen and
@@ -201,7 +202,11 @@ qt_maybe:
         shr eax, 8              ; class and subclass
         lea rdi, [qt_cls]
         mov ecx, qt_cls_n
-        cld
+        cmp byte [booted], 0    ; started again while SlopOS runs: the nvme and cavs
+        je .cls                 ; bricks may have woken their disk and sound chip since
+        add rdi, 4              ; boot and need them awake, so the first two kinds in
+        sub ecx, 2              ; qt_cls are left as they are
+.cls:   cld
         repne scasw
         je qt_sleep             ; a kind of card no brick drives
         cmp eax, 0x0401         ; sound: the sound brick drives QEMU's AC97

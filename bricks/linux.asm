@@ -8212,6 +8212,7 @@ HW_UNLK  equ 35                 ; /dev/unlock: the passphrase, for the right to 
                                 ; a read says 1 if the reader still needs it
 HW_LIGHT equ 36                 ; /dev/backlight: the level and full; a write sets the level
 HW_PROBE equ 37                 ; /dev/probe: what each brick's messages took; on, off
+HW_TEMP  equ 38                 ; thermal_zone0/temp: the CPU's heat, read only
 HW_LOCK  equ 1 << HW_MEM | 1 << HW_MSR | 1 << HW_PORT | 1 << HW_BOOT | 1 << HW_PCI \
         | 1 << HW_BRICK         ; the files that need the right, and HW_NVME
 LX_SWTXT equ 51                 ; what a read of /dev/brick gives: three hex numbers
@@ -8259,6 +8260,8 @@ lx_hwio:
         je .unlk
         cmp ecx, HW_PROBE
         je .probe
+        cmp ecx, HW_TEMP
+        je .temp
         test rdx, rdx           ; /dev/mem
         jz .zero
         cmp rdx, 0x100000       ; a MiB at most, all in one GiB of a real address
@@ -8627,6 +8630,29 @@ lx_hwio:
         jmp .v4
 .nodev: mov rax, -19            ; ENODEV
         jmp .r
+.temp:  test r9d, r9d           ; thermal_zone0/temp: the CPU's heat in thousandths of a
+        jnz .inval              ; degree, as Linux's x86_pkg_temp gives it: the most it
+        push rsi                ; may reach (MSR 0x1A2, bits 16-23) less how far below
+        push rdx                ; that the whole chip is (MSR 0x1B1, bits 16-22)
+        lea rax, [.tno]
+        mov [lx_msrfix], rax
+        mov ecx, 0x1A2
+        rdmsr
+        shr eax, 16
+        movzx r11d, al
+        mov ecx, 0x1B1
+        rdmsr
+        mov qword [lx_msrfix], 0
+        shr eax, 16
+        and eax, 0x7F
+        sub r11d, eax
+        imul eax, r11d, 1000
+        lea rdi, [lx_swtxt]
+        call lx_dec
+        jmp .v4
+.tno:   pop rdx                 ; a CPU without them (QEMU's): no such device
+        pop rsi
+        jmp .nodev
 .probe: test r9d, r9d           ; /dev/probe: "on" zeroes the counts and starts the timing,
         jz .pread               ; "off" stops it, and the counts stay to be read
         cmp rdx, 2
@@ -15140,6 +15166,10 @@ lx_uname_f:
         LXDEV FT_PROC + 20 * 256, "/sys/class/power_supply/BAT0/voltage_now"
         LXF DIR, "/sys/class/power_supply/AC"
         LXDEV FT_PROC + 21 * 256, "/sys/class/power_supply/AC/online"
+        LXF DIR, "/sys/class/thermal"   ; the CPU's heat, which the bar's cpu segment shows
+        LXF DIR, "/sys/class/thermal/thermal_zone0"
+        LXTXT "/sys/class/thermal/thermal_zone0/type", {"x86_pkg_temp", 10}
+        LXDEV FT_PROC + HW_TEMP * 256, "/sys/class/thermal/thermal_zone0/temp"
 %ifdef DESK
         LXDEV FT_PROC + 22 * 256, "/dev/vault"
 %endif

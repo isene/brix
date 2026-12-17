@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.240 (2026-12-17)
+
+- `tools/swap quiet` put the laptop's disk to sleep while the nvme brick used it, and files
+  stopped being saved. A quiet brick that starts again now leaves NVMe disks and HD audio
+  as they are, since the nvme and cavs bricks may have woken them.
+- `/sys/class/thermal/thermal_zone0/temp` gives the CPU's heat, as Linux's `x86_pkg_temp`
+  does, so the bar's cpu segment shows it as on Linux.
+
 ## 0.0.239 (2026-12-17)
 
 - A brick can run in the CPU's ring 3: `RING3` on its line in `bricks.inc`. It runs on
