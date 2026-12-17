@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.247 (2026-12-17)
+
+- Over a link, GTK programs show frame's green hand, as on Linux. SlopOS had
+  neither the file (`/usr/share/chasm/xcursors/default/cursors/hand`, from frame)
+  nor `XCURSOR_PATH`, so gaze kept the arrow and hovering looked dead.
+- An `.html` file of your own opens as a page in gaze. `web.list` brings
+  shared-mime-info's `mime.cache`; without it WebKit showed the page's source.
+- Clicks in gaze on the Dell still do nothing. In QEMU they work with the USB
+  mouse, the PS/2 mouse, a fast click and the network on; the cause is not found.
+
 ## 0.0.246 (2026-12-17)
 
 - An input event from `/dev/input/event0` carries the time since 1970, as Linux

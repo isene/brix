@@ -487,6 +487,11 @@ type_line "dash -c 'id -u | sed s/^/ID/; PE=OK printenv PE | sed s/^/PE/; factor
 seen "ID0" && seen "PEOK" && seen "FA360: 2 2 2 3 3 5" && seen "S1f572d396fae9206628714fb2ce00f72e94f2258f  -" \
     && ok "id says user 0, printenv gives a variable, factor splits a number, sha1sum sums" \
     || bad "id says user 0, printenv gives a variable, factor splits a number, sha1sum sums"
+type_line "dash -c 'printenv XCURSOR_PATH | sed s/^/XC/'"
+seen "XC/usr/share/chasm/xcursors" && grep -aq 'XCURSOR_PATH=/usr/share/chasm/xcursors' build/greet-session \
+    && grep -aq '/usr/share/chasm/xcursors/default/cursors/hand' "$T/desk.efi" \
+    && ok "GTK finds frame's hand pointer for a link: XCURSOR_PATH at boot and in the desk, and the file" \
+    || bad "GTK finds frame's hand pointer for a link: XCURSOR_PATH at boot and in the desk, and the file"
 type_line "dash -c 'printf \"ab\\000hello\\000xy\" > /tmp/sg; strings /tmp/sg | sed s/^/SG/; chmod +x /tmp/sg && echo CH\"\"OK; chmod 755 /nope || echo CN\"\"O; chmod go=,u-x /tmp/sg; ls -l /tmp/sg | sed s/^/LS/'"
 seen "SGhello" && seen "CHOK" && seen "CNO" && has "LS-rw------- " \
     && ok "strings finds the text in a file, chmod sets a file's mode and says no for none" \

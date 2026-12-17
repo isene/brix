@@ -6,6 +6,7 @@
 /usr/lib/x86_64-linux-gnu/webkitgtk-6.0/injected-bundle/libwebkitgtkinjectedbundle.so
 /usr/lib/x86_64-linux-gnu/gio/modules/libgiognutls.so   https: GLib's TLS, with GnuTLS
 /etc/ssl/certs/ca-certificates.crt   and the certificates it trusts
+/usr/share/mime/mime.cache   which kind a file is: a .html file of your own opens as a page
 /usr/share/glvnd/egl_vendor.d/50_mesa.json
 /usr/lib/x86_64-linux-gnu/libEGL_mesa.so.0
 /usr/share/drirc.d/00-mesa-defaults.conf

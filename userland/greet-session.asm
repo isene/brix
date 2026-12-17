@@ -104,10 +104,11 @@ e9:  db "XDG_RUNTIME_DIR=/tmp", 0
 e10: db "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1", 0
 e11: db "GIGACAGE_ENABLED=no", 0
 e12: db "LIBGL_ALWAYS_SOFTWARE=1", 0
+e13: db "XCURSOR_PATH=/usr/share/chasm/xcursors", 0   ; frame's hand over a link
 align 8
 argv_frame: dq a_frame, a_display, 0
 argv_tile:  dq a_tile, 0
-envp:       dq e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, 0
+envp:       dq e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, 0
 ignore:     dq 1, 0, 0, 0                   ; SIG_IGN, no flags, no mask
 
 section .bss

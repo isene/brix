@@ -14991,8 +14991,8 @@ lx_rows:        dw 24
   %define LX_HOME "HOME=/"
 %endif
 %define LX_ENV LX_HOME, 0, "PATH=/bin:/usr/bin", 0, "TERM=xterm-256color", 0, "USER=slop", 0, "SHELL=/bin/bare", 0, "DISPLAY=:7", 0, LX_GTK
-%define LX_GTK "GSK_RENDERER=cairo", 0, "GDK_BACKEND=x11", 0, "NO_AT_BRIDGE=1", 0, "XDG_RUNTIME_DIR=/tmp", 0, "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1", 0, "GIGACAGE_ENABLED=no", 0, "LIBGL_ALWAYS_SOFTWARE=1", 0
-LX_ENVC  equ 13                 ; how many settings LX_ENV has; GTK draws with cairo, WebKit with software GL
+%define LX_GTK "GSK_RENDERER=cairo", 0, "GDK_BACKEND=x11", 0, "NO_AT_BRIDGE=1", 0, "XDG_RUNTIME_DIR=/tmp", 0, "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1", 0, "GIGACAGE_ENABLED=no", 0, "LIBGL_ALWAYS_SOFTWARE=1", 0, "XCURSOR_PATH=/usr/share/chasm/xcursors", 0
+LX_ENVC  equ 14                 ; how many settings LX_ENV has; GTK draws with cairo, WebKit with software GL
 lx_boot:                        ; what starts at boot, as lx_args keeps it
 %ifdef DESK
                 dd 3, LX_ENVC   ; slop-greet; once you prove who you are, its
@@ -15361,6 +15361,11 @@ lx_uname_f:
         LXF DIR, "/usr/share/fonts/truetype/dejavu"
         LXF TXT, "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", "programs/DejaVuSansMono.ttf"
         LXF TXT, "/usr/share/fonts/truetype/dejavu/LICENSE", "programs/DejaVu-LICENSE"
+        LXF DIR, "/usr/share/chasm"     ; frame's one pointer shape, the hand that GTK and
+        LXF DIR, "/usr/share/chasm/xcursors"    ; WebKit show over a link (XCURSOR_PATH)
+        LXF DIR, "/usr/share/chasm/xcursors/default"
+        LXF DIR, "/usr/share/chasm/xcursors/default/cursors"
+        LXF TXT, "/usr/share/chasm/xcursors/default/cursors/hand", "programs/xcursor-hand"
 %endif
         LXF TXT, "/README.md", "README.md"
 lx_fend: dq lx_ram - lx_fend    ; then the files from the boot disk, then the files made
