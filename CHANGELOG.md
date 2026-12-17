@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.245 (2026-12-17)
+
+- A byte through a pipe, socket or terminal wakes only the programs that wait on
+  that channel. Before, every sleeping program woke to look again. In QEMU a round
+  trip through a pipe took 11 µs alone, 17 µs with 8 programs asleep and 55 µs with
+  60. Now it takes 11.5 µs in each case. A desktop has some 100 threads asleep.
+- A futex wake runs only the threads it wakes, and a thread in a futex wait or a
+  nanosleep no longer wakes for bytes on any channel.
+- `/proc/ps` therefore shows S for a waiting program far more often. It showed R
+  when a program was woken only to look again.
+
 ## 0.0.244 (2026-12-17)
 
 - The CPU may run from its lowest to its highest speed, with the energy setting

@@ -98,6 +98,8 @@ P_SIGM   equ P_SIGH + 31 * 24   ; dq: the signals it blocks
 P_FS     equ P_SIGM + 8         ; dq: its FS base, where musl keeps thread-local data
 P_FUTEX  equ P_FS + 8           ; dq: the futex word it waits on, 0 once woken
 P_CTID   equ P_FUTEX + 8        ; dq: its tid word, zeroed when the thread ends
+P_WMASK  equ P_CTID + 8         ; dq: while it sleeps, the channels that wake it, a bit
+                                ; each (channel & 63); 0 for any change (lx_wakek)
 P_FX     equ (P_CTID + 8 + 63) / 64 * 64       ; FX_SIZE: its SSE and AVX registers while
 P_TGID   equ P_FX + FX_SIZE     ; it waits. dd: its program's pid; a thread has its own P_PID
 P_HELD   equ P_TGID + 4         ; dd: the 2 MiB pieces its memory holds (kept on the owner)
@@ -1102,6 +1104,34 @@ lx_wake:
         jb .w
         jmp lx_kick
 
+; lx_wakek: channel eax changed. Only the programs that may wait on it look again: those
+; whose mask has its bit, and those that wait for any change. With some 100 threads asleep
+; on a desktop, waking them all for each byte through a pipe made a round trip 7 times slower.
+lx_wakek:
+        and eax, 63
+        lea rcx, [lx_procs]
+        lea rdx, [lx_procs + LX_PROCS * P_SIZE]
+.w:     cmp dword [rcx + P_STATE], SLEEP
+        jne .n
+        mov r11, [rcx + P_WMASK]
+        test r11, r11
+        jz .y
+        bt r11, rax
+        jnc .n
+.y:     mov dword [rcx + P_STATE], RUN
+.n:     add rcx, P_SIZE
+        cmp rcx, rdx
+        jb .w
+        jmp lx_kick
+
+; lx_sleepch: wait until channel eax changes (lx_wakek), a signal comes, or any lx_wake.
+lx_sleepch:
+        and eax, 63
+        xor edx, edx
+        bts rdx, rax
+        mov [lx_wmask], rdx
+        jmp lx_sleep
+
 ; lx_use: rdi = a program. Its page directory becomes the first GiB.
 lx_use: mov rax, [rdi + P_PD]
         lea rcx, [image]
@@ -1232,6 +1262,9 @@ lx_sleep:                       ; wait until something happens
         xor eax, eax
 lx_nap: mov rcx, [lx_cur]       ; rax = the latest time to wake (ms), 0 for no limit
         mov [rcx + P_WAKE], rax
+        mov rdx, [lx_wmask]     ; what may wake it before then (lx_wakek)
+        mov [rcx + P_WMASK], rdx
+        mov qword [lx_wmask], 0
         mov dword [rcx + P_STATE], SLEEP
         jmp lx_leave
 
@@ -3938,6 +3971,8 @@ lx_futex:                       ; futex(addr, op, val, timeout): wait on a word,
         mov [rax + P_FUTEX], rdi
 .nap:   call lx_sigready        ; a signal ends the wait, as on Linux
         jnz .intr
+        mov rax, 1 << 63        ; no channel wakes it: lx_fwake, a signal or its time
+        mov [lx_wmask], rax
         mov rax, rbx
         call lx_nap
         mov rax, [lx_cur]
@@ -3978,13 +4013,16 @@ lx_fwake:
         jne .n
         mov qword [rcx + P_FUTEX], 0
         inc eax
+        cmp dword [rcx + P_STATE], SLEEP        ; only the threads it wakes run
+        jne .n
+        mov dword [rcx + P_STATE], RUN
 .n:     add rcx, P_SIZE
         cmp rcx, r9
         jb .f
 .d:     test eax, eax
         jz .r
         push rax
-        call lx_wake
+        call lx_kick
         pop rax
 .r:     ret
 
@@ -5174,6 +5212,8 @@ lx_sleepfor:                    ; rdi = a timespec, r9 = ms to take off it
         add rbx, rax
 .w:     cmp [lx_now], rbx
         jae .done
+        mov rax, 1 << 63        ; no channel wakes it, only its time or a signal
+        mov [lx_wmask], rax
         mov rax, rbx
         call lx_nap
         call lx_sigready
@@ -10410,10 +10450,12 @@ lx_cread:
         mov rax, -11
         test dword [rbx + F_FLAGS], 0x800
         jnz .out
-        call lx_sleep
+        mov eax, r12d
+        call lx_sleepch
         jmp .again
 .got:   push rax
-        call lx_wake            ; a writer may wait for room
+        mov eax, r12d
+        call lx_wakek           ; a writer may wait for room
         movzx eax, byte [lx_chtcb + r12]
         test eax, eax
         jz .gw
@@ -10451,7 +10493,8 @@ lx_cwrite:
         add r15, rax
         test rax, rax
         jz .full
-        call lx_wake            ; the reader may wait for bytes
+        mov eax, r12d
+        call lx_wakek           ; the reader may wait for bytes
         movzx eax, byte [lx_chtcb + r12]
         test eax, eax
         jz .full
@@ -10460,7 +10503,8 @@ lx_cwrite:
         jae .done
         test dword [rbx + F_FLAGS], 0x800
         jnz .nb
-        call lx_sleep
+        mov eax, r12d
+        call lx_sleepch
         jmp .again
 .nb:    test r15, r15
         jnz .done
@@ -10561,7 +10605,8 @@ lx_pktput:
         mov rax, -11
         test dword [rbx + F_FLAGS], 0x800
         jnz .out
-        call lx_sleep
+        mov eax, r12d
+        call lx_sleepch
         jmp .size
 .put:   push r15
         mov ecx, r12d
@@ -10578,7 +10623,8 @@ lx_pktput:
         add r13, 16
         dec r14
         jmp .buf
-.done:  call lx_wake            ; the reader may wait for it
+.done:  mov eax, r12d
+        call lx_wakek           ; the reader may wait for it
         mov rax, r15
         jmp .out
 .pipe:  mov rax, -32            ; EPIPE
@@ -10611,7 +10657,8 @@ lx_pktread:
         mov rax, -11
         test dword [rbx + F_FLAGS], 0x800
         jnz .out
-        call lx_sleep
+        mov eax, r12d
+        call lx_sleepch
         jmp .again
 .got:   push 0                  ; its size
         mov ecx, r12d
@@ -10635,7 +10682,8 @@ lx_pktread:
         shl ecx, 4
         add [lx_chans + rcx + CH_HEAD], r8d
         push rax
-        call lx_wake            ; a writer may wait for room
+        mov eax, r12d
+        call lx_wakek           ; a writer may wait for room
         pop rax
 .out:   pop r14
         pop r13
@@ -10803,7 +10851,9 @@ lx_ptsread:                     ; a slave reads typed keys
         push rax                ; nothing yet: wait, then look again
         push rsi
         push rdx
-        call lx_sleep
+        mov eax, r10d
+        shr eax, 4
+        call lx_sleepch
         pop rdx
         pop rsi
         pop rax
@@ -10926,7 +10976,8 @@ ld_push:
         jz .con
         mov ecx, [r12 + PT_M2S]
         call chan_put
-        jmp lx_wake
+        mov eax, [r12 + PT_M2S]
+        jmp lx_wakek
 .con:   test edx, edx
         jz lx_wake
         mov eax, [lx_kb_tail]
@@ -10947,7 +10998,8 @@ ld_echo:
         jz .con
         mov ecx, [r12 + PT_S2M]
         call chan_put
-        jmp lx_wake
+        mov eax, [r12 + PT_S2M]
+        jmp lx_wakek
 .con:   mov al, [rsi + rdx - 1]
         mov [lx_last], al
         jmp print_out
@@ -11021,8 +11073,10 @@ lx_ptywrite:
         jmp .b
 .wait:  test dword [rbx + F_FLAGS], 0x800
         jnz .nb
-        call lx_wake            ; the reader makes room
-        call lx_sleep
+        mov eax, ebp
+        call lx_wakek           ; the reader makes room
+        mov eax, ebp
+        call lx_sleepch
         jmp .b
 .nb:    test r15, r15
         jnz .done
@@ -11032,7 +11086,8 @@ lx_ptywrite:
         jnz .done
         mov rax, -5             ; EIO: nobody reads it
         jmp .ret
-.done:  call lx_wake
+.done:  mov eax, ebp
+        call lx_wakek
         mov rax, r15
 .ret:   pop r15
         pop r14
@@ -13996,6 +14051,8 @@ lx_poll:                        ; poll(fds, n, ms)
 .look:  xor r8d, r8d            ; r8 = how many are ready
         xor r9d, r9d
         xor r15d, r15d          ; r15 = when the first timerfd fires, 0 for none
+        mov [lx_wacc], r9       ; the channels it looks at, and whether it looks at
+        mov [lx_wany], r9b      ; another kind of file too (lx_ready)
 .fd:    cmp r9, r12
         jae .seen
         lea r10, [rbx + r9 * 8]
@@ -14057,7 +14114,16 @@ lx_poll:                        ; poll(fds, n, ms)
         cmp rax, r15
         jbe .nap
 .tm:    mov rax, r15
-.nap:   call lx_nap
+.nap:   mov rdx, [lx_wacc]      ; channel wakes reach it only for its own channels
+        cmp byte [lx_wany], 0
+        je .ch
+        xor edx, edx            ; another kind of file: any change may matter
+        jmp .mk
+.ch:    test rdx, rdx
+        jnz .mk
+        bts rdx, 63             ; no file at all: time and signals wake it
+.mk:    mov [lx_wmask], rdx
+        call lx_nap
         call lx_sigready
         jz .look
         mov rax, -4             ; EINTR: a signal came, and its handler runs
@@ -14074,7 +14140,11 @@ lx_poll:                        ; poll(fds, n, ms)
 ; lx_ready: rax = an open file. eax = what poll may say of it now. Keeps r8 to r10.
 lx_ready:
         mov ecx, [rax + F_TYPE]
-        lea rdx, [lx_ptab]
+        mov edx, 1 << 3 | 1 << 4 | 1 << 5 | 1 << 7 | 1 << 8    ; pipes, sockets, terminals:
+        bt edx, ecx                                             ; lx_cin and lx_cout note
+        jc .ch                                                  ; their channels in lx_wacc
+        mov byte [lx_wany], 1
+.ch:    lea rdx, [lx_ptab]
         jmp [rdx + rcx * 8]
 lx_ptab: dq .none, .tty, .both, .pr, .pw, .sock, .lsn, .ptm, .pts, .drm, .kbd, .both, .sig, .none
         dq .ev, .both, .both, .tim, .dsp, .proc
@@ -14176,7 +14246,10 @@ lx_ptab: dq .none, .tty, .both, .pr, .pw, .sock, .lsn, .ptm, .pts, .drm, .kbd, .
         and eax, 1
         ret
 
-lx_cin: shl ecx, 4              ; ecx = a channel: POLLIN when bytes wait, plus
+lx_cin: mov eax, ecx
+        and eax, 63
+        bts [lx_wacc], rax
+        shl ecx, 4              ; ecx = a channel: POLLIN when bytes wait, plus
         mov eax, [lx_chans + rcx + CH_TAIL]     ; POLLHUP when no writer is left
         cmp eax, [lx_chans + rcx + CH_HEAD]
         setne al
@@ -14186,6 +14259,9 @@ lx_cin: shl ecx, 4              ; ecx = a channel: POLLIN when bytes wait, plus
         or eax, 0x11
 .r:     ret
 lx_cout:
+        mov eax, ecx
+        and eax, 63
+        bts [lx_wacc], rax
         push rdx
         mov edx, ecx
         call chan_at
@@ -15134,6 +15210,7 @@ lx_uname_f:
         LXF EXE, "/bin/probe", "build/probe"    ; a test of a quiet other end
         LXF EXE, "/bin/unix", "build/unix"      ; a test of Unix socket names
         LXF EXE, "/bin/nlink", "build/nlink"    ; a test of netlink
+        LXF EXE, "/bin/herd", "build/herd"      ; a pipe round trip among sleepers
         LXF EXE, "/bin/crange", "build/crange"  ; a test of close_range
         LXF EXE, "/bin/mremap", "build/mremap"  ; a test of mremap
         LXF EXE, "/bin/elfs", "build/elfs"      ; a test of program files that lie
@@ -15492,4 +15569,8 @@ lx_hwlock:      resb 1          ; 1: a ciphered files' place was found, so the h
 lx_lnow:        resd 1          ; the backlight's level, and full: 0 with no brick for it
 lx_lfull:       resd 1
 lx_wsig:        resb 1          ; the wifi network's signal (-dBm), 0 when not known
+lx_wany:        resb 1          ; poll looked at a file that is not a channel
+                alignb 8
+lx_wmask:       resq 1          ; the next lx_nap's P_WMASK, then 0
+lx_wacc:        resq 1          ; the channels poll looked at, a bit each
 section .text

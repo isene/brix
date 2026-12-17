@@ -5,7 +5,7 @@ set -u
 cd "$(dirname "$0")/.."
 V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # SlopOS's version, as uname -r says it
 nasm -f bin slopos.asm -o slopos.efi || exit 1
-make -s build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/poll build/excl build/alarm build/atcalls build/segv build/edge build/naps build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
+make -s build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/poll build/excl build/alarm build/atcalls build/segv build/edge build/naps build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
 OVMF=/usr/share/OVMF
 T=$(mktemp -d /tmp/slopos-test.XXXX)
 nasm -f bin -dTEST slopos.asm -o "$T/test.efi" || exit 1
@@ -568,6 +568,15 @@ has "zq-dir/" && ok "ls takes -F and --color, as a .barerc from Linux asks" \
 type_line "unix"
 seen "unix: yyyy" && ok "a Unix socket name is a path from the program's folder, and a program in a chroot jail reaches only names inside it" \
     || bad "a Unix socket name is a path from the program's folder, and a program in a chroot jail reaches only names inside it"
+type_line "herd 0"
+has "herd 0:"
+type_line "herd 8"
+has "herd 8:"
+h0=$(lines | sed -n 's/^herd 0: \([0-9]*\) ns$/\1/p' | tail -n 1)
+h8=$(lines | sed -n 's/^herd 8: \([0-9]*\) ns$/\1/p' | tail -n 1)
+[ -n "$h0" ] && [ -n "$h8" ] && [ $((h8 * 4)) -lt $((h0 * 5)) ] \
+    && ok "a byte through a pipe wakes only who waits on it: 8 programs asleep beside it cost no time ($h0 ns, $h8 ns)" \
+    || bad "a byte through a pipe wakes only who waits on it: 8 programs asleep beside it cost no time ($h0 ns, $h8 ns)"
 type_line "nlink"
 seen "nlink: yyyyyyyy" && ok "netlink lists the links, their addresses and the way out, says who answers, and never gives an end of file, as Go, glibc and GLib ask" \
     || bad "netlink lists the links, their addresses and the way out, says who answers, and never gives an end of file, as Go, glibc and GLib ask"
