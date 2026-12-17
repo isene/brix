@@ -90,19 +90,19 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | usb | 1,759 | the xHCI USB chip: keyboards, mice, hubs, one stick |
 | timer | 331 | the CPU's own timer, else the PIT chip, or the HPET when the PIT stands still: a `TICK` 100 times a second; the clock chip, read once for `CLOCK` |
 | quiet | 1,670 | cards no brick drives: asleep from the start; RC6 for Intel graphics (0x7Dxx); NVIDIA power cut (D3cold) on one laptop's firmware; started again if it breaks |
-| dell | 385 | a Dell's embedded controller: the battery (`LOOK` asks, `BATTERY` answers), the lid, and the backlight while it is closed |
+| dell | 600 | a Dell's embedded controller: the battery (`LOOK` asks, `BATTERY` answers), the lid, and the backlight while it is closed |
 | wifi | 3,580 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); no data path yet |
 | disk | 219 | QEMU's virtio disk: `DISK` asks, `DONE` answers |
 | sound | 191 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back, `VOLUME` says how loud |
 | cavs | 1,558 | Intel's Arrow Lake sound chip and its four amplifiers: loads their firmware, then plays what `SOUND` lends; asleep when nothing plays |
 | crypt | 824 | a ciphered files' place: asks for the passphrase, makes the keys (PBKDF2, HMAC-SHA1), then AES-256-XTS between linux's `VAULT` and the disk's `DISK` |
 | shell | 230 | a tiny shell: `help bricks mem echo clear reboot off` |
-| linux | 17,049 | Linux programs (below) |
+| linux | 17,051 | Linux programs (below) |
 | net | 320 | QEMU's virtio network card: `FRAME` brings frames in, `WIRE` lends one out, `SENT` gives it back |
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 
-The base and the bricks come to 33,273 lines of assembly. The linux brick is
+The base and the bricks come to 33,490 lines of assembly. The linux brick is
 51% of them.
 
 ### A key press, step by step
