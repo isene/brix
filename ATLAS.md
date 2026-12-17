@@ -106,10 +106,10 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | net | 330 | QEMU's virtio network card: `FRAME` brings frames in, `WIRE` lends one out, `SENT` gives it back |
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
-| hostile | 64 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
+| hostile | 62 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
 
-The base and the bricks come to 35,291 lines of assembly. The linux brick is
-44% of them.
+The base and the bricks come to 35,688 lines of assembly. The linux brick is
+43% of them.
 
 ### A key press, step by step
 
