@@ -274,6 +274,12 @@ So 3.20 W became 2.90 W. Linux's own idle at 60% read 2.7 to 3.25 W.
 A later reading on the same boot, at rest for 60 s twice, with the lid looked
 at once a second (0.0.223): 2.76 and 2.72 W, PC10 95 to 96%.
 
+In an office on a guest network (2026-12-17, battery, 60% light, the deck open and waiting): 3.13 W
+on 0.0.232 and 3.11 W on 0.0.238, PC10 96%, 16 timer wake-ups a second. The wifi card interrupts
+about 4 times a second there, against 1 at home. The sensor hub's greeting (ish), the network as its
+own brick (tcpip), the locked hardware files and the probe switched off cost nothing that shows.
+The 0.4 W over the home reading is not split yet: the network, the sound chip or ACPI mode.
+
 Check: `dmesg` has "wifi: joined" and no "card stopped" line after it, and
 `ping 9.9.9.9` answers after a quiet minute.
 
