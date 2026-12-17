@@ -278,7 +278,9 @@ In an office on a guest network (2026-12-17, battery, 60% light, the deck open a
 on 0.0.232 and 3.11 W on 0.0.238, PC10 96%, 16 timer wake-ups a second. The wifi card interrupts
 about 4 times a second there, against 1 at home. The sensor hub's greeting (ish), the network as its
 own brick (tcpip), the locked hardware files and the probe switched off cost nothing that shows.
-The 0.4 W over the home reading is not split yet: the network, the sound chip or ACPI mode.
+Back home on 0.0.244 (CPU from its lowest to its highest speed, energy setting 128): 2.81 and 2.73 W,
+PC10 93 to 95%; the bar showed 2.67 W. Same software, home against office: 0.4 W, so the office network
+costs it (its wifi woke the CPU 4 times a second against once at home).
 
 Check: `dmesg` has "wifi: joined" and no "card stopped" line after it, and
 `ping 9.9.9.9` answers after a quiet minute.
