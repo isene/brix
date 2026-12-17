@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.233 (2026-12-17)
+
+- gaze, the web browser, runs. A program that asks for the machine's addresses got an
+  answer that did not say who sent it, and then an end of file that Linux never gives.
+  glibc took that for a broken system and ended the program.
+- Such a socket now works as on Linux: it names the sender, tells an answer's size before
+  it is read, waits when there is nothing to read, and also gives the way out (the route).
+- The log says "wifi: the radio sleeps between beacons" once the card has agreed to it.
+- Idle cost: none. `poll` said all the time that such a socket had something to read; now
+  it says so only when it has.
+
 ## 0.0.232 (2026-12-17)
 
 - The brightness keys of a Dell laptop work. Only the laptop's firmware sees them, so the

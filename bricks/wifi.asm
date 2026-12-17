@@ -3417,7 +3417,8 @@ wf_nopw:        db "wifi: /etc/wifi gives no password for it (a line password=..
 wf_cant:        db "wifi: this brick joins open and WPA2 networks only", 0
 wf_badmic:      db "wifi: the network's third key message failed its check (MIC)", 0
 wf_badkey:      db "wifi: the group key in the network's third key message did not unwrap", 0
-wf_keys:        db "wifi: connected; the card has the WPA2 keys", 0
+wf_keys:        db "wifi: connected; the card has the WPA2 keys", 10
+                db "wifi: the radio sleeps between beacons", 0
 wf_newkey:      db "wifi: the network gave a new group key", 0
 %ifdef TEST
 wf_sumok:       db "wifi: the WPA2 sums are right", 0

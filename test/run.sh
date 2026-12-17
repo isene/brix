@@ -521,8 +521,8 @@ type_line "unix"
 seen "unix: yyyy" && ok "a Unix socket name is a path from the program's folder, and a program in a chroot jail reaches only names inside it" \
     || bad "a Unix socket name is a path from the program's folder, and a program in a chroot jail reaches only names inside it"
 type_line "nlink"
-seen "nlink: yyy" && ok "netlink lists the links and their addresses, as Go's net.Interfaces and glibc's getifaddrs ask" \
-    || bad "netlink lists the links and their addresses, as Go's net.Interfaces and glibc's getifaddrs ask"
+seen "nlink: yyyyyyyy" && ok "netlink lists the links, their addresses and the way out, says who answers, and never gives an end of file, as Go, glibc and GLib ask" \
+    || bad "netlink lists the links, their addresses and the way out, says who answers, and never gives an end of file, as Go, glibc and GLib ask"
 type_line "crange"
 seen "crange: yyy" && ok "close_range closes a range of fds or marks them close-on-exec, as glibc's posix_spawn asks" \
     || bad "close_range closes a range of fds or marks them close-on-exec, as glibc's posix_spawn asks"

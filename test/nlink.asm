@@ -3,8 +3,12 @@
 ; NETLINK_ROUTE socket binds and getsockname gives AF_NETLINK and a port id. Then
 ; RTM_GETLINK gives lo, a loopback link with index 1, and RTM_GETADDR gives
 ; 127.0.0.1/8 on it. Each message of an answer has the request's number and the
-; port id, and NLMSG_DONE ends the answer. It prints "nlink: " and one letter a check,
-; y when right and n when not. The right answer is "nlink: yyy".
+; port id, and NLMSG_DONE ends the answer. Then, as gaze's GLib and glibc's
+; getaddrinfo need: poll says when an answer waits, recvmsg with MSG_PEEK, MSG_TRUNC and
+; no buffer gives its size and leaves it, recvmsg says it came from the kernel (port 0,
+; 12 bytes), and with no answer left a read gives EAGAIN, never 0. Last, RTM_GETROUTE
+; gives a route. It prints "nlink: " and one letter a check, y when right and n when
+; not. The right answer is "nlink: yyyyyyyy".
 ; Build: nasm -f elf64 nlink.asm -o nlink.o && ld nlink.o -o nlink
 default rel
 section .text
@@ -64,6 +68,43 @@ _start:
         jne .n3
         cmp dword [buf + 36], 0x0100007F        ; IFA_LOCAL, after IFA_ADDRESS
 .n3:    call put
+        call pollin                     ; 4: nothing asked: poll has no POLLIN
+        test eax, eax
+        call put
+        mov esi, 22                     ; 5: an answer waits: POLLIN, and its size
+        call send
+        call pollin
+        cmp eax, 1
+        jne .n5
+        mov esi, 0x22                   ; MSG_PEEK | MSG_TRUNC, with no buffer
+        call rmsg
+        mov r13d, eax
+        cmp eax, 20
+        jl .n5
+        cmp eax, eax
+.n5:    call put
+        mov qword [iov + 8], BUF        ; 6: all of it, from the kernel's port 0
+        xor esi, esi
+        call rmsg
+        cmp eax, r13d
+        jne .n6
+        cmp dword [mhdr + 8], 12
+        jne .n6
+        cmp dword [from], 16
+        jne .n6
+        cmp dword [from + 4], 0
+.n6:    call put
+.drain: mov esi, 0x40                   ; 7: then EAGAIN (MSG_DONTWAIT), after Linux's
+        call rmsg                       ; own last piece
+        test eax, eax
+        jg .drain
+        cmp eax, -11
+        call put
+        mov esi, 26                     ; 8: RTM_GETROUTE
+        call ask
+        mov edi, 24                     ; RTM_NEWROUTE
+        call walk
+        call put
         mov byte [r15], 10
         lea rdx, [r15 + 1]
         lea rsi, [msg]
@@ -78,7 +119,9 @@ _start:
 ; ask: esi = a request type. It goes out as a dump with number 7, and the answer is
 ; read into buf until a piece of it ends with NLMSG_DONE (Linux sends that one
 ; alone); eax = its length.
-ask:    mov [req + 4], si
+ask:    call send
+        jmp recv
+send:   mov [req + 4], si
         mov eax, 44                     ; sendto(fd, req, 17, 0, {AF_NETLINK}, 12)
         mov edi, [fd]
         lea rsi, [req]
@@ -87,7 +130,8 @@ ask:    mov [req + 4], si
         lea r8, [kern]
         mov r9d, 12
         syscall
-        xor r12d, r12d                  ; r12 = the length read so far
+        ret
+recv:   xor r12d, r12d                  ; r12 = the length read so far
 .rd:    mov eax, 45                     ; recvfrom(fd, buf + r12, the room left, 0, 0, 0)
         mov edi, [fd]
         lea rsi, [buf + r12]
@@ -146,6 +190,39 @@ walk:   test eax, eax
         cmp rsi, rdx
         ret
 
+; pollin: eax = 1 when poll says POLLIN at once, else 0.
+pollin: mov eax, [fd]
+        mov [pfd], eax
+        mov dword [pfd + 4], 1
+        mov eax, 7
+        lea rdi, [pfd]
+        mov esi, 1
+        xor edx, edx
+        syscall
+        movzx eax, word [pfd + 6]
+        and eax, 1
+        ret
+
+; rmsg: esi = flags. recvmsg into buf, the sender's address into from.
+rmsg:   lea rax, [from]
+        mov dword [from], -1
+        mov dword [from + 4], -1
+        mov [mhdr], rax
+        mov qword [mhdr + 8], 128
+        lea rax, [iov]
+        mov [mhdr + 16], rax
+        mov qword [mhdr + 24], 1
+        mov qword [mhdr + 32], 0
+        mov qword [mhdr + 40], 0
+        lea rax, [buf]
+        mov [iov], rax
+        mov edx, esi
+        mov edi, [fd]
+        lea rsi, [mhdr]
+        mov eax, 47
+        syscall
+        ret
+
 put:    mov cl, 'y'                     ; the next letter: y when ZF is set
         je .p
         mov cl, 'n'
@@ -154,7 +231,7 @@ put:    mov cl, 'y'                     ; the next letter: y when ZF is set
         ret
 
 section .data
-msg:    db "nlink: nnn", 10
+msg:    db "nlink: nnnnnnnn", 10
 kern:   dw 16                           ; sockaddr_nl: AF_NETLINK, the kernel's port 0
         dw 0
         dd 0, 0
@@ -170,4 +247,8 @@ section .bss
 fd:     resd 1
 len:    resd 1
 me:     resb 12
+pfd:    resd 2
+from:   resb 128
+iov:    resq 2
+mhdr:   resq 7
 buf:    resb BUF

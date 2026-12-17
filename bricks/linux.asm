@@ -7385,6 +7385,7 @@ lx_chdir:                       ; chdir(path)
 
 lx_read:                        ; read(fd, buf, n)
         xor r8d, r8d
+        xor r10d, r10d
 .from:  call lx_fd              ; recvfrom(fd, buf, n, flags, addr, len) comes in here
         test rax, rax
         jz lx_ebadf
@@ -7512,6 +7513,7 @@ lx_iovok:
 
 lx_readv:                       ; readv(fd, iov, count): into the first buffer that has room
         xor r8d, r8d
+        xor r10d, r10d
 .from:  UPTR rsi, lx_efault
         call lx_iovok
         jc lx_efault
@@ -7723,7 +7725,15 @@ lx_recvmsg:                     ; recvmsg(fd, msg, flags): bytes, and the fds th
         mov rax, -14
         UPTR r8, .out
         lea r9, [r13 + 8]
-        call lx_readv.from
+        mov r10d, r15d
+        call lx_fd
+        test rax, rax
+        jz .rd
+        cmp dword [rax + F_TYPE], FT_PROC
+        jne .rd
+        cmp dword [rax + F_A], NL_PROC
+        je .nl
+.rd:    call lx_readv.from
         mov rbx, rax
         mov dword [r13 + 48], 0 ; msg_flags
         test rax, rax
@@ -7766,6 +7776,30 @@ lx_recvmsg:                     ; recvmsg(fd, msg, flags): bytes, and the fds th
         mov [rdi + 16 + r8 * 4], eax
         inc r8
         jmp .pick
+.nl:    push rax                ; a netlink socket: also with no buffer at all, as GLib
+        mov rax, -14            ; asks for an answer's size first
+        UPTR rsi, .nlr
+        call lx_iovok
+        mov rax, -14
+        jc .nlr
+.nlv:   test rdx, rdx
+        jz .nlg
+        cmp qword [rsi + 8], 0
+        jne .nlb
+        add rsi, 16
+        dec rdx
+        jmp .nlv
+.nlb:   mov rdx, [rsi + 8]
+        mov rsi, [rsi]
+.nlg:   mov rax, [rsp]
+        call lx_nlread
+.nlr:   pop rcx
+        mov rbx, rax
+        mov dword [r13 + 48], 0
+        test rax, rax
+        js .none
+        mov [r13 + 48], edx     ; msg_flags
+        jmp .none
 .give:  test r8, r8
         jz .none
         mov rdi, [r13 + 32]
@@ -8788,6 +8822,8 @@ lx_bdone:
 lx_procread:
         cmp dword [rax + F_A], HW_MEM
         jae lx_hwread
+        cmp dword [rax + F_A], NL_PROC
+        je lx_nlread
         push rbx
         push r12
         push r13
@@ -8996,17 +9032,89 @@ arp_head: db "IP address       HW type     Flags       HW address            Mas
 arp_mid:  db "0x1         0x2         ", 0
 arp_tail: db "     *        eth0", 10, 0
 
-; lx_pnl: a netlink socket's answer, made at each read. For RTM_GETLINK the links: lo,
-; and eth0 when there is a network card. For RTM_GETADDR their IPv4 addresses: lo's,
-; and eth0's once DHCP gave one. NLMSG_DONE ends each answer. Go's net.Interfaces and
-; glibc's getifaddrs ask so, and Syncthing's UPnP needs that list. F_B: the request's
-; type, and its number from bit 32 on; rbx = the file.
+; lx_nlread: a read of a netlink socket, rax = the file, rsi = buf, rdx = n, r8 = where
+; the sender's address goes (or 0), r9 = its length, r10 = the flags. The whole answer
+; is one datagram, so a read takes it all unless MSG_PEEK (2) says to leave it, and
+; with MSG_TRUNC (0x20) rax is its whole size. With no answer left it waits, as Linux:
+; a 0 made glibc's getaddrinfo end the program. edx = MSG_TRUNC when some did not fit.
+lx_nlread:
+        push rbx
+        push r12
+        push r13
+        push r14
+        push r15
+        push r10
+        mov rbx, rax
+        mov r12, rsi
+        mov r13, rdx
+        mov r14, r8
+        mov r15, r9
+.look:  cmp word [rbx + F_B], 0
+        jne .got
+        mov rax, -11            ; EAGAIN
+        test dword [rbx + F_FLAGS], 0x800
+        jnz .out
+        call lx_sleep
+        call lx_sigready
+        jz .look
+        mov rax, -4             ; EINTR
+        jmp .out
+.got:   test r14, r14
+        jz .text
+        mov rax, -14
+        UPTR r14, .out
+        test r15, r15
+        jz .out
+        UPTR r15, .out
+        push 0                  ; sockaddr_nl: AF_NETLINK, from the kernel's port, 0
+        push 16
+        mov rsi, rsp
+        mov rdi, r14
+        mov ecx, 12
+        cmp [r15], ecx
+        cmovb ecx, [r15]
+        rep movsb
+        mov dword [r15], 12
+        add rsp, 16
+.text:  lea rdi, [lx_ptxt]
+        call lx_pnl
+        lea rsi, [lx_ptxt]
+        sub rdi, rsi            ; the answer's size
+        xor edx, edx
+        mov rcx, r13
+        cmp rcx, rdi
+        jae .fits
+        mov edx, 0x20
+        jmp .copy
+.fits:  mov rcx, rdi
+.copy:  mov rax, rcx
+        test byte [rsp], 0x20
+        cmovnz rax, rdi
+        test byte [rsp], 2
+        jnz .keep
+        mov word [rbx + F_B], 0
+.keep:  mov rdi, r12
+        rep movsb
+.out:   pop r10
+        pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbx
+        ret
+
+; lx_pnl: a netlink socket's answer. For RTM_GETLINK the links: lo, and eth0 when there
+; is a network card. For RTM_GETADDR their IPv4 addresses: lo's, and eth0's once DHCP
+; gave one. For RTM_GETROUTE the way out, by the gateway; GLib takes a machine with none
+; for one with no network. NLMSG_DONE ends each answer. Go's net.Interfaces and glibc's
+; getifaddrs ask so, and Syncthing's UPnP needs that list. F_B: the request's type, 0
+; once its answer is read, and its number from bit 32 on; rbx = the file.
 lx_pnl:
         movzx eax, word [rbx + F_B]
-        test eax, eax
-        jz .r                   ; nothing asked yet
         cmp eax, 18             ; RTM_GETLINK
         je .link
+        cmp eax, 26             ; RTM_GETROUTE
+        je .route
         cmp eax, 22             ; RTM_GETADDR
         jne .done
         lea rsi, [nl_loaddr]
@@ -9030,6 +9138,15 @@ lx_pnl:
         or eax, edx
         mov [rdi - NL_ETHADDR + 28], eax        ; IFA_BROADCAST
         jmp .done
+.route: cmp dword [lx_me], 0
+        je .done
+        lea rsi, [nl_route]
+        mov ecx, NL_ROUTE
+        mov edx, 24             ; RTM_NEWROUTE
+        call .msg
+        mov eax, [lx_gw]
+        mov [rdi - NL_ROUTE + 16], eax          ; RTA_GATEWAY
+        jmp .done
 .link:  lea rsi, [nl_lolink]
         mov ecx, NL_LOLINK
         mov edx, 16             ; RTM_NEWLINK
@@ -9049,7 +9166,7 @@ lx_pnl:
         call .hdr
         mov dword [rdi], 0
         add rdi, 4
-.r:     ret
+        ret
 .msg:   lea eax, [rcx + 16]     ; rsi = a message's body, ecx = its length, edx = its
         call .hdr               ; type: the message at rdi
         rep movsb
@@ -9073,7 +9190,7 @@ nl_pid: sub rax, lx_ofiles
         ret
 
 ; lx_procwrite: a write to a /proc file. Only a netlink socket takes one: a request,
-; whose type and number lx_pnl answers from the start.
+; whose type and number lx_pnl answers.
 lx_procwrite:
         cmp dword [rax + F_A], HW_MEM
         jae lx_hwwrite
@@ -9089,8 +9206,9 @@ lx_procwrite:
         mov [rax + F_B], ecx
         mov ecx, [rsi + 8]              ; nlmsg_seq
         mov [rax + F_B + 4], ecx
-        mov qword [rax + F_POS], 0
-        mov rax, rdx
+        push rdx
+        call lx_wake            ; another thread may wait for the answer
+        pop rax
         ret
 
 NL_PROC equ 15                  ; lx_proctab's entry for a netlink socket
@@ -9134,6 +9252,15 @@ nl_ethaddr:
         dw 8, 4                 ; IFA_BROADCAST
         dd 0
 NL_ETHADDR equ $ - nl_ethaddr
+nl_route:                       ; an RTM_NEWROUTE body: rtmsg, then attributes
+        db 2, 0, 0, 0           ; AF_INET, to everywhere
+        db 254, 16, 0, 1        ; the main table, from DHCP, RT_SCOPE_UNIVERSE, unicast
+        dd 0
+        dw 8, 5                 ; RTA_GATEWAY
+        dd 0
+        dw 8, 4                 ; RTA_OIF: eth0
+        dd 2
+NL_ROUTE equ $ - nl_route
 
 lx_presolv:                     ; /etc/resolv.conf: the name server DHCP gave
         lea rsi, [dh_nsline]
@@ -10760,7 +10887,7 @@ lx_socket:                      ; socket(domain, type, protocol)
 .af:    mov rax, -97            ; EAFNOSUPPORT
         ret
 .nl:    test edx, edx           ; NETLINK_ROUTE alone: a /proc file of a kind, its
-        jnz .af                 ; answer made at each read by lx_pnl
+        jnz .af                 ; answer made by lx_pnl when read
         mov eax, FT_PROC
         call lx_fnew
         test rax, rax
@@ -15610,7 +15737,7 @@ lx_ready:
         lea rdx, [lx_ptab]
         jmp [rdx + rcx * 8]
 lx_ptab: dq .none, .tty, .both, .pr, .pw, .sock, .lsn, .ptm, .pts, .drm, .kbd, .both, .sig, .none
-        dq .ev, .both, .both, .tim, .dsp, .both
+        dq .ev, .both, .both, .tim, .dsp, .proc
 .dsp:   cmp dword [lx_sdfree], 0        ; POLLOUT while the card has room
         je .full
         mov eax, 4
@@ -15635,6 +15762,11 @@ lx_ptab: dq .none, .tty, .both, .pr, .pw, .sock, .lsn, .ptm, .pts, .drm, .kbd, .
         je .evr
         mov eax, 5
 .evr:   ret
+.proc:  cmp dword [rax + F_A], NL_PROC
+        jne .both
+        cmp word [rax + F_B], 0 ; netlink: POLLIN only while an answer waits, or
+        mov eax, 4              ; GLib's network monitor would read without end
+        je .evr
 .both:  mov eax, 5              ; POLLIN | POLLOUT
         ret
 .drm:   mov eax, 0x10           ; hung up: frame then never waits for a flip
