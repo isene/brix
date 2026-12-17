@@ -95,20 +95,20 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | quiet | 1,713 | cards no brick drives: asleep from the start; RC6 for Intel graphics (0x7Dxx); NVIDIA power cut (D3cold) on one laptop's firmware; started again if it breaks |
 | dell | 600 | a Dell's embedded controller: the battery (`LOOK` asks, `BATTERY` answers), the lid, and the backlight while it is closed |
 | ish | 523 | Intel's sensor hub: greets it as Linux does, so the Dell's touch row follows the light; answers "is the system awake?" |
-| wifi | 3,604 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); then a network card to tcpip, as net is |
+| wifi | 3,617 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); then a network card to tcpip, as net is |
 | disk | 219 | QEMU's virtio disk: `DISK` asks, `DONE` answers |
 | sound | 191 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back, `VOLUME` says how loud |
 | cavs | 1,558 | Intel's Arrow Lake sound chip and its four amplifiers: loads their firmware, then plays what `SOUND` lends; asleep when nothing plays |
 | crypt | 824 | a ciphered files' place: asks for the passphrase, makes the keys (PBKDF2, HMAC-SHA1), then AES-256-XTS between linux's `VAULT` and the disk's `DISK` |
 | shell | 230 | a tiny shell: `help bricks mem echo clear reboot off` |
-| linux | 15,436 | Linux programs (below) |
+| linux | 15,447 | Linux programs (below) |
 | tcpip | 2,806 | TCP, UDP and ping over IPv4, with ARP and DHCP: the connections behind linux's sockets, which `LINK` names; `FRAME` in, `WIRE` out |
 | net | 330 | QEMU's virtio network card: `FRAME` brings frames in, `WIRE` lends one out, `SENT` gives it back |
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 | hostile | 62 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
 
-The base and the bricks come to 35,723 lines of assembly. The linux brick is
+The base and the bricks come to 35,747 lines of assembly. The linux brick is
 43% of them.
 
 ### A key press, step by step
@@ -168,15 +168,15 @@ when it ends. `reboot` and `poweroff` wait the same way, then call the base's
 | Reading and writing | `read` and `write` for each kind of file | 7337 |
 | eventfd and shared memory | `eventfd`, `memfd_create`, `/proc` files written at each read | 7844 |
 | Hardware files | `/dev/mem`, `/dev/msr`, `/dev/port`, `/dev/pci`, `/dev/boot` (the boot partition, so SlopOS installs itself) | 8190 |
-| Channels | 64 KiB rings of bytes under pipes, sockets and terminals | 10175 |
-| Terminals and line mode | `/dev/ptmx`, `/dev/pts/N`, Enter and Backspace | 10649 |
-| Sockets | Unix sockets, and TCP and UDP when there is a network card | 11001 |
-| The files on disk | loads them at start, saves each changed 2 MiB piece, through `DISK` | 11617 |
-| Sound | `/dev/dsp`: full buffers go to the sound brick by `SOUND` | 12660 |
-| The network | the sockets behind TCP and UDP: their rings, ports and what `LINK` says; the tcpip brick has the connections | 12828 |
-| Waiting on many files | `poll` and `epoll` | 13608 |
-| Device settings | `ioctl` for terminals, the screen and input | 14150 |
-| `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 14428 |
+| Channels | 64 KiB rings of bytes under pipes, sockets and terminals | 10178 |
+| Terminals and line mode | `/dev/ptmx`, `/dev/pts/N`, Enter and Backspace | 10652 |
+| Sockets | Unix sockets, and TCP and UDP when there is a network card | 11004 |
+| The files on disk | loads them at start, saves each changed 2 MiB piece, through `DISK` | 11620 |
+| Sound | `/dev/dsp`: full buffers go to the sound brick by `SOUND` | 12663 |
+| The network | the sockets behind TCP and UDP: their rings, ports and what `LINK` says; the tcpip brick has the connections | 12831 |
+| Waiting on many files | `poll` and `epoll` | 13616 |
+| Device settings | `ioctl` for terminals, the screen and input | 14158 |
+| `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 14436 |
 
 ## Memory
 
