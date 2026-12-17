@@ -80,7 +80,8 @@ screen:
 .col:   mov [sc_ink], eax
         mov [sc_fg], eax
         mov [sc_paper], ecx
-        jmp screen_clear
+        call screen_clear
+        jmp sc_hello
 .text:  push rbx
         push r12
         lea rbx, [rdi + 8]
@@ -116,7 +117,9 @@ screen_clear:
         mov rdi, [fb_base]
         mov eax, [sc_paper]
         rep stosd
-screen_cursor:                  ; the cursor: the cell under it in reverse
+screen_cursor:                  ; the cursor: the cell under it in reverse, once
+        cmp byte [booted], 0    ; every brick has started; until then nobody types
+        je .r
         mov edi, [sc_col]
         mov eax, [sc_cols]      ; past the last column (a wrap waits): draw it there
         dec eax
@@ -129,6 +132,7 @@ screen_cursor:                  ; the cursor: the cell under it in reverse
         mov r8d, [sc_paper]
         mov r9d, [sc_inks + rcx * 4]
         jmp screen_cell
+.r:     ret
 screen_here:                    ; draw the cell under the cursor
         mov edi, [sc_col]
         mov eax, [sc_cols]
@@ -143,6 +147,108 @@ screen_draw:                    ; draw the cell at column edi, row esi, in its o
         mov r8d, [sc_inks + rcx * 4]
         mov r9d, [sc_paper]
         jmp screen_cell
+
+; sc_hello: the first line on the clean screen at START: SlopOS in the toy bricks'
+; colours, its version, the CPU's name and the memory UEFI's map lists as RAM, so the
+; screen says what starts while the bricks start.
+sc_hello:
+        push rbx
+        push r12
+        lea rsi, [sc_hi]
+        lea rdi, [sc_line]
+        mov ecx, sc_hi_n
+        cld
+        rep movsb
+        mov eax, 0x80000000
+        cpuid
+        cmp eax, 0x80000004
+        jb .mem                 ; a CPU without its name
+        mov dword [rdi], " on "
+        add rdi, 4
+        mov r12d, 0x80000002
+.id:    mov eax, r12d
+        cpuid
+        stosd
+        mov eax, ebx
+        stosd
+        mov eax, ecx
+        stosd
+        mov eax, edx
+        stosd
+        inc r12d
+        cmp r12d, 0x80000004
+        jbe .id
+        lea rsi, [rdi - 48]     ; its 48 bytes, without the spaces in front, to the 0
+        mov rdi, rsi
+        mov ecx, 48
+.sp:    cmp byte [rsi], ' '
+        jne .c
+        inc rsi
+        dec ecx
+        jnz .sp
+        jmp .mem
+.c:     lodsb
+        test al, al
+        jz .mem
+        stosb
+        dec ecx
+        jnz .c
+.mem:   lea rsi, [mm_buf]       ; UEFI's map: kinds 1 to 7 are RAM
+        mov r9, [mm_size]
+        add r9, rsi
+        xor r8d, r8d
+.e:     cmp rsi, r9
+        jae .sum
+        mov eax, [rsi]
+        dec eax
+        cmp eax, 7
+        jae .n
+        mov rax, [rsi + 24]
+        shl rax, 12
+        add r8, rax
+.n:     add rsi, [mm_dsize]
+        jmp .e
+.sum:   test r8, r8
+        jz .out
+        mov word [rdi], ", "
+        add rdi, 2
+        lea rsi, [sc_mib]
+        mov ecx, 20
+        cmp r8, 1 << 30
+        jb .up
+        lea rsi, [sc_gib]
+        mov ecx, 30
+.up:    mov edx, 1              ; whole MiB or GiB, rounded up
+        shl rdx, cl
+        dec rdx
+        lea rax, [r8 + rdx]
+        shr rax, cl
+        xor ecx, ecx
+        mov r10d, 10
+.dv:    xor edx, edx
+        div r10
+        push rdx
+        inc ecx
+        test rax, rax
+        jnz .dv
+.dg:    pop rax
+        add al, '0'
+        stosb
+        dec ecx
+        jnz .dg
+        movsd                   ; " GiB" or " MiB"
+.out:   mov word [rdi], 0x0A0A
+        add rdi, 2
+        lea rbx, [sc_line]
+        mov r12, rdi
+.w:     movzx eax, byte [rbx]
+        inc rbx
+        call screen_byte
+        cmp rbx, r12
+        jb .w
+        pop r12
+        pop rbx
+        jmp screen_cursor
 
 ; One byte of TEXT, through the escape-code reader.
 screen_byte:
@@ -824,6 +930,12 @@ screen_cell:
 sc_basic:       dd 0x000000, 0xCD0000, 0x00CD00, 0xCDCD00, 0x0000EE, 0xCD00CD, 0x00CDCD, 0xE5E5E5
                 dd 0x7F7F7F, 0xFF0000, 0x00FF00, 0xFFFF00, 0x5C5CFF, 0xFF00FF, 0x00FFFF, 0xFFFFFF
 sc_level:       db 0, 95, 135, 175, 215, 255
+sc_hi:          db 27, "[38;2;208;16;18mS", 27, "[38;2;245;205;47ml", 27, "[38;2;64;140;230mo"
+                db 27, "[38;2;35;160;65mp", 27, "[38;2;254;138;24mO", 27, "[38;2;244;244;244mS"
+                db 27, "[0m ", VERSION
+sc_hi_n         equ $ - sc_hi
+sc_mib:         db " MiB"
+sc_gib:         db " GiB"
 
 section .bss
 sc_scale:       resd 1
@@ -838,6 +950,7 @@ sc_par:         resd 8          ; the numbers of an ESC [ code
 sc_np:          resd 1          ; how many
 sc_pad:         resd 3          ; read past the numbers by a short 38 or 48 code
 sc_priv:        resd 1          ; a ? > = mark: a code we drop
+sc_line:        resb 256        ; sc_hello's line
 sc_saved:       resd 2          ; the cursor ESC [ s saved: column, row
 sc_text:        resb SC_COLS * SC_ROWS  ; screen_swap copies these four as one block
 sc_inks:        resd SC_COLS * SC_ROWS  ; each cell's ink

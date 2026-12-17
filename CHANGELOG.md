@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.0.243 (2026-12-17)
+
+- `tools/swap quiet` no longer puts the Dell's sound chip to sleep under the cavs
+  brick (sound then hung). A quiet brick that starts again leaves every card a brick
+  drives as it is: such a card has its bus mastering on.
+- A quiet brick that starts again repeats none of its chip setup: it loaded the
+  screen's firmware (DMC) again while that ran, and started the sleeping cores anew.
+  After a quiet swap the chip never rested (3.70 W where a clean start gives 3.11 W);
+  which of the two did it is not known yet.
+- The start screen's first line names SlopOS in the toy bricks' colours, with its
+  version, the CPU's name and the memory. The cursor waits until every brick has
+  started, so it no longer sits alone in the corner while the USB brick starts.
+- The bar's network segment gives the wifi name 21 columns, up from 13
+  (chasm-bits v0.1.9).
+- A new base could be refused by `tools/swap base` (since 0.0.239): the check that
+  keeps ring-3 bricks from a swap read a byte past the bricks' table for a base, and
+  took it for the ring-3 mark when that byte happened to have the bit. A base skips it.
+
 ## 0.0.242 (2026-12-17)
 
 - funkeys shows the games' pictures in glass, where it drew half blocks: the copy in

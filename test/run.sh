@@ -173,6 +173,11 @@ seen "Kbd" && ok "the PS/2 keyboard types, Shift too" || bad "the PS/2 keyboard 
 row=$(ink "$T/r.ppm" d01012 -40)
 [ "$row" -gt 500 ] && ok "the start draws a row of toy bricks, one per brick ($row red pixels)" \
     || bad "the start draws a row of toy bricks, one per brick ($row red pixels)"
+# the screen's first line: SlopOS in the toy bricks' colours (its S is red), the version,
+# the CPU and the memory
+top=$(ink "$T/r.ppm" d01012 13)
+[ "$top" -gt 10 ] && ok "the screen's first line names SlopOS in the toy bricks' colours ($top red pixels)" \
+    || bad "the screen's first line names SlopOS in the toy bricks' colours ($top red pixels)"
 before=$(ink "$T/a.ppm")
 type_line clear
 sleep 0.5
@@ -284,7 +289,7 @@ nap=; has "idle: the CPU sleeps by HLT, a light one" && nap=1   # QEMU hides MWA
 HP=$((20000 + RANDOM % 20000))        # this machine's port for port 7 in SlopOS
 HP8=$((HP + 1))                         # and for port 8, where 127.0.0.1 must not answer
 # a sound card whose sound QEMU writes to tone.wav, and cards no brick drives
-CARDS="-smp 4 -device e1000e -device bochs-display -drive if=none,id=nv,format=raw,file=$T/nv.img -device nvme,serial=slop,drive=nv" \
+CARDS="-smp 4 -device e1000e -device bochs-display -drive if=none,id=nv,format=raw,file=$T/nv.img -device nvme,serial=slop,drive=nv -device ES1370,audiodev=snd" \
 SND="-audiodev wav,id=snd,path=$T/tone.wav -device AC97,audiodev=snd" \
 NET="-nic user,model=virtio-net-pci,guestfwd=tcp:10.0.2.100:80-cmd:cat,hostfwd=tcp:127.0.0.1:$HP-:7,hostfwd=tcp:127.0.0.1:$HP8-:8,hostfwd=udp:127.0.0.1:$HP8-:8" DISK="$T/disk.img" boot "$T/bare.efi"
 has "slop@" && ok "bare, the CHasm shell, starts unchanged" || bad "bare, the CHasm shell, starts unchanged"
@@ -868,12 +873,18 @@ seen_re "brick timer broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" 
     && u2=$(lines | grep -a '^UP2 ' | tail -1) && u2=${u2#UP2 } && [ "$u2" -ge "$((u1 + 1))" ] \
     && ok "a timer brick that breaks is started again: sleep wakes, and the clock goes on ($u1 s, then $u2 s)" \
     || bad "a timer brick that breaks is started again: sleep wakes, and the clock goes on (${u1:-} s, then ${u2:-} s)"
+# a card a brick drives has its bus mastering on; no brick drives QEMU's ES1370, so it is
+# turned on here by hand, through /dev/pci at the card's command register
+es=$(lines | grep -aoE "quiet: 00:[0-9a-f]{2}\.0 1274:5000" | head -n 1); es=${es#quiet: 00:}; es=${es%%.*}
+[ "$es" ] && type_line "dash -c 'exec 3<>/dev/pci; dd bs=1 skip=$((0x${es:-0} << 11 | 4)) count=0 status=none <&3; printf \"\\007\" >&3; dd if=/dev/pci bs=4 skip=$((0x${es:-0} << 9 | 1)) count=1 status=none | od -An -tx4 | sed s/^/ES/'"
+[ "$es" ] && seen_re "ES +[0-9a-f]{7}[4-7c-f]" || bad "the test turns on the ES1370's bus mastering through /dev/pci"
 printf '\001' >&3            # the test image's quiet brick breaks on Ctrl-A; Ctrl-U
 seen_re "brick quiet broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" && printf '\025' >&3 \
     && count " 8086:10d3 asleep (D3hot)" 2 && count "quiet: 00:02.0 1234:1111 shows the screen: awake" 2 \
-    && [ "$(lines | grep -cF " 1b36:0010 asleep (D3hot)")" = 1 ] \
-    && ok "a quiet brick that breaks is started again and puts the cards to sleep again, but leaves the NVMe disk the nvme brick woke" \
-    || bad "a quiet brick that breaks is started again and puts the cards to sleep again, but leaves the NVMe disk the nvme brick woke"
+    && [ "$(lines | grep -cF " 1b36:0010 asleep (D3hot)")" = 1 ] && [ "$(lines | grep -cF " 1274:5000 ")" = 1 ] \
+    && sleep 1 && [ "$(lines | grep -cF "other cores put to sleep")" = 1 ] \
+    && ok "a quiet brick that breaks is started again and puts the cards to sleep again, but leaves each card a brick drives, and the cores as they sleep" \
+    || bad "a quiet brick that breaks is started again and puts the cards to sleep again, but leaves each card a brick drives, and the cores as they sleep"
 i1=$(ink "$T/s1.ppm")
 printf '\030' >&3            # the test image's screen brick breaks on Ctrl-X; Ctrl-U
                                  # takes it out of bare's line
@@ -1090,6 +1101,7 @@ has "SYNC7" && DISK="$T/cdisk.img" boot "$T/bare.efi" && has "crypt: passphrase:
 # may give; the right goes to the command it runs and what that starts, and no further
 hw="for f in mem pci port msr boot brick nvme; do dd if=/dev/\$f of=/dev/null bs=4 count=1 2>/dev/null || echo -n \"\$f \"; done"
 type_line "dash -c '$hw; echo SH\"\"UT1'"
+has "SHUT1"                             # the next line, typed sooner, mixes with this one's
 type_line "dash -c 'p=tes; printf %s \"\${p}t pass 1\" > /dev/unlock || echo NOT\"\"GATE; $hw; echo SH\"\"UT2'"
 seen "mem pci port msr boot brick nvme SHUT1" && has "NOTGATE" && seen "mem pci port msr boot brick nvme SHUT2" \
     && ok "with ciphered files in use, no program may touch the hardware files, or try a passphrase itself" \

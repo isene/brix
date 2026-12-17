@@ -3,9 +3,10 @@
 ; not show the screen (a laptop's second GPU), a network card neither the net nor the
 ; wifi brick drives, an NVMe disk (UEFI has read the files by then), and the kinds in
 ; qt_cls: a camera's and an AI chip, a card reader, a sound card, a USB4 host, and each
-; xHCI but the one the usb brick drives. Started again while SlopOS runs, it leaves NVMe
-; disks and HD audio as they are: another brick may have woken one. It looks at
-; bus 0 and the buses under its bridges. Two TICKs later it reads each card back and
+; xHCI but the one the usb brick drives. Started again while SlopOS runs, it leaves each
+; card a brick drives as it is (a brick turns on its bus mastering), and repeats none of
+; its chip setup: the cores, the screen's firmware and self refresh, the backlight and
+; RC6 keep what the first start set. It looks at bus 0 and the buses under its bridges. Two TICKs later it reads each card back and
 ; says which sleep, which card shows the screen, and which have no power switch. After
 ; that it does nothing. The Intel graphics of Meteor Lake and Arrow Lake show the screen and
 ; stay awake, but their GPU gets RC6, the state where it cuts its own power when idle.
@@ -171,8 +172,11 @@ qt_start:
         cmp dword [qt_n], 0
         je .out
         mov byte [qt_wait], 2   ; a card needs 10 ms to fall asleep
-.out:   call qt_hwp
+.out:   cmp byte [booted], 0    ; started again: the cores keep what the first start set
+        jne .again
+        call qt_hwp
         call qt_cores
+.again:
 %ifdef TEST
         call qt_fw              ; the test sees which firmware quiet found
         jnc .pop
@@ -198,15 +202,19 @@ qt_maybe:
         je .net
         cmp al, 3
         je .display
-        mov eax, r10d
+        cmp byte [booted], 0    ; started again while SlopOS runs: a card a brick drives
+        je .cls                 ; (the disk, the sound chip) reaches memory itself, so
+        mov ecx, r12d           ; its bus mastering is on; it stays as it is
+        shl ecx, 8
+        or ecx, 4
+        call pci
+        test al, 4
+        jnz .drv
+.cls:   mov eax, r10d
         shr eax, 8              ; class and subclass
         lea rdi, [qt_cls]
         mov ecx, qt_cls_n
-        cmp byte [booted], 0    ; started again while SlopOS runs: the nvme and cavs
-        je .cls                 ; bricks may have woken their disk and sound chip since
-        add rdi, 4              ; boot and need them awake, so the first two kinds in
-        sub ecx, 2              ; qt_cls are left as they are
-.cls:   cld
+        cld
         repne scasw
         je qt_sleep             ; a kind of card no brick drives
         cmp eax, 0x0401         ; sound: the sound brick drives QEMU's AC97
@@ -288,6 +296,8 @@ qt_rc6: cmp r8w, 0x8086
         mov rax, PHYS
         add rsi, rax
         mov [qt_mmio], rsi
+        cmp byte [booted], 0    ; started again: the chip keeps what the first start set
+        jne .r                  ; (watermarks, firmware, self refresh, the light, RC6)
         call qt_wm
         call qt_demand
         call qt_dmc

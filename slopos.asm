@@ -1372,14 +1372,15 @@ b_brick_swap:
         mov eax, [rsi + 16]     ; which brick
         cmp eax, NBRICKS
         jb .brick
-        cmp eax, SW_BASE - 1    ; or a new base
-        jne .inval
+        cmp eax, SW_BASE - 1    ; or a new base, which has no manifest
+        je .at
+        jmp .inval
 .brick:
         mov r8d, eax            ; a brick in ring 3 is not swapped yet: its code would
         shl r8d, 4              ; need its pages opened to ring 3
         test byte [manifests + r8 + 12], RING3
         jnz .inval
-        mov rdi, [swap_at]
+.at:    mov rdi, [swap_at]
         test rdi, rdi
         jz .inval
         cmp [rsi + 24], rdi     ; built for this place
