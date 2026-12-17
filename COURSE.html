@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SlopOS course</title>
+<style>
+:root {
+  --bg: #fdfcf7; --ink: #1c1b22; --soft: #5b5966; --line: #d9d5c7; --code: #f1eedf;
+  --red: #c8102e; --blue: #1257b8; --green: #1f7a3d; --orange: #c25e00; --purple: #6b2fb3;
+  --teal: #0b7a82; --pink: #b3246e; --brown: #7a5230;
+}
+:root[data-theme="dark"] {
+  --bg: #15141a; --ink: #ece9df; --soft: #a5a2b3; --line: #37353f; --code: #22212a;
+  --red: #ff6b7d; --blue: #6fb0ff; --green: #5fd487; --orange: #ffa857; --purple: #c39bff;
+  --teal: #55d6de; --pink: #ff8cc6; --brown: #d9a877;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15141a; --ink: #ece9df; --soft: #a5a2b3; --line: #37353f; --code: #22212a;
+    --red: #ff6b7d; --blue: #6fb0ff; --green: #5fd487; --orange: #ffa857; --purple: #c39bff;
+    --teal: #55d6de; --pink: #ff8cc6; --brown: #d9a877;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px 16px 80px; background: var(--bg); color: var(--ink);
+  font: 16px/1.55 ui-monospace, "DejaVu Sans Mono", "Menlo", monospace; }
+main { max-width: 1100px; }
+p, li, details { max-width: 74ch; }
+h1 { font-size: 26px; margin: 0 0 4px; color: var(--red); }
+h2 { font-size: 20px; margin: 44px 0 8px; padding-top: 14px; border-top: 2px solid var(--c, var(--line)); color: var(--c, var(--ink)); }
+h3 { font-size: 16px; margin: 22px 0 6px; color: var(--c, var(--ink)); }
+a { color: var(--blue); }
+a.atlas { color: var(--bg); background: var(--c, var(--blue)); padding: 1px 8px; text-decoration: none; font-weight: 700; white-space: nowrap; }
+code { background: var(--code); padding: 0 4px; }
+pre { background: var(--code); padding: 12px; overflow-x: auto; border-left: 4px solid var(--c, var(--line)); font-size: 14px; line-height: 1.4; }
+pre code { padding: 0; background: none; }
+table { border-collapse: collapse; margin: 12px 0; font-size: 14px; display: block; overflow-x: auto; }
+th, td { text-align: left; padding: 5px 12px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--soft); font-weight: 700; }
+nav { margin: 18px 0 8px; line-height: 2; }
+nav a { text-decoration: none; margin-right: 14px; white-space: nowrap; font-weight: 700; }
+summary { cursor: pointer; font-weight: 700; color: var(--c, var(--ink)); }
+details { margin: 6px 0; }
+button { font: inherit; background: none; color: var(--soft); border: 1px solid var(--line); padding: 2px 10px; cursor: pointer; float: right; }
+.soft { color: var(--soft); }
+.ours { color: var(--green); font-weight: 700; } .theirs { color: var(--orange); font-weight: 700; }
+.done { color: var(--green); font-weight: 700; } .open { color: var(--red); font-weight: 700; }
+.m { font-weight: 700; }
+.l1 { --c: var(--red); } .l2 { --c: var(--blue); } .l3 { --c: var(--green); } .l4 { --c: var(--orange); }
+.l5 { --c: var(--purple); } .l6 { --c: var(--teal); } .l7 { --c: var(--pink); } .l8 { --c: var(--brown); }
+</style>
+</head>
+<body>
+<main>
+<button id="theme">dark / light</button>
+<h1>SlopOS course</h1>
+<p class="soft">Thirteen lessons, as of SlopOS 0.0.250 (17 December 2026). Keep <a href="ATLAS.html">the Atlas</a>
+open in a second tab: each coloured link opens it at the box the lesson talks about.</p>
+
+<nav>
+<a href="#l1" style="color:var(--red)">1 The idea</a>
+<a href="#l2" style="color:var(--blue)">2 Boot</a>
+<a href="#l3" style="color:var(--green)">3 The base</a>
+<a href="#l4" style="color:var(--orange)">4 Messages</a>
+<a href="#l5" style="color:var(--purple)">5 The bricks</a>
+<a href="#l6" style="color:var(--teal)">6 The linux brick</a>
+<a href="#l7" style="color:var(--pink)">7 A key's road</a>
+<a href="#l8" style="color:var(--brown)">8 Files</a>
+<a href="#l9" style="color:var(--red)">9 Network</a>
+<a href="#l10" style="color:var(--blue)">10 Ours and Linux's</a>
+<a href="#l11" style="color:var(--green)">11 Build, push and swap</a>
+<a href="#l12" style="color:var(--orange)">12 Safety and walls</a>
+<a href="#l13" style="color:var(--purple)">13 The roadmap</a>
+</nav>
+
+<section class="l1" id="l1">
+<h2>1 The idea</h2>
+<p>SlopOS is a small <b>base</b> and a row of <b>bricks</b>. The base boots the machine and passes
+<b>messages</b>. A brick is one file of assembly that hears some message types and sends others.
+No brick calls another brick. Take a brick's line out of <code>bricks.inc</code> and the rest still builds.</p>
+<p>One brick, <code>linux</code>, answers Linux's system calls. That is how bare, glass, tile, frame, gaze
+and Claude Code run on it without change. There is no Linux kernel code in SlopOS.</p>
+<p><a class="atlas" href="ATLAS.html#system">Atlas: System map</a> shows the whole machine on one screen.
+Click <a class="atlas" href="ATLAS.html#system/base">the base</a> and
+<a class="atlas" href="ATLAS.html#system/linux">the linux brick</a> and read their drawers.</p>
+<table>
+<tr><th>Number</th><th>What</th></tr>
+<tr><td>36,100</td><td>lines of assembly: the base and all bricks</td></tr>
+<tr><td>3,041</td><td>lines in the base, <code>slopos.asm</code></td></tr>
+<tr><td>15,673</td><td>lines in the linux brick, 43% of all (61% in early December)</td></tr>
+<tr><td>18</td><td>bricks, plus 3 that break on purpose for the tests</td></tr>
+<tr><td>32 bytes</td><td>one message</td></tr>
+<tr><td>1</td><td>CPU core at work; the others sleep</td></tr>
+</table>
+<details><summary>Check yourself</summary>
+<p>Why can a Linux program run on SlopOS? Because the linux brick answers the same numbered calls the
+Linux kernel answers. The program cannot tell the difference.</p></details>
+</section>
+
+<section class="l2" id="l2">
+<h2>2 Boot</h2>
+<p>The machine's firmware (UEFI) loads one file, <code>slopos.efi</code>. SlopOS asks UEFI for two
+things, the screen and the map of the memory, and then tells UEFI to leave.</p>
+<ol>
+<li>It builds its own page tables. SlopOS itself sits at <code>0xFFFFFFFF80000000</code>.</li>
+<li>It points the CPU's interrupt table at its own entry points.</li>
+<li>It sends <span class="m">START</span>. Each brick sets up its chip or card on that message.</li>
+<li>It enters the loop and stays there.</li>
+</ol>
+<p><a class="atlas" href="ATLAS.html#flows/f-1-1">Atlas: Flows, Boot</a> walks the same steps.</p>
+<p>The first screen shows "SlopOS" in the bricks' colours, the version, the CPU's name and the memory.
+On the desktop image the linux brick then starts bolt-greet, the login screen, as its first program.</p>
+<p>On the Dell, GRUB lists two entries: the newest SlopOS, and the last one that worked.</p>
+</section>
+
+<section class="l3" id="l3">
+<h2>3 The base</h2>
+<p>The base does these jobs and nothing else.</p>
+<table>
+<tr><th>Job</th><th>How</th></tr>
+<tr><td>Boot</td><td>lesson 2</td></tr>
+<tr><td>Interrupts</td><td>every hardware interrupt becomes one <span class="m">IRQ</span> message; the handler does no other work</td></tr>
+<tr><td>The loop</td><td>take the oldest message, hand it to each brick that hears its type, in the order of <code>bricks.inc</code></td></tr>
+<tr><td>Sleep</td><td>with no message waiting the CPU sleeps (<code>MWAIT</code>, else <code>HLT</code>) until an interrupt</td></tr>
+<tr><td>The watchdog</td><td>a brick that crashes the CPU, or runs 10 s without returning, is unplugged</td></tr>
+<tr><td>The wall</td><td>only the running brick may write its own memory; the other bricks' pages are read-only meanwhile</td></tr>
+<tr><td>The manifest check</td><td>a brick may send only the types, and open only the interrupt lines, that its top three lines name</td></tr>
+<tr><td>Doors</td><td>a brick reaches the base only through a short list of entry points, and each one checks what it is given</td></tr>
+<tr><td>Swap</td><td>a new brick goes in while the machine runs, its memory kept; since 0.0.227 the base itself too</td></tr>
+<tr><td>Ring 3</td><td>a brick marked <code>RING3</code> runs in the CPU's user mode, behind page tables of its own (lesson 12)</td></tr>
+<tr><td>Probes</td><td>measuring points in every brick, read from <code>/dev/probe</code>; switched off, they cost nothing</td></tr>
+</table>
+<p>A brick marked <code>RESTART</code> in <code>bricks.inc</code> gets its memory zeroed and
+<span class="m">START</span> again after a fault, three times at most. Every brick but linux, crypt and shell is
+marked. The others hear <span class="m">FAULT</span>, and <code>cat /proc/bricks</code> lists what broke and why.</p>
+<p><a class="atlas" href="ATLAS.html#flows/f-5-1">Atlas: Flows, A brick crashes</a></p>
+<h3>What the base offers a brick</h3>
+<table>
+<tr><th>Helper</th><th>Does</th></tr>
+<tr><td><code>send</code></td><td>post a message (type, n, three data words)</td></tr>
+<tr><td><code>print</code></td><td>send text as <span class="m">TEXT</span> messages, and keep it in the log <code>dmesg</code> reads</td></tr>
+<tr><td><code>irq_on</code></td><td>let one hardware interrupt line through</td></tr>
+<tr><td><code>power</code></td><td>restart or switch off</td></tr>
+</table>
+<details><summary>Check yourself</summary>
+<p>A brick loops forever. What happens? The timer keeps ticking, the base counts 10 s with no return, unplugs
+the brick, prints "brick X hung at" and the address, and the loop goes on with the next brick.</p></details>
+</section>
+
+<section class="l4" id="l4">
+<h2>4 Messages</h2>
+<p>A message is 32 bytes: a type, a number <code>n</code>, and three data words <code>a</code>, <code>b</code>, <code>c</code>.
+The queue has room for 4,096 of them. <code>types.inc</code> lists all 31 types.</p>
+<table>
+<tr><th>Type</th><th>Who sends it</th><th>What it says</th></tr>
+<tr><td class="m" style="color:var(--red)">START</td><td>base</td><td>set yourself up</td></tr>
+<tr><td class="m" style="color:var(--red)">IRQ</td><td>base</td><td>hardware line n fired</td></tr>
+<tr><td class="m" style="color:var(--red)">FAULT, SWAP</td><td>base</td><td>a brick broke, or started again; a brick was swapped in with its memory kept</td></tr>
+<tr><td class="m" style="color:var(--blue)">KEY, SCAN, MOUSE</td><td>serial, keyboard, usb, dell</td><td>a typed character, a raw key code, a mouse move</td></tr>
+<tr><td class="m" style="color:var(--blue)">TEXT, CLEAR, SIZE</td><td>any brick; screen</td><td>up to 24 bytes to show; wipe; how much text fits</td></tr>
+<tr><td class="m" style="color:var(--green)">TICK, CLOCK</td><td>timer</td><td>100 times a second, with the milliseconds since boot; the time of day at start</td></tr>
+<tr><td class="m" style="color:var(--green)">RESUME</td><td>linux, to itself</td><td>run the next program a bit further</td></tr>
+<tr><td class="m" style="color:var(--orange)">DISK, DONE, DRIVE</td><td>linux, crypt; disk, nvme, usb</td><td>read or write sectors; it is done; a disk is there</td></tr>
+<tr><td class="m" style="color:var(--orange)">VAULT, VDONE</td><td>linux; crypt</td><td>read or write the ciphered files' place; it is done</td></tr>
+<tr><td class="m" style="color:var(--purple)">SOUND, ROOM, VOLUME</td><td>linux; sound, cavs</td><td>play these samples; they are played; how loud</td></tr>
+<tr><td class="m" style="color:var(--teal)">FRAME, WIRE, SENT</td><td>net, wifi; tcpip</td><td>a network frame came in; send this one; it is sent</td></tr>
+<tr><td class="m" style="color:var(--teal)">LINK</td><td>linux, tcpip</td><td>sockets on one side, connections on the other</td></tr>
+<tr><td class="m" style="color:var(--pink)">PICTURE, POINTER</td><td>linux</td><td>show this picture; draw the pointer here</td></tr>
+<tr><td class="m" style="color:var(--brown)">BATTERY, LOOK, LIGHT</td><td>dell; linux</td><td>the battery and lid; read them now; set the backlight</td></tr>
+</table>
+<h3>Lent memory</h3>
+<p>24 bytes hold a line of text, but a disk piece is 2 MiB and a picture is several. Such a message
+carries an <b>address</b>. The receiver may use that memory until it answers:
+<span class="m">DISK</span> until <span class="m">DONE</span>, <span class="m">SOUND</span> until
+<span class="m">ROOM</span>, <span class="m">WIRE</span> until <span class="m">SENT</span>. The sender keeps
+its hands off meanwhile.</p>
+<p><a class="atlas" href="ATLAS.html#lego/g-bus">Atlas: Proposed bricks, The bus</a>
+<a class="atlas" href="ATLAS.html#traps/t-2-1">Atlas: Where Lego bends, Lent memory</a></p>
+<h3>A whole brick</h3>
+<pre><code>; hello: says hi when someone types h
+hello_hears equ bit(KEY)        ; the manifest: what it hears,
+hello_sends equ bit(TEXT)       ; what it sends,
+hello_lines equ 0               ; which interrupt lines it opens
+hello:  cmp dword [rdi], KEY    ; rdi points at the message
+        jne .ret
+        cmp dword [rdi + 4], 'h'
+        jne .ret
+        lea rsi, [.hi]
+        mov edx, 4
+        jmp print
+.ret:   ret
+.hi:    db "hi!", 10</code></pre>
+<p>Put it in <code>bricks/hello.asm</code>, add <code>BRICK hello</code> to <code>bricks.inc</code>, run <code>make</code>.</p>
+<details><summary>Check yourself</summary>
+<p>The hello brick tries to send <span class="m">DISK</span>. What happens? The base refuses it, because the
+manifest names only TEXT, and prints "refused: hello may not send a message of type 13".</p></details>
+</section>
+
+<section class="l5" id="l5">
+<h2>5 The bricks</h2>
+<p>The order in <code>bricks.inc</code> is the order each message passes them.</p>
+<table>
+<tr><th>Brick</th><th>Owns</th><th>Hears</th><th>Sends</th></tr>
+<tr><td>serial</td><td>the first serial port</td><td>TEXT</td><td>KEY</td></tr>
+<tr><td>screen</td><td>the screen UEFI handed over; the 8x13 font</td><td>TEXT, CLEAR, PICTURE, POINTER</td><td>SIZE</td></tr>
+<tr><td>keyboard</td><td>the PS/2 chip (most laptop keyboards)</td><td>IRQ</td><td>SCAN, KEY, MOUSE</td></tr>
+<tr><td>usb</td><td>the xHCI chip: keyboards, mice, hubs, one stick</td><td>IRQ, DISK</td><td>KEY, SCAN, MOUSE, DONE, DRIVE</td></tr>
+<tr><td>timer</td><td>the PIT chip or the HPET, and the clock chip</td><td>IRQ</td><td>TICK, CLOCK</td></tr>
+<tr><td>quiet</td><td>cards no brick drives: it puts them to sleep; the backlight</td><td>TICK, LIGHT</td><td>TEXT</td></tr>
+<tr><td>dell</td><td>a Dell laptop's battery, lid and special keys</td><td>TICK, LOOK</td><td>BATTERY, SCAN</td></tr>
+<tr><td>ish</td><td>Intel's sensor hub, so the touch row follows the light in the room</td><td>IRQ, TICK</td><td>TEXT</td></tr>
+<tr><td>wifi</td><td>Intel's BE201 wifi card: firmware, scan, join with WPA2, frames</td><td>IRQ, WIRE, NETS</td><td>FRAME, SENT</td></tr>
+<tr><td>disk</td><td>QEMU's virtio disk</td><td>DISK</td><td>DONE, DRIVE</td></tr>
+<tr><td>nvme</td><td>the laptop's own NVMe disk</td><td>DISK</td><td>DONE, DRIVE</td></tr>
+<tr><td>sound</td><td>QEMU's AC97 sound card</td><td>SOUND, VOLUME</td><td>ROOM</td></tr>
+<tr><td>cavs</td><td>Intel's sound chip on the Dell, and its amplifiers</td><td>SOUND, VOLUME</td><td>ROOM</td></tr>
+<tr><td>crypt</td><td>the ciphered files' place: asks for the passphrase at start</td><td>VAULT, DONE</td><td>DISK, VDONE</td></tr>
+<tr><td>linux</td><td>Linux programs</td><td>nearly all</td><td>nearly all</td></tr>
+<tr><td>tcpip</td><td>ARP, IPv4, TCP, UDP and DHCP, over either network card</td><td>FRAME, SENT, LINK</td><td>WIRE, LINK</td></tr>
+<tr><td>net</td><td>QEMU's virtio network card</td><td>WIRE</td><td>FRAME, SENT</td></tr>
+<tr><td>shell</td><td>a tiny shell, in the image without linux</td><td>KEY</td><td>TEXT, CLEAR</td></tr>
+</table>
+<p class="soft">The table gives the main types; each brick's top three lines have the exact list.</p>
+<p><a class="atlas" href="ATLAS.html#system/devices">Atlas: System map, the device bricks</a></p>
+<p>Two bricks exist for battery life. <b>quiet</b> puts every card without a driver to sleep at start, and the
+15 cores SlopOS does not use. <b>timer</b> lets the CPU sleep between ticks.</p>
+<details><summary>Try it on SlopOS</summary>
+<p><code>cat /proc/bricks</code> lists the bricks and which broke. <code>dmesg</code> shows what each said at start.</p></details>
+</section>
+
+<section class="l6" id="l6">
+<h2>6 The linux brick</h2>
+<p>A Linux program asks the kernel for things with the <code>syscall</code> instruction and a number:
+1 is write, 2 is open, 57 is fork. The linux brick answers 159 of those numbers the way Linux does.
+The program runs in the CPU's user mode (ring 3) with its own page tables, so it cannot touch the base
+or the bricks.</p>
+<p><a class="atlas" href="ATLAS.html#linux">Atlas: Inside linux</a> shows its parts. Start at
+<a class="atlas" href="ATLAS.html#linux/l-calls">the system call table</a>.</p>
+<table>
+<tr><th>Part</th><th>What it keeps</th></tr>
+<tr><td>Running programs</td><td>1,024 slots for programs and threads: fork, execve, threads, signals</td></tr>
+<tr><td>Memory</td><td>hands a program 2 MiB the first time it touches a part of its room</td></tr>
+<tr><td>Files</td><td>one list of paths: built in, from the boot disk, made by programs</td></tr>
+<tr><td>Channels</td><td>64 KiB rings of bytes under pipes, Unix sockets and terminals</td></tr>
+<tr><td>Sockets</td><td>what programs see of the network; the tcpip brick does the rest, over <span class="m">LINK</span></td></tr>
+<tr><td>Devices</td><td><code>/dev/dri/card0</code> (the screen), <code>/dev/input/event0</code>, <code>/dev/dsp</code>, <code>/dev/ptmx</code>,
+<code>/dev/backlight</code>, <code>/dev/volume</code>, <code>/dev/wifi</code>, <code>/dev/probe</code></td></tr>
+</table>
+<h3>Running is a message too</h3>
+<p>There is no scheduler apart from the loop. The linux brick sends itself <span class="m">RESUME</span>.
+On it, one program runs until it waits for something, or until a 10 ms tick ends its turn. Then the loop
+goes on, so a busy program cannot keep the keyboard brick from hearing keys.</p>
+<p><a class="atlas" href="ATLAS.html#flows/f-6-1">Atlas: Flows, A busy program</a></p>
+<p>Each program may have at most half of the machine's memory. One that eats more is ended before the others run short.</p>
+<p>When a table is full (slots, open files, one program's files, pipes and sockets), the log says so once a boot.
+Loops over the slots stop at the highest one ever used, so empty slots cost no time.</p>
+<details><summary>Check yourself</summary>
+<p>glass draws a window. Which brick puts the dots on the screen? The screen brick. frame hands its picture to
+the linux brick through <code>/dev/dri/card0</code>, and linux lends it to screen with <span class="m">PICTURE</span>.</p></details>
+</section>
+
+<section class="l7" id="l7">
+<h2>7 A key's road</h2>
+<p>In the bare image, where the shell draws straight on the screen:</p>
+<ol>
+<li>The keyboard chip raises line 1. The base posts <span class="m">IRQ</span>.</li>
+<li>The keyboard brick reads the code and sends <span class="m">SCAN</span> and <span class="m">KEY</span>.</li>
+<li>The linux brick puts the key in the console's buffer and wakes bare.</li>
+<li>On <span class="m">RESUME</span> bare runs and writes its answer.</li>
+<li>Each write becomes <span class="m">TEXT</span>, which serial and screen print.</li>
+</ol>
+<p><a class="atlas" href="ATLAS.html#flows/f-2-1">Atlas: Flows, A key in bare</a></p>
+<p>On the desktop the key takes a longer road, all of it inside the linux brick: <span class="m">SCAN</span>
+becomes an input event, frame reads it and sends an X11 key event to glass over a Unix socket, glass writes
+it into a terminal, and bare reads it there.</p>
+<p><a class="atlas" href="ATLAS.html#flows/f-3-1">Atlas: Flows, A key on the desktop</a></p>
+</section>
+
+<section class="l8" id="l8">
+<h2>8 Files</h2>
+<p>There is no file system in the usual sense yet. The linux brick keeps one list of paths, fed from three places:</p>
+<table>
+<tr><th>Place</th><th>What</th></tr>
+<tr><td>Built in</td><td>part of the image: the programs in <code>programs/</code>, <code>/dev</code>, <code>/proc</code></td></tr>
+<tr><td>The boot disk</td><td><code>\files</code>, read by UEFI at boot: dash, zenity, gaze, shared libraries, at Debian's paths</td></tr>
+<tr><td>Made by programs</td><td>kept in memory, saved to the files' place about a second after a change</td></tr>
+</table>
+<p>On the Dell the files' place is one big file on Linux's own disk. The crypt brick ciphers it, and it opens
+with a passphrase at start. The NVMe brick writes only inside that file, and checks every sector against its bounds.</p>
+<p>A save writes only the 2 MiB pieces that changed. The files' place has two regions. A save goes to the region
+not in use, and the first sector names it last. A power cut in the middle leaves the first sector naming the
+last whole save.</p>
+<p><a class="atlas" href="ATLAS.html#flows/f-4-1">Atlas: Flows, A file saved</a>
+<a class="atlas" href="ATLAS.html#linux/l-disk">Atlas: Inside linux, the disk part</a></p>
+<p><code>sync</code>, <code>reboot</code> and <code>poweroff</code> wait until the disk has every change.
+<code>/tmp</code> is emptied at each start. TFS, the tagged file system, takes over in step 4 of the roadmap (lesson 13).</p>
+</section>
+
+<section class="l1" id="l9">
+<h2>9 Network</h2>
+<p>The net and wifi bricks move whole frames and know nothing else: <span class="m">FRAME</span> in,
+<span class="m">WIRE</span> out, <span class="m">SENT</span> back. Since 0.0.235 the tcpip brick does ARP, IPv4,
+TCP, UDP and DHCP. Programs reach it through ordinary sockets in the linux brick.</p>
+<p><a class="atlas" href="ATLAS.html#linux/l-net">Atlas: Inside linux, the network part</a></p>
+<table>
+<tr><th>Works</th><th>State</th></tr>
+<tr><td>QEMU's network card, DHCP, DNS, TCP both ways</td><td class="done">tested at each release</td></tr>
+<tr><td>An OpenSSH server and Syncthing</td><td class="done">run in QEMU</td></tr>
+<tr><td>Wifi: firmware, scan, join with WPA2, data both ways</td><td class="done">daily on the Dell</td></tr>
+<tr><td>A crash in tcpip costs the connections only; glass and deck live on</td><td class="done">tested</td></tr>
+<tr><td>IPv6, a wired card on a real machine</td><td class="open">not yet</td></tr>
+</table>
+<details><summary>Check yourself</summary>
+<p>Why was tcpip the first brick cut out of linux? It is the code that strangers on the network can reach.
+As its own brick it can be started again after a fault. The linux brick cannot: when it breaks, every program is gone.</p></details>
+</section>
+
+<section class="l2" id="l10">
+<h2>10 Ours and Linux's</h2>
+<p>SlopOS takes Linux's <b>interface</b> and none of its kernel code.</p>
+<table>
+<tr><th>Thing</th><th>From</th><th>Note</th></tr>
+<tr><td>The base and every brick</td><td class="ours">written here</td><td>assembly, public domain</td></tr>
+<tr><td>bare, glass, tile, frame, strip, show, bolt-greet</td><td class="ours">CHasm</td><td>the same binaries that run on Linux</td></tr>
+<tr><td>pointer, scribe, astro, tock, deck and others</td><td class="ours">Fe2O3</td><td>Rust programs, static</td></tr>
+<tr><td>ls, cat, cp, tar, grep, sort and 80 more in <code>/bin</code></td><td class="ours">written here</td><td>in Simpler, a few in assembly</td></tr>
+<tr><td>The numbers and rules of system calls</td><td class="theirs">Linux</td><td>the interface only</td></tr>
+<tr><td>The ELF program format, <code>/proc</code> and <code>/dev</code> names</td><td class="theirs">Linux</td><td>so programs find what they expect</td></tr>
+<tr><td>dash, zenity, WebKit, GStreamer, Mesa, glibc and its loader</td><td class="theirs">Debian</td><td>brought along in <code>\files</code>, not in the repo</td></tr>
+<tr><td>OpenSSH server, Syncthing, Claude Code</td><td class="theirs">their makers</td><td>only on a stick or a files' place you build yourself</td></tr>
+<tr><td>Firmware for the wifi card, the sound chip and the screen</td><td class="theirs">Intel</td><td>loaded by the bricks, not in the repo</td></tr>
+<tr><td>UEFI</td><td class="theirs">the machine</td><td>used for the first second, then left</td></tr>
+</table>
+<p>Its closest relatives answer Linux's calls without being Linux: FreeBSD's Linux layer, the first WSL,
+gVisor. The message loop is closer to Minix or QNX.</p>
+<details><summary>Check yourself</summary>
+<p>Is there a driver from Linux in SlopOS? No. Each driver is a brick written here. That is also why it
+supports few devices so far.</p></details>
+</section>
+
+<section class="l3" id="l11">
+<h2>11 Build, push and swap</h2>
+<table>
+<tr><th>Command</th><th>Makes</th></tr>
+<tr><td><code>make</code></td><td>the smallest image, 32 KB: four device bricks and the tiny shell</td></tr>
+<tr><td><code>make bare</code></td><td>the linux brick with bare and the tools (25 MB), in QEMU, in this terminal</td></tr>
+<tr><td><code>make desk</code></td><td>the CHasm desktop (66 MB) in a QEMU window</td></tr>
+<tr><td><code>make test</code></td><td>boots the images in QEMU, types at them, and checks about 270 things in 10 minutes</td></tr>
+<tr><td><code>make userland</code></td><td>rebuilds the Simpler tools in <code>/bin</code></td></tr>
+</table>
+<p>One source makes all images. A flag to NASM (<code>-dBARE</code>, <code>-dDESK</code>, <code>-dTEST</code>)
+picks which lines of <code>bricks.inc</code> count.</p>
+<h3>Onto the Dell</h3>
+<p>A laptop that also runs Linux gets each new image from there: a script copies it to the boot partition,
+with your settings in the ciphered place. GRUB keeps the last image that worked as a second entry.</p>
+<h3>Swap while it runs</h3>
+<pre><code>tools/swap wifi          # a new wifi brick, its memory kept
+tools/swap base          # a new base, the bricks kept</code></pre>
+<p>A brick with a new memory layout for linux or crypt still needs a restart. Step 7 of the roadmap removes that.</p>
+<h3>Where things are</h3>
+<table>
+<tr><th>Path</th><th>What</th></tr>
+<tr><td><code>slopos.asm</code></td><td>the base</td></tr>
+<tr><td><code>bricks.inc</code>, <code>types.inc</code></td><td>which bricks; the message types</td></tr>
+<tr><td><code>bricks/</code></td><td>one file per brick</td></tr>
+<tr><td><code>programs/</code></td><td>programs built into the image</td></tr>
+<tr><td><code>userland/</code></td><td>the source of the tools in <code>/bin</code></td></tr>
+<tr><td><code>test/run.sh</code></td><td>every check <code>make test</code> runs</td></tr>
+<tr><td><code>ATLAS.md</code>, <code>ATLAS.html</code></td><td>the map</td></tr>
+<tr><td><code>BATTERY.md</code></td><td>each step for battery life, with its watts</td></tr>
+</table>
+</section>
+
+<section class="l4" id="l12">
+<h2>12 Safety and walls</h2>
+<h3>What keeps it standing today</h3>
+<table>
+<tr><th>Guard</th><th>Stops</th></tr>
+<tr><td>Programs in ring 3</td><td>a program reaching the base, a brick or another program</td></tr>
+<tr><td>Every address a program hands over is checked</td><td>a system call writing where the program may not</td></tr>
+<tr><td>The wall</td><td>one brick writing into another's memory</td></tr>
+<tr><td>Bricks in ring 3 (<code>RING3</code>)</td><td>a brick reading other bricks, using ports, or turning interrupts off</td></tr>
+<tr><td>The manifest</td><td>a brick sending a type, or opening a line, it never declared</td></tr>
+<tr><td>The watchdog and restart</td><td>a crashed or hung brick taking the machine with it</td></tr>
+<tr><td>The passphrase for hardware files</td><td>a program reading <code>/dev/mem</code>, <code>msr</code>, <code>port</code> or <code>pci</code> without it, root or not</td></tr>
+<tr><td>Half the memory at most per program</td><td>one program starving the rest</td></tr>
+<tr><td>Two regions on the disk</td><td>a power cut tearing saved files</td></tr>
+<tr><td>Random addresses, stack guard, seccomp</td><td>the common ways to take over a program</td></tr>
+</table>
+<h3>Where the Lego rules bend</h3>
+<p>Since 0.0.239 a brick marked <code>RING3</code> runs in user mode behind page tables of its own. The test
+brick <code>hostile</code> tries seven attacks and fails each one: it cannot read another brick, write the base,
+read a port, turn interrupts off, print the base's memory, use a door it lacks, or hang the machine.</p>
+<p>Most bricks still share the CPU's most trusted mode. The wifi brick moves to ring 3 next. After that the IOMMU
+keeps each card inside its own brick's memory.</p>
+<p><a class="atlas" href="ATLAS.html#traps/t-4-1">Atlas: Where Lego bends, Bricks in one mode</a></p>
+<h3>The next cuts</h3>
+<table>
+<tr><th>New brick</th><th>Cut from</th><th>Gain</th></tr>
+<tr><td>tcpip</td><td>linux</td><td class="done">done in 0.0.235: a bad packet costs the connections, not every program</td></tr>
+<tr><td>files (TFS)</td><td>linux</td><td>sizes checked at one door; step 4 of the roadmap</td></tr>
+<tr><td>loader, memory, time</td><td>linux</td><td>three small parts with a narrow door</td></tr>
+<tr><td>wlan</td><td>wifi</td><td>a second wifi card needs a driver only</td></tr>
+<tr><td>storage</td><td>usb</td><td>a stick that stalls does not cost the keyboard</td></tr>
+<tr><td>picture</td><td>screen</td><td>the text console lives through a picture bug</td></tr>
+<tr><td>keys</td><td>keyboard</td><td>one key table for PS/2 and USB</td></tr>
+</table>
+<p><a class="atlas" href="ATLAS.html#lego">Atlas: Proposed bricks</a> draws them. Each cut costs a message and
+sometimes a copy per call, so each one is measured in watts before it stays.</p>
+</section>
+
+<section class="l5" id="l13">
+<h2>13 The roadmap</h2>
+<p>The goal is the one-page sheet for Simple OS, with every line on it true. Each step has a proof.</p>
+<table>
+<tr><th>Step</th><th>What</th><th>Done when</th><th>State</th></tr>
+<tr><td>1</td><td>The hardware files need the passphrase</td><td>a test program that tries gets EPERM, root or not</td><td class="done">0.0.234</td></tr>
+<tr><td>2</td><td>The network as a brick of its own (tcpip)</td><td>a crash in it costs connections only</td><td class="done">0.0.235</td></tr>
+<tr><td>2b</td><td>Measuring points in every brick (<code>/dev/probe</code>)</td><td>time per message read live; idle watts the same with them off</td><td class="done">0.0.238</td></tr>
+<tr><td>3</td><td>Real walls: bricks leave ring 0</td><td>the hostile brick fails every attack</td><td class="done">part one, 0.0.239</td></tr>
+<tr><td>3b</td><td>The wifi brick into ring 3, then the IOMMU</td><td>a card cannot write into any other brick</td><td class="open">next</td></tr>
+<tr><td>4</td><td>TFS: flat files with tags, in a brick behind its wall. It never overwrites, and keeps snapshots and a checksum per block</td><td>git runs as fast as today. A power cut loses nothing</td><td class="open">open</td></tr>
+<tr><td>5</td><td>Views and <code>tag</code>: pointer opens in the file tree, then widens to person, month or tag. A snapshot is a tag ("yesterday")</td><td>one file in three views, one copy on disk; a retag under 10 ms</td><td class="open">open</td></tr>
+<tr><td>5b</td><td>A program sees only the files it names</td><td>a test program cannot see another file</td><td class="open">open</td></tr>
+<tr><td>6</td><td>Claude tags each file as it is saved. An open search tells it of new files</td><td>a week with no file left untagged</td><td class="open">open</td></tr>
+<tr><td>7</td><td>Never reboot: a new linux brick takes over the old one's variables</td><td>14 days on the Dell with no restart</td><td class="open">open</td></tr>
+<tr><td>8</td><td>Self-improvement: a daily report of SlopOS's own numbers, then Claude proposes a change. The suite passes, Geir says yes, and the brick swaps in live. It swaps back by itself if the numbers get worse</td><td>a week of reports; one change swapped in, one swapped back</td><td class="open">open</td></tr>
+</table>
+<h3>Then the rename</h3>
+<ol>
+<li>Read the sheet line by line against SlopOS.</li>
+<li>Rename SlopOS to Simple OS (sOS for short).</li>
+<li>Put the sheet's PDF in the repo the same day.</li>
+<li>Give it a well designed landing page on <code>simpleos.isene.org</code>.</li>
+</ol>
+<p>After the rename, TFS sends only what changed between machines (in place of slopsync), and compresses.
+Left out for good: ZFS's disk pools, RAID and deduplication.</p>
+<h3>Along the way</h3>
+<table>
+<tr><th>Goal</th><th>State</th></tr>
+<tr><td>Idle below Linux on the Dell (backlight 60%)</td><td>SlopOS 2.67 to 2.72 W; Linux 2.7 W</td></tr>
+<tr><td>Every key binding from Linux, and the same status bar</td><td class="done">the bar matches since 0.0.241</td></tr>
+<tr><td>Video and sound in gaze</td><td>0.0.250</td></tr>
+<tr><td>Unread mail counts, read only, never fetching</td><td class="open">after 0.0.250</td></tr>
+<tr><td><code>get NAME</code>: a Debian package unpacked into TFS, its files tagged <code>pkg:NAME</code></td><td class="open">with TFS</td></tr>
+</table>
+<details><summary>Check yourself</summary>
+<p>Why do the walls come before TFS? So the files brick is built behind its wall once, and never has to move there later.</p></details>
+</section>
+</main>
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+  const r = document.documentElement;
+  const dark = r.getAttribute('data-theme') === 'dark' ||
+    (!r.getAttribute('data-theme') && matchMedia('(prefers-color-scheme: dark)').matches);
+  r.setAttribute('data-theme', dark ? 'light' : 'dark');
+  try { localStorage.setItem('theme', dark ? 'light' : 'dark'); } catch (e) {}
+});
+try { const t = localStorage.getItem('theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+</script>
+</body>
+</html>

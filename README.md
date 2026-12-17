@@ -81,6 +81,9 @@ Delete a line in `bricks.inc` and that brick is gone; nothing else changes.
 step, how it compares with Linux and BSD, and where each file lives.
 [ATLAS.html](https://raw.githack.com/isene/slopos/master/ATLAS.html) shows it
 as a map to click through, with the plan to split the linux brick.
+
+[COURSE.html](https://raw.githack.com/isene/slopos/master/COURSE.html) teaches
+SlopOS in 13 lessons, each with links into the Atlas, and ends with the roadmap.
 [BATTERY.md](BATTERY.md) tells what SlopOS does to save battery, what each step
 gained, and what is still open.
 
