@@ -8211,6 +8211,7 @@ HW_VOL   equ 34                 ; /dev/volume: how loud, in percent; a write set
 HW_UNLK  equ 35                 ; /dev/unlock: the passphrase, for the right to the above;
                                 ; a read says 1 if the reader still needs it
 HW_LIGHT equ 36                 ; /dev/backlight: the level and full; a write sets the level
+HW_PROBE equ 37                 ; /dev/probe: what each brick's messages took; on, off
 HW_LOCK  equ 1 << HW_MEM | 1 << HW_MSR | 1 << HW_PORT | 1 << HW_BOOT | 1 << HW_PCI \
         | 1 << HW_BRICK         ; the files that need the right, and HW_NVME
 LX_SWTXT equ 51                 ; what a read of /dev/brick gives: three hex numbers
@@ -8256,6 +8257,8 @@ lx_hwio:
         je .light
         cmp ecx, HW_UNLK
         je .unlk
+        cmp ecx, HW_PROBE
+        je .probe
         test rdx, rdx           ; /dev/mem
         jz .zero
         cmp rdx, 0x100000       ; a MiB at most, all in one GiB of a real address
@@ -8624,6 +8627,49 @@ lx_hwio:
         jmp .v4
 .nodev: mov rax, -19            ; ENODEV
         jmp .r
+.probe: test r9d, r9d           ; /dev/probe: "on" zeroes the counts and starts the timing,
+        jz .pread               ; "off" stops it, and the counts stay to be read
+        cmp rdx, 2
+        jb .inval
+        cmp word [rsi], 'on'
+        je .pon
+        cmp rdx, 3
+        jb .inval
+        cmp word [rsi], 'of'
+        jne .inval
+        cmp byte [rsi + 2], 'f'
+        jne .inval
+        mov byte [pr_on], 0
+        jmp .did
+.pon:   mov byte [pr_on], 0
+        push rdx
+        lea rdi, [pr_brick]
+        mov ecx, 5 * 32
+        xor eax, eax
+        cld
+        rep stosq
+        pop rdx
+        mov byte [pr_on], 1
+        jmp .did
+.pread: push rsi
+        push rdx
+        lea rdi, [lx_ptxt]
+        call lx_probetxt
+        lea rcx, [lx_ptxt]
+        sub rdi, rcx
+        mov rcx, rdi
+        pop rdx
+        pop rdi
+        sub rcx, r8             ; what is left past the place
+        jbe .zero
+        cmp rdx, rcx
+        cmova rdx, rcx
+        lea rsi, [lx_ptxt]
+        add rsi, r8
+        mov rcx, rdx
+        cld
+        rep movsb
+        jmp .did
 .nvme:  mov rax, -30            ; EROFS: this disk is only read
         test r9d, r9d
         jnz .r
@@ -11946,6 +11992,130 @@ lx_pbricks:
         pop rbx
         ret
 
+; lx_probetxt: /dev/probe as text at rdi: whether the timing is on and the CPU's clock,
+; then a line for each brick and each message type that had messages. rdi = its end.
+lx_probetxt:
+        push rbx
+        push r12
+        push r13
+        lea rsi, [lx_pb_off]
+        cmp byte [pr_on], 0
+        je .head
+        lea rsi, [lx_pb_on]
+.head:  call lx_cat
+        xor eax, eax            ; the clock's MHz (CPUID 0x16), 0 if the CPU does not say
+        cpuid
+        cmp eax, 0x16
+        mov r13d, 0
+        jb .mhz
+        mov eax, 0x16
+        cpuid
+        mov r13d, eax
+.mhz:   lea rsi, [lx_pb_tsc]
+        test r13d, r13d
+        jz .say
+        lea rsi, [lx_pb_clk]
+        call lx_cat
+        mov eax, r13d
+        call lx_dec
+        lea rsi, [lx_pb_mhz]
+.say:   call lx_cat
+        xor ebx, ebx            ; the bricks, in brick_names's order
+        lea r12, [brick_names]
+.b:     cmp ebx, NBRICKS
+        jae .types
+        lea rax, [rbx + rbx * 2]
+        lea rcx, [pr_brick]
+        lea rcx, [rcx + rax * 8]
+        movzx edx, byte [r12]
+        lea rsi, [r12 + 1]
+        lea r12, [rsi + rdx]
+        inc ebx
+        cmp qword [rcx], 0
+        je .b
+        push rcx
+        mov ecx, edx
+        rep movsb
+        pop rcx
+        call .nums
+        lea rsi, [lx_pb_most]
+        call lx_cat
+        mov rax, [rcx + 16]
+        call .time
+        mov al, 10
+        stosb
+        jmp .b
+.types: xor ebx, ebx            ; then each message type
+.t:     mov eax, ebx
+        shl eax, 4
+        lea rcx, [pr_kind]
+        add rcx, rax
+        cmp qword [rcx], 0
+        je .tn
+        lea rsi, [lx_kinds + rbx * 8]
+        mov edx, 8
+.tc:    lodsb
+        cmp al, ' '
+        je .tnum
+        stosb
+        dec edx
+        jnz .tc
+.tnum:  call .nums
+        mov al, 10
+        stosb
+.tn:    inc ebx
+        cmp ebx, 32
+        jb .t
+        pop r13
+        pop r12
+        pop rbx
+        ret
+.nums:  mov eax, ': '           ; ": N messages, T each", from rcx's messages and ticks
+        stosw
+        mov rax, [rcx]
+        call .dec
+        lea rsi, [lx_pb_msgs]
+        call lx_cat
+        mov rax, [rcx + 8]
+        xor edx, edx
+        div qword [rcx]
+        call .time
+        lea rsi, [lx_pb_each]
+        jmp lx_cat
+.time:  test r13d, r13d         ; rax ticks: in ns when the clock is known, else ticks
+        jz .tick
+        imul rax, rax, 1000
+        xor edx, edx
+        div r13
+        call .dec
+        mov eax, ' ns'
+        stosd
+        dec rdi
+        ret
+.tick:  call .dec
+        lea rsi, [lx_pb_ticks]
+        jmp lx_cat
+.dec:   push rcx                ; rax in decimal, at most 4294967295
+        mov ecx, -1
+        cmp rax, rcx
+        cmova rax, rcx
+        call lx_dec
+        pop rcx
+        ret
+lx_pb_on:    db "probe: on", 0
+lx_pb_off:   db "probe: off", 0
+lx_pb_clk:   db ", the clock at ", 0
+lx_pb_mhz:   db " MHz", 10, 0
+lx_pb_tsc:   db ", times in the clock's ticks", 10, 0
+lx_pb_msgs:  db " messages, ", 0
+lx_pb_each:  db " each", 0
+lx_pb_most:  db ", at most ", 0
+lx_pb_ticks: db " ticks", 0
+lx_kinds:    db "START   KEY     TEXT    CLEAR   IRQ     FAULT   RESUME  SIZE    "
+             db "TICK    SCAN    PICTURE MOUSE   DONE    DISK    DRIVE   SOUND   "
+             db "ROOM    FRAME   WIRE    SENT    POINTER VAULT   VDONE   NETS    "
+             db "SWAP    BATTERY LOOK    CLOCK   VOLUME  LIGHT   LINK    SHOWN   "
+
 ; lx_plog: /proc/log: what the base and the bricks printed, the last KLOG bytes, oldest
 ; first, without the CRs.
 lx_plog:
@@ -14929,6 +15099,7 @@ lx_uname_f:
         LXDEV FT_PROC + HW_VOL * 256, "/dev/volume"
         LXDEV FT_PROC + HW_UNLK * 256, "/dev/unlock"
         LXDEV FT_PROC + HW_LIGHT * 256, "/dev/backlight"
+        LXDEV FT_PROC + HW_PROBE * 256, "/dev/probe"
         LXDEV FT_TTY, "/dev/tty"
         LXDEV FT_PTM, "/dev/ptmx"
         LXDEV FT_DUP, "/dev/stdin"

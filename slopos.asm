@@ -448,6 +448,8 @@ bus_loop:
         mov dword [wd_ticks], 0
         call wall
         lea rdi, [msg]
+        cmp byte [pr_on], 0     ; /dev/probe: time it
+        jne .timed
         call [bricks + rbx*8]
 .skip:  mov dword [current], -1
         cmp byte [refused], 0
@@ -462,6 +464,39 @@ bus_loop:
         jmp bus_loop
 .say:   call refuse_say
         jmp .on
+.timed: call probe_call
+        jmp .skip
+
+; probe_call: hand msg to brick ebx, as the loop does, and count what it took in the TSC's
+; ticks: per brick the messages, the ticks and the most one took, per type the messages
+; and the ticks. The linux brick turns this on and off, and shows it, in /dev/probe.
+probe_call:
+        mov eax, [msg]
+        and eax, 31
+        mov [pr_type], eax
+        rdtsc
+        shl rdx, 32
+        or rax, rdx
+        mov [pr_t], rax
+        lea rdi, [msg]
+        call [bricks + rbx*8]
+        cmp byte [pr_on], 0     ; switched off while it ran: that message stays out
+        je .r
+        rdtsc
+        shl rdx, 32
+        or rax, rdx
+        sub rax, [pr_t]
+        lea rcx, [rbx + rbx * 2]        ; 24 bytes a brick
+        inc qword [pr_brick + rcx * 8]
+        add [pr_brick + rcx * 8 + 8], rax
+        cmp rax, [pr_brick + rcx * 8 + 16]
+        jbe .type
+        mov [pr_brick + rcx * 8 + 16], rax
+.type:  mov ecx, [pr_type]
+        shl ecx, 4
+        inc qword [pr_kind + rcx]
+        add [pr_kind + rcx + 8], rax
+.r:     ret
 
 ; boot_show: at boot, when brick ebx has started. The lines the bricks print while they
 ; start wait in the queue behind START, so on a slow start the screen stayed empty for
@@ -2633,6 +2668,16 @@ tr_ms:          resd 1          ; how long the trial has lasted
 tr_stuck:       resd 1          ; how long the new base has left the same message lying
 tr_head:        resd 1          ; and which
 tr_line:        resb 96
+pr_on:          resb 1          ; 1: the loop times each brick's messages (/dev/probe)
+        alignb 8
+pr_type:        resd 1          ; the type of the message it times now
+                resd 1
+pr_t:           resq 1          ; and when that brick was called (TSC)
+pr_brick:       resq 3 * 32     ; per brick: messages, TSC ticks, the most one took
+pr_kind:        resq 2 * 32     ; per message type: messages, TSC ticks
+%if NBRICKS > 32
+  %error "pr_brick has room for 32 bricks"
+%endif
 base_state_end:
 %ifdef BASE_AT
         resb OLD_ROOM - OLD_STATE - ($ - base_state)

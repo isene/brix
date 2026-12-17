@@ -814,6 +814,13 @@ type_line "dash -c 'while read a b c; do echo I\"\"N \$a \$b \$c; done < /proc/i
 seen_re "IN 0: [0-9]+ timer" && seen_re "IN 1: [0-9]+ keyboard" \
     && ok "/proc/interrupts counts each interrupt line and names its brick" \
     || bad "/proc/interrupts counts each interrupt line and names its brick"
+# /dev/probe: while on, the base times each brick's messages; off, the counts stay as they were
+type_line "dash -c 'cat /dev/probe; echo on > /dev/probe; sleep 1; echo off > /dev/probe; cat /dev/probe > /pr1; sleep 1; cat /dev/probe > /pr2; cmp /pr1 /pr2 > /dev/null && echo P\"\"R same; while read l; do echo P\"\"B \$l; done < /pr1; echo bad > /dev/probe || echo P\"\"R end'"
+seen "PR end" && seen "PR same" && seen_re "PB probe: off, (the clock at [0-9]+ MHz|times in the clock's ticks)" \
+    && seen_re "PB timer: [0-9]+ messages, [0-9]+ (ns|ticks) each, at most [0-9]+ (ns|ticks)" \
+    && seen_re "PB TICK: [0-9]+ messages, [0-9]+ (ns|ticks) each" \
+    && ok "/dev/probe times each brick's messages while it is on, and keeps the counts when off" \
+    || bad "/dev/probe times each brick's messages while it is on, and keeps the counts when off"
 type_line "dash -c 'read u x < /proc/uptime; echo UP1 \${u%.*}'"
 seen_re "UP1 [0-9]+" && u1=$(lines | grep -a '^UP1 ' | tail -1) && u1=${u1#UP1 }
 printf '\002' >&3            # the test image's timer brick breaks on Ctrl-B; Ctrl-U

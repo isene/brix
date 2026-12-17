@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.238 (2026-12-17)
+
+- `/dev/probe` times what each brick does with its messages. `echo on > /dev/probe`
+  starts it; `cat /dev/probe` shows per brick and per message type how many came, how
+  long each took, and the longest. `echo off` stops it and keeps the counts.
+- Off, which is how SlopOS starts, it costs one compare each time a brick gets a message.
+
 ## 0.0.237 (2026-12-17)
 
 - On a full disk, `seq`, `cat`, `cp`, `tar` and the other Simpler tools now say that their

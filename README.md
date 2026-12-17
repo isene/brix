@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.237-blue)
+![Version](https://img.shields.io/badge/version-0.0.238-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -268,6 +268,12 @@ The timer's period grows from 10 ms to 100 ms while nothing is due,
 so an idle machine is woken about 10 times a second; `echo 10 >
 /dev/tick` keeps the period fixed, and `echo 100 > /dev/tick` lets it
 grow again.
+
+`echo on > /dev/probe` makes the base time each message it hands a brick.
+`cat /dev/probe` then shows, per brick and per message type, how many came
+and how long each took; `echo off > /dev/probe` stops the timing and keeps
+the counts. Off, which is how SlopOS starts, it costs one compare a message.
+
 The volume keys work as on Linux: `wpctl set-volume x 10%+` (or `40%`, `10%-`),
 `wpctl set-mute x toggle` and `wpctl get-volume x` are PipeWire's words for them.
 `cat /dev/volume` gives the percent, with `[off]` when muted, and `echo 40 >
