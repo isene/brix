@@ -92,7 +92,7 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | keyboard | 226 | the PS/2 chip: `SCAN`, `KEY` and `MOUSE` |
 | usb | 1,759 | the xHCI USB chip: keyboards, mice, hubs, one stick |
 | timer | 331 | the CPU's own timer, else the PIT chip, or the HPET when the PIT stands still: a `TICK` 100 times a second; the clock chip, read once for `CLOCK` |
-| quiet | 1,708 | cards no brick drives: asleep from the start; RC6 for Intel graphics (0x7Dxx); NVIDIA power cut (D3cold) on one laptop's firmware; started again if it breaks |
+| quiet | 1,713 | cards no brick drives: asleep from the start; RC6 for Intel graphics (0x7Dxx); NVIDIA power cut (D3cold) on one laptop's firmware; started again if it breaks |
 | dell | 600 | a Dell's embedded controller: the battery (`LOOK` asks, `BATTERY` answers), the lid, and the backlight while it is closed |
 | ish | 523 | Intel's sensor hub: greets it as Linux does, so the Dell's touch row follows the light; answers "is the system awake?" |
 | wifi | 3,604 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); then a network card to tcpip, as net is |
@@ -101,14 +101,14 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | cavs | 1,558 | Intel's Arrow Lake sound chip and its four amplifiers: loads their firmware, then plays what `SOUND` lends; asleep when nothing plays |
 | crypt | 824 | a ciphered files' place: asks for the passphrase, makes the keys (PBKDF2, HMAC-SHA1), then AES-256-XTS between linux's `VAULT` and the disk's `DISK` |
 | shell | 230 | a tiny shell: `help bricks mem echo clear reboot off` |
-| linux | 15,406 | Linux programs (below) |
+| linux | 15,436 | Linux programs (below) |
 | tcpip | 2,806 | TCP, UDP and ping over IPv4, with ARP and DHCP: the connections behind linux's sockets, which `LINK` names; `FRAME` in, `WIRE` out |
 | net | 330 | QEMU's virtio network card: `FRAME` brings frames in, `WIRE` lends one out, `SENT` gives it back |
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 | hostile | 62 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
 
-The base and the bricks come to 35,688 lines of assembly. The linux brick is
+The base and the bricks come to 35,723 lines of assembly. The linux brick is
 43% of them.
 
 ### A key press, step by step
@@ -168,15 +168,15 @@ when it ends. `reboot` and `poweroff` wait the same way, then call the base's
 | Reading and writing | `read` and `write` for each kind of file | 7337 |
 | eventfd and shared memory | `eventfd`, `memfd_create`, `/proc` files written at each read | 7844 |
 | Hardware files | `/dev/mem`, `/dev/msr`, `/dev/port`, `/dev/pci`, `/dev/boot` (the boot partition, so SlopOS installs itself) | 8190 |
-| Channels | 64 KiB rings of bytes under pipes, sockets and terminals | 10149 |
-| Terminals and line mode | `/dev/ptmx`, `/dev/pts/N`, Enter and Backspace | 10623 |
-| Sockets | Unix sockets, and TCP and UDP when there is a network card | 10975 |
-| The files on disk | loads them at start, saves each changed 2 MiB piece, through `DISK` | 11591 |
-| Sound | `/dev/dsp`: full buffers go to the sound brick by `SOUND` | 12634 |
-| The network | the sockets behind TCP and UDP: their rings, ports and what `LINK` says; the tcpip brick has the connections | 12802 |
-| Waiting on many files | `poll` and `epoll` | 13582 |
-| Device settings | `ioctl` for terminals, the screen and input | 14124 |
-| `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 14402 |
+| Channels | 64 KiB rings of bytes under pipes, sockets and terminals | 10175 |
+| Terminals and line mode | `/dev/ptmx`, `/dev/pts/N`, Enter and Backspace | 10649 |
+| Sockets | Unix sockets, and TCP and UDP when there is a network card | 11001 |
+| The files on disk | loads them at start, saves each changed 2 MiB piece, through `DISK` | 11617 |
+| Sound | `/dev/dsp`: full buffers go to the sound brick by `SOUND` | 12660 |
+| The network | the sockets behind TCP and UDP: their rings, ports and what `LINK` says; the tcpip brick has the connections | 12828 |
+| Waiting on many files | `poll` and `epoll` | 13608 |
+| Device settings | `ioctl` for terminals, the screen and input | 14150 |
+| `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 14428 |
 
 ## Memory
 
