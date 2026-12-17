@@ -279,7 +279,8 @@ on 0.0.232 and 3.11 W on 0.0.238, PC10 96%, 16 timer wake-ups a second. The wifi
 about 4 times a second there, against 1 at home. The sensor hub's greeting (ish), the network as its
 own brick (tcpip), the locked hardware files and the probe switched off cost nothing that shows.
 Back home on 0.0.244 (CPU from its lowest to its highest speed, energy setting 128): 2.81 and 2.73 W,
-PC10 93 to 95%; the bar showed 2.67 W. Same software, home against office: 0.4 W, so the office network
+PC10 93 to 95%; the bar showed 2.67 W. On 0.0.247 (programs that wait no longer wake on others'
+bytes): 2.72 and 2.67 W, PC10 96%, 12 to 15 timer wake-ups a second. Same software, home against office: 0.4 W, so the office network
 costs it (its wifi woke the CPU 4 times a second against once at home).
 
 Check: `dmesg` has "wifi: joined" and no "card stopped" line after it, and
