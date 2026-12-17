@@ -9,11 +9,17 @@
 ; 12 bytes), and with no answer left a read gives EAGAIN, never 0. Last, RTM_GETROUTE
 ; gives a route. It prints "nlink: " and one letter a check, y when right and n when
 ; not. The right answer is "nlink: yyyyyyyy".
+; "nlink news" binds for news of routes, as GLib's network monitor does, says it waits,
+; and reads the first news, which comes when our address changes. It must come alone
+; (an NLMSG_DONE after it crashes GLib), from the kernel's port 0, and be a route to
+; everywhere: AF_INET, /0. Right is "nlink: news yyy".
 ; Build: nasm -f elf64 nlink.asm -o nlink.o && ld nlink.o -o nlink
 default rel
 section .text
 global _start
 _start:
+        cmp qword [rsp], 1
+        ja news
         lea r15, [msg + 7]              ; where the next letter goes
         mov eax, 41                     ; 1: socket(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE)
         mov edi, 16
@@ -108,6 +114,53 @@ _start:
         mov byte [r15], 10
         lea rdx, [r15 + 1]
         lea rsi, [msg]
+        sub rdx, rsi
+        mov eax, 1
+        mov edi, 1
+        syscall
+        mov eax, 60
+        xor edi, edi
+        syscall
+
+news:   lea r15, [nmsg + 12]
+        mov eax, 41                     ; socket(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE)
+        mov edi, 16
+        mov esi, 3
+        xor edx, edx
+        syscall
+        mov [fd], eax
+        mov edi, eax
+        mov eax, 49                     ; bind(fd, {AF_NETLINK, RTMGRP_IPV4_ROUTE}, 12)
+        lea rsi, [grp]
+        mov edx, 12
+        syscall
+        mov eax, 1
+        mov edi, 1
+        lea rsi, [wmsg]
+        mov edx, WMSG
+        syscall
+        mov qword [iov + 8], BUF
+        xor esi, esi
+        call rmsg                       ; it waits for the news
+        cmp eax, 16
+        jl .n1
+        cmp [buf], eax                  ; 1: one message, nothing after it
+.n1:    call put
+        cmp dword [mhdr + 8], 12        ; 2: from the kernel's port 0
+        jne .n2
+        cmp dword [from], 16
+        jne .n2
+        cmp dword [from + 4], 0
+.n2:    call put
+        mov ax, [buf + 4]               ; 3: RTM_NEWROUTE or RTM_DELROUTE,
+        sub ax, 24
+        cmp ax, 1
+        ja .n3
+        cmp word [buf + 16], 2          ; AF_INET, to everywhere (/0)
+.n3:    call put
+        mov byte [r15], 10
+        lea rdx, [r15 + 1]
+        lea rsi, [nmsg]
         sub rdx, rsi
         mov eax, 1
         mov edi, 1
@@ -232,6 +285,11 @@ put:    mov cl, 'y'                     ; the next letter: y when ZF is set
 
 section .data
 msg:    db "nlink: nnnnnnnn", 10
+nmsg:   db "nlink: news nnn", 10
+wmsg:   db "nlink: waiting for news", 10
+WMSG    equ $ - wmsg
+grp:    dw 16, 0                        ; sockaddr_nl: port 0, RTMGRP_IPV4_ROUTE
+        dd 0, 0x40
 kern:   dw 16                           ; sockaddr_nl: AF_NETLINK, the kernel's port 0
         dw 0
         dd 0, 0

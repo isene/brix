@@ -811,6 +811,8 @@ count "tcpip: the network gave us 10.0.2.15" 3 \
 [ "$l" = "slop: hello|echo: still" ] \
     && ok "a program that waits for connections gets them after the tcpip brick broke" \
     || bad "a program that waits for connections gets them after the tcpip brick broke ($l)"
+type_line "dash -c 'nlink news &'"
+has "nlink: waiting for news"
 printf '\017' >&3            # the test image's net brick breaks on Ctrl-O; Ctrl-U
                                  # takes it out of bare's line
 l=
@@ -822,6 +824,9 @@ seen_re "brick net broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" &&
 [ "$l" = "slop: hello|echo: hi again" ] \
     && ok "a net brick that breaks is started again: TCP and UDP go out, and a connection comes in" \
     || bad "a net brick that breaks is started again: TCP and UDP go out, and a connection comes in ($l)"
+has "nlink: news yyy" \
+    && ok "a netlink socket bound for route news gets it alone, from the kernel, when the address changes: GLib then sees the network come up" \
+    || bad "a netlink socket bound for route news gets it alone, from the kernel, when the address changes: GLib then sees the network come up"
 printf '\017\017\017' >&3    # broken four times: it stays out
 seen_re "brick net broke: CPU fault 6 at 0xffffffff8[0-9a-f]+" && printf '\025' >&3 \
     && type_line "net" && count "net: failed at c" 1 \

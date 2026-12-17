@@ -134,6 +134,7 @@ F_B      equ 24                 ; dq: a second channel, a listener
 F_FLAGS  equ 32                 ; dd: O_NONBLOCK
 F_PKT    equ 36                 ; dd: 1 for a socket that keeps packets apart
 F_TCB    equ 40                 ; a TCP socket: dd its connection + 1
+F_NLG    equ 40                 ; a netlink socket: dd the groups bind asked news of
 EP_N     equ 128                ; fds one epoll set watches (fd + 1, events, data)
 EP_SETS  equ 32                 ; epoll sets at once, in lx_epool (an epoll's F_A)
 F_SIZE   equ 128
@@ -9259,6 +9260,8 @@ lx_nlread:
 ; getifaddrs ask so, and Syncthing's UPnP needs that list. F_B: the request's type, 0
 ; once its answer is read, and its number from bit 32 on; rbx = the file.
 lx_pnl:
+        cmp dword [rbx + F_B], NL_NEWS
+        je .news
         movzx eax, word [rbx + F_B]
         cmp eax, 18             ; RTM_GETLINK
         je .link
@@ -9316,6 +9319,17 @@ lx_pnl:
         mov dword [rdi], 0
         add rdi, 4
         ret
+.news:  lea rsi, [nl_route]     ; news: the way out came, or went with our address
+        mov ecx, NL_ROUTE
+        mov edx, 24             ; RTM_NEWROUTE
+        cmp dword [lx_ti + TI_ME], 0
+        jne .nw
+        inc edx                 ; RTM_DELROUTE
+.nw:    call .msg
+        mov eax, [lx_ti + TI_GW]
+        mov [rdi - NL_ROUTE + 16], eax
+        ret                     ; alone: GLib takes an NLMSG_DONE as the end of a dump
+                                ; it asked for, and crashes on one it did not
 .msg:   lea eax, [rcx + 16]     ; rsi = a message's body, ecx = its length, edx = its
         call .hdr               ; type: the message at rdi
         rep movsb
@@ -9329,6 +9343,33 @@ lx_pnl:
         call nl_pid
         mov [rdi + 12], eax
         add rdi, 16
+        ret
+
+; nl_news: our address changed. Each netlink socket bound for news of routes
+; (RTMGRP_IPV4_ROUTE) gets the route as news, as Linux sends it, unless an answer still
+; waits there. GLib's network monitor then asks again and says the network changed;
+; without it a GLib program started before the network came up (gaze) kept "only
+; loopback" and "no network" for good. Changes rax rcx rdx.
+NL_NEWS equ 0x10000 + 24        ; F_B for news: no request can have it (types are words)
+nl_news:
+        lea rax, [lx_ofiles]
+        mov ecx, LX_FILES
+        xor edx, edx
+.f:     cmp dword [rax + F_TYPE], FT_PROC
+        jne .n
+        cmp dword [rax + F_A], NL_PROC
+        jne .n
+        test byte [rax + F_NLG], 0x40
+        jz .n
+        cmp word [rax + F_B], 0
+        jne .n
+        mov qword [rax + F_B], NL_NEWS          ; number 0
+        inc edx
+.n:     add rax, F_SIZE
+        dec ecx
+        jnz .f
+        test edx, edx
+        jnz lx_wake
         ret
 
 ; nl_pid: rax = a netlink socket. eax = its port id: its place among the open files,
@@ -11220,8 +11261,15 @@ lx_bind:                        ; bind(fd, addr, len): listen on a name
         jne .unix                               ; already
         cmp dword [rax + F_A], NL_PROC
         jne .unix
-        xor eax, eax
-        ret
+        cmp edx, 12             ; a whole sockaddr_nl: the groups it wants news of
+        jb .nl0
+        mov rcx, rax
+        mov rax, -14
+        UPTR rsi, .nlr
+        mov eax, [rsi + 8]
+        mov [rcx + F_NLG], eax
+.nl0:   xor eax, eax
+.nlr:   ret
 
 lx_listen:                      ; listen(fd, n): a Unix socket listens once bound;
         call lx_fd              ; a TCP socket gets a listener, as a name has
@@ -12898,7 +12946,7 @@ lx_link:
         mov ecx, TI_NBS / 8
         cld
         rep movsq
-        ret
+        jmp nl_news
 
 ; lk_fault: the tcpip brick broke. Started again it says LK_UP; out for good, every
 ; connection is gone and no new one can be made.

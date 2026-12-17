@@ -1177,10 +1177,12 @@ qt_port:
         pop rbx
         ret
 
-; qt_hwp: let the CPU pick its own speed (HWP), as Linux does, and lean to saving power:
-; at most its most efficient speed, and the energy setting at "save the most". The
-; firmware's fixed request let one busy core run at 5 GHz and the chip draw 17 W; with
-; this it drew 5 W. A CPU without HWP (QEMU's, say) is left as it is.
+; qt_hwp: let the CPU pick its own speed (HWP), as Linux does: from its lowest to its
+; highest, with the energy setting halfway (128, Linux's balance_performance). Capped at
+; its most efficient speed with "save the most" (255), gaze drew a page row by row; this
+; idles at the same watts (2.79 W against 2.89 W on the Dell). The firmware's fixed
+; request had let one busy core run at 5 GHz with the chip at 17 W. Each other core sets
+; its own range in qt_ap. A CPU without HWP (QEMU's, say) is left as it is.
 qt_hwp: push rbx
         mov eax, 6
         cpuid
@@ -1200,15 +1202,11 @@ qt_hwp: push rbx
         mov ecx, 0x771          ; its range: highest, guaranteed, most efficient, lowest
         rdmsr
         mov edx, eax
-        shr edx, 16             ; dl: most efficient, dh: lowest
-        test dl, dl
-        jnz .eff
-        mov dl, ah              ; none given: the guaranteed speed
-.eff:   movzx eax, dh           ; the least it may run at
-        movzx edx, dl
-        shl edx, 8              ; the most
+        shr edx, 24             ; the least it may run at
+        movzx eax, al
+        shl eax, 8              ; the most
         or eax, edx
-        or eax, 0xFF000000      ; energy before speed, as far as it goes
+        or eax, 0x80000000      ; energy and speed weighed halfway
         mov ecx, 0x774
         xor edx, edx
         wrmsr
@@ -1337,7 +1335,26 @@ qt_ap:  cli
         mov ax, cs
         mov ds, ax
         lock inc word [qt_ap_n - qt_ap]
+        mov eax, 6              ; HWP: this core's own range, as qt_hwp sets the first's
+        cpuid                   ; (a small core's highest is lower than a big one's)
+        bt eax, 7
+        jnc .mw
+        mov ecx, 0x770
         mov eax, 1
+        xor edx, edx
+        wrmsr
+        mov ecx, 0x771
+        rdmsr
+        mov edx, eax
+        shr edx, 24
+        movzx eax, al
+        shl eax, 8
+        or eax, edx
+        or eax, 0x80000000
+        mov ecx, 0x774
+        xor edx, edx
+        wrmsr
+.mw:    mov eax, 1
         cpuid
         bt ecx, 3
         jnc .hlt
@@ -1673,7 +1690,7 @@ qt_cls:         dw 0x0108       ; an NVMe disk (UEFI has read the files by then)
                 dw 0xFF00       ; a card reader, among others
 qt_cls_n        equ ($ - qt_cls) / 2
 qt_apm:         db "quiet: ", 0
-qt_hwpm:        db "quiet: the CPU picks its own speed, saving power", 10
+qt_hwpm:        db "quiet: the CPU picks its own speed", 10
 qt_hwpm_n       equ $ - qt_hwpm
 qt_wmm:         db "quiet: the screen can wait while memory sleeps (watermarks)", 10
 qt_wmm_n        equ $ - qt_wmm

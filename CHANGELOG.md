@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.244 (2026-12-17)
+
+- The CPU may run from its lowest to its highest speed, with the energy setting
+  halfway (128), on every core. It was capped at its most efficient speed with
+  "save the most", and gaze drew pages row by row. Idle stays the same on the Dell
+  (2.79 W against 2.89 W).
+- A netlink socket bound for news of routes gets the route as news when our address
+  comes or goes, as on Linux. GLib's network monitor waits for that news: without
+  it, gaze started before the wifi joined kept "only loopback, no network" for good.
+  Its resolver then dropped every address it found.
+
 ## 0.0.243 (2026-12-17)
 
 - `tools/swap quiet` no longer puts the Dell's sound chip to sleep under the cavs
