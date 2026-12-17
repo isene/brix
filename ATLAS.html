@@ -630,10 +630,10 @@ const TRAPS = {
       step('t-3-2', 'fix', 'Running programs needs them', null, `<p>Page faults give memory; the timer ends a turn.</p>`),
       step('t-3-3', 'verify', 'Leave as is', null, `<p>Only one brick runs programs. Name the hooks in README as base services.</p>`),
     ]},
-    { id: 't-4', title: 'Bricks in one mode', sub: 'programs in ring 3, bricks in ring 0', steps: [
+    { id: 't-4', title: 'Bricks in one mode', sub: 'programs in ring 3, most bricks in ring 0', steps: [
       step('t-4-1', 'check', 'Programs are walled off', null, `<p>Since 0.0.35 they run in user mode: the base's memory, the ports and the interrupt flag are out of reach.</p>`),
       step('t-4-2', 'fix', 'Calls are walled off too', null, `<p>Since 0.0.37 each thread's system calls run on a kernel stack of its own, and the linux brick checks every address a call is given. <code>wall</code> tests both.</p>`),
-      step('t-4-3', 'verify', 'Bricks share one mode', null, `<p>The base and the bricks all run in the most trusted mode, so a brick with a bug can reach any memory. Brick manifests come next.</p>`),
+      step('t-4-3', 'verify', 'Most bricks share one mode', null, `<p>Since 0.0.239 a brick marked <code>RING3</code> runs in user mode behind its own page tables; the test brick hostile fails seven attacks. The base and the other bricks still share the most trusted mode, so a brick with a bug there can reach any memory. wifi moves to ring 3 next.</p>`),
     ]},
   ]
 };

@@ -59,6 +59,10 @@ is the same map to click through, with the plan to split the linux brick.
 It also offers bricks a few helpers: `send`, `print`, `irq_on` and `power`. `print` also keeps
 the last 4 KiB of what the base and the bricks said, which `dmesg` reads from `/proc/log`.
 
+`echo on > /dev/probe` makes the base time each message it hands a brick; `cat /dev/probe`
+shows per brick and per message type how many came, how long each took and the longest.
+Off, as SlopOS starts, it costs one compare per message.
+
 A brick reaches every helper through a door: a short jump through one table (`doors` in
 `slopos.asm`). `test/doors.py` checks that no brick goes around the doors. What the base knows while it
 runs is one block of memory, from `base_state` to `base_state_end`, where nothing moves and
@@ -148,6 +152,11 @@ group: that is how a log-out ends the bar, astro and every glass at once.
 When a glass closes, the bare inside it gets `SIGHUP`, saves its history
 and ends.
 
+The linux brick has room for 1024 programs and threads at once. Loops over them
+stop at the highest slot ever used, so slots nobody used cost no time. When a
+table is full (the slots, the open files, one program's 128 fds, the pipes and
+sockets), the log says so once a boot, with the program that asked.
+
 `sync` waits until the disk has every file that changed: the linux brick
 starts a save, or one more after the save that runs, and wakes the program
 when it ends. `reboot` and `poweroff` wait the same way, then call the base's
@@ -159,7 +168,7 @@ when it ends. `reboot` and `poweroff` wait the same way, then call the base's
 |------|--------------|---------------:|
 | Start | finds memory, sets up the system call entry, starts the first program | 556 |
 | Running programs | `RESUME`, switching between programs, the 10 ms turn | 1043 |
-| System calls | the table: 124 Linux calls, by Linux's own numbers; signals and their handlers | 1523 |
+| System calls | the table: 159 Linux calls, by Linux's own numbers; signals and their handlers | 1523 |
 | Memory | 2 MiB pieces, given on first touch; `mmap` and `munmap` | 2140 |
 | Programs | `fork`, `execve`, the ELF loader, `ld.so` for shared libraries, threads | 2764 |
 | Time | the clocks, `nanosleep` | 5195 |
@@ -208,12 +217,13 @@ memory. Four places bend that:
   only its own table; `LINK` says which entry changed.
 - **The base's insides.** The linux brick hooks the timer (`tick_hook`) and
   page faults (`pf_hook`), and edits the base's page tables.
-- **One mode for the base and the bricks.** Programs run in user mode
+- **One mode for most bricks.** Programs run in user mode
   (ring 3), so they cannot reach the base's memory, a port or the interrupt
   flag. Each thread's system calls run on a kernel stack of its own, and the
-  linux brick checks every address a program hands it. The base and the
-  bricks, though, all share the most trusted mode, so a brick with a bug
-  can reach any memory.
+  linux brick checks every address a program hands it. A brick marked `RING3`
+  runs in user mode too, behind its own page tables; so far only the test
+  brick hostile is. The others share the most trusted mode with the base, so
+  a brick with a bug can reach any memory. wifi moves to ring 3 next.
 
 ## Splits the December 2026 review proposes
 
@@ -238,8 +248,8 @@ To a program, SlopOS looks like Linux. Inside, it is neither Linux nor BSD.
 | | Linux | FreeBSD | SlopOS |
 |---|---|---|---|
 | Shape | one big kernel, with loadable modules | one big kernel, with modules | a small base and bricks that talk by messages |
-| Walls | programs in user mode, kernel apart | the same | programs in user mode; the base and the bricks share the most trusted mode |
-| System calls | over 400 of its own | its own, plus Linux's through its Linux layer | 133 of Linux's, same numbers |
+| Walls | programs in user mode, kernel apart | the same | programs in user mode; a brick marked `RING3` too; the base and the other bricks share the most trusted mode |
+| System calls | over 400 of its own | its own, plus Linux's through its Linux layer | 159 of Linux's, same numbers |
 | Programs it runs | Linux programs | FreeBSD programs, and Linux ones | Linux programs, unchanged |
 | Files | many file systems under one tree | the same | one list of paths: built-in, from the boot disk, and made by programs |
 | `/dev`, `/proc` | real, from the kernel | `/dev` real, `/proc` optional | a few entries, made up by the linux brick |
@@ -267,7 +277,7 @@ slopos/
 ├── programs/      Linux programs built into the image, and the desktop's settings
 ├── userland/      the tools in /bin, in Simpler (`make userland` rebuilds them); mkdir, kill, env, uname, xargs, yes, dd, timeout, mktemp, realpath, nohup, stat, truncate, shuf, stty, tty, clear, sync, reboot, poweroff, aplay in asm
 ├── files.list     Debian programs to bring along as \files (dash, zenity ...)
-├── web.list       what `make web` adds (WebKit, Mesa)
+├── web.list       what `make web` adds (WebKit, Mesa, GStreamer for video)
 ├── tools/         mkfiles (builds \files), mkstick (a bootable USB stick), mkhome (your settings for it), font.py
 ├── test/          run.sh (`make test`) and small test programs
 ├── img/           the logo and screenshots
@@ -283,7 +293,9 @@ The paths follow Linux and Debian, so programs find what they expect.
 /bin          bare (/bin/sh too, unless \files brings dash), show, scribe, pointer, the configurators,
               the tools in Simpler (ls, cat, cp, mv, rm, sort, find, diff, ps ...), mkdir, kill, xargs, reboot ...;
               on the desktop also frame, tile, tile-strip, glass, tock, astro, launch, bits-*
-/dev          null, zero, urandom, random, tty, ptmx, pts/N, dsp, dri/card0, input/event0
+/dev          null, zero, urandom, random, tty, ptmx, pts/N, dsp, dri/card0, input/event0, shm;
+              backlight, volume, wifi, probe, tick, unlock and brick (SlopOS's own); mem, msr, port,
+              pci, boot, nvme and vault (the hardware and the ciphered place)
 /proc         self/maps, meminfo, stat, loadavg, uptime, ps; a folder N for each program,
               with comm, stat, status and cmdline
 /sys          class/drm/card0-eDP-1/status and modes: the screen's size, for astro
@@ -309,7 +321,7 @@ Files come from three places, searched in this order:
 |------|-----------|--------|-----:|
 | `make` | none | serial, screen, keyboard, usb, shell | 24 KB |
 | `make test` | `-dTEST` | the same, plus timer (for the watchdog), crash and spin | |
-| `make bare` | `-dBARE` | serial, screen, keyboard, usb, timer, quiet, dell, ish, disk, sound, cavs, crypt, linux, tcpip, net; bare, the Fe2O3 programs and the Simpler tools | 17 MB |
-| `make desk` | `-dDESK` | the same, plus the desktop's programs, settings and font | 32 MB |
+| `make bare` | `-dBARE` | serial, screen, keyboard, usb, timer, quiet, dell, ish, disk, sound, cavs, crypt, linux, tcpip, net; bare, the Fe2O3 programs and the Simpler tools | 25 MB |
+| `make desk` | `-dDESK` | the same, plus the desktop's programs, settings and font | 66 MB |
 
 `make web` boots the desk image with a bigger `\files` that adds WebKit.
