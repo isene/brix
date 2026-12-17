@@ -5,7 +5,7 @@ set -u
 cd "$(dirname "$0")/.."
 V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # SlopOS's version, as uname -r says it
 nasm -f bin slopos.asm -o slopos.efi || exit 1
-make -s build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/poll build/excl build/alarm build/atcalls build/segv build/edge build/naps build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
+make -s build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/alarm build/atcalls build/segv build/edge build/naps build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
 OVMF=/usr/share/OVMF
 T=$(mktemp -d /tmp/slopos-test.XXXX)
 nasm -f bin -dTEST slopos.asm -o "$T/test.efi" || exit 1
@@ -26,7 +26,7 @@ boot() {
     cp $OVMF/OVMF_VARS_4M.fd "$T/vars.fd"
     mkfifo "$T/s.in" "$T/s.out" "$T/m.in" "$T/m.out"
     # An IDE disk made one boot in three stall in the firmware; virtio does not.
-    qemu-system-x86_64 -accel kvm -accel tcg -cpu max -m "${2:-256}" ${NET:--net none} ${SND:-} ${USB:-} ${CARDS:-} -display none \
+    qemu-system-x86_64 -accel kvm -accel tcg -cpu max -m "${2:-296}" ${NET:--net none} ${SND:-} ${USB:-} ${CARDS:-} -display none \
         -drive if=pflash,format=raw,readonly=on,file=$OVMF/OVMF_CODE_4M.fd \
         -drive if=pflash,format=raw,file="$T/vars.fd" \
         -drive if=virtio,format=raw,file=fat:rw:"$T/esp" ${DISK:+-drive if=virtio,format=raw,file=$DISK} \
@@ -498,6 +498,14 @@ seen "FC DejaVu Sans" && ok "a page's sans-serif text gets DejaVu Sans, so a tex
 grep -aq 'PATH=/bin:/usr/bin:/home/slop/bin' build/greet-session && grep -aq 'PATH=/bin:/usr/bin:/home/slop/bin' "$T/desk.efi" \
     && ok "the desk's PATH has ~/bin, so gaze typed in a glass starts, as on Linux" \
     || bad "the desk's PATH has ~/bin, so gaze typed in a glass starts, as on Linux"
+grep -aq 'WEBKIT_DISABLE_COMPOSITING_MODE=1' build/greet-session && grep -aq 'WEBKIT_DISABLE_COMPOSITING_MODE=1' "$T/desk.efi" \
+    && ok "WebKit paints a page straight to its window, with no GL on one core, so it draws fast" \
+    || bad "WebKit paints a page straight to its window, with no GL on one core, so it draws fast"
+type_line "slots"
+seen_re "fds: 12[0-5]" && has "slots has all the open files one program may have, 128" \
+    && seen_re "slots: (9[6-9][0-9]|10[0-2][0-9])" && has "slots found every slot for programs and threads taken, all 1024" \
+    && ok "a program gets 128 fds and about 1000 threads that wait in pause; then EMFILE and EAGAIN, and the log says each once" \
+    || bad "a program gets 128 fds and about 1000 threads that wait in pause; then EMFILE and EAGAIN, and the log says each once"
 type_line "dash -c 'printf \"ab\\000hello\\000xy\" > /tmp/sg; strings /tmp/sg | sed s/^/SG/; chmod +x /tmp/sg && echo CH\"\"OK; chmod 755 /nope || echo CN\"\"O; chmod go=,u-x /tmp/sg; ls -l /tmp/sg | sed s/^/LS/'"
 seen "SGhello" && seen "CHOK" && seen "CNO" && has "LS-rw------- " \
     && ok "strings finds the text in a file, chmod sets a file's mode and says no for none" \

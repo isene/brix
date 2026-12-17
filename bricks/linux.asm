@@ -21,7 +21,9 @@ LX_STK   equ LX_TOP - 0x200000  ; its stack: the last 2 MiB
 LX_ASLR  equ 0x40000000         ; execve puts a program that may go anywhere at a random
                                 ; place up to this far past LX_VIRT, and its loader up to
                                 ; this far past it, so an attack cannot know its addresses
-LX_PROCS equ 128                ; programs and threads at once
+LX_PROCS equ 1024               ; programs and threads at once: gaze with five tabs and
+                                ; Claude Code took all of 128. Loops over them stop at
+                                ; lx_pend, so slots nobody used cost no time
 LX_FDS   equ 128                ; open files per program
 LX_FILES equ 1024               ; open files in all
 LX_CHANS equ 160                ; byte channels (pipes, sockets, terminals), 64 KiB each;
@@ -334,7 +336,7 @@ lx_tick:                        ; wake the programs whose time has come
         ja .n
         mov dword [rcx + P_STATE], RUN
 .n:     add rcx, P_SIZE
-        lea rdx, [lx_procs + LX_PROCS * P_SIZE]
+        mov rdx, [lx_pend]
         cmp rcx, rdx
         jb .p
         jmp lx_kick
@@ -359,7 +361,7 @@ lx_tneed:
         call lx_fresh
         lea r8, [rax + 10000]   ; the first thing due
         lea rcx, [lx_procs]
-        lea rdx, [lx_procs + LX_PROCS * P_SIZE]
+        mov rdx, [lx_pend]
 .p:     cmp dword [rcx + P_STATE], SLEEP
         jne .n
         test byte [rcx + P_FLAGS], 32
@@ -653,6 +655,8 @@ lx_start:
         mov [lx_rings + ri * 8], rax
 %assign ri ri + 1
 %endrep
+        lea rax, [lx_procs + P_SIZE] ; loops look at slot 0 at least
+        mov [lx_pend], rax
         lea rdi, [lx_procs]     ; each program slot has its table of page directories;
         lea rsi, [lx_pds]       ; past its room the table is empty, so an address there
         mov ecx, LX_PROCS       ; reaches nothing, not even in a system call
@@ -1064,7 +1068,7 @@ lx_run: push rbx
         mov rdi, rbx
         call lx_enter
 .n:     add rbx, P_SIZE
-        lea rax, [lx_procs + LX_PROCS * P_SIZE]
+        mov rax, [lx_pend]
         cmp rbx, rax
         jb .p
         pop rbx
@@ -1077,7 +1081,7 @@ lx_kick:                        ; if a program can run, run them again after the
         jne .go
 %endif
         lea rax, [lx_procs]
-        lea rcx, [lx_procs + LX_PROCS * P_SIZE]
+        mov rcx, [lx_pend]
 .f:     cmp dword [rax + P_STATE], RUN
         jne .fn
         test byte [rax + P_FLAGS], 32   ; a stopped one cannot
@@ -1097,7 +1101,7 @@ lx_kick:                        ; if a program can run, run them again after the
 ; lx_wake: every waiting program gets to look again at what it waits for.
 lx_wake:
         lea rax, [lx_procs]
-        lea rcx, [lx_procs + LX_PROCS * P_SIZE]
+        mov rcx, [lx_pend]
 .w:     cmp dword [rax + P_STATE], SLEEP
         jne .n
         mov dword [rax + P_STATE], RUN
@@ -1112,7 +1116,7 @@ lx_wake:
 lx_wakek:
         and eax, 63
         lea rcx, [lx_procs]
-        lea rdx, [lx_procs + LX_PROCS * P_SIZE]
+        mov rdx, [lx_pend]
 .w:     cmp dword [rcx + P_STATE], SLEEP
         jne .n
         mov r11, [rcx + P_WMASK]
@@ -1192,7 +1196,7 @@ lx_stkclean:
         mov rcx, rsp                    ; or where we are now
         jmp .got
 .n:     add rsi, P_SIZE
-        lea rax, [lx_procs + LX_PROCS * P_SIZE]
+        mov rax, [lx_pend]
         cmp rsi, rax
         jb .p
 .got:   lea rdi, [rdx - KST]
@@ -1422,6 +1426,46 @@ lx_caught:
         call lx_endgrp
         sti
         jmp lx_host
+
+; lx_full: ecx = a table that is full: 0 the slots for programs and threads (clone and
+; fork get EAGAIN), 1 the open files in all (ENFILE), 2 one program's fds (EMFILE), 3
+; the pipes and sockets. Say so once a boot for each, in the name of the program that
+; asked. Keeps every register.
+lx_full:
+        push rax
+        mov al, 1
+        shl al, cl
+        test [lx_fulled], al
+        jnz .r
+        cmp qword [lx_cur], 0   ; the first program, at start: nobody asked
+        je .r
+        or [lx_fulled], al
+        push rcx
+        push rdx
+        push rsi
+        push rdi
+        push r8
+        push r9
+        push r10
+        push r11
+        lea rdx, [lx_fulln]
+        mov edx, [rdx + rcx * 4]
+        lea rsi, [lx_fullts]
+        mov rsi, [rsi + rcx * 8]
+        mov rdi, [lx_cur]
+        call lx_note
+        pop r11
+        pop r10
+        pop r9
+        pop r8
+        pop rdi
+        pop rsi
+        pop rdx
+        pop rcx
+.r:     pop rax
+        ret
+lx_fullts: dq lx_fullt, lx_fullf, lx_fulld, lx_fullc
+lx_fulln:  dd LX_PROCS, LX_FILES, LX_FDS, LX_BIGC
 
 ; lx_note: say "linux: NAME TEXT N" (rdi = the program, rsi = the text, 0-ended,
 ; edx = N, or -1 for none).
@@ -1761,7 +1805,7 @@ lx_sigstack:
 lx_sigsusp:
         mov rcx, [lx_cur]
         mov rax, [rdi]
-        btr rax, 8
+.m:     btr rax, 8
         btr rax, 18
         mov rdx, [rcx + P_SIGM]
         bts rdx, 8
@@ -1773,6 +1817,13 @@ lx_sigsusp:
         jmp .w
 .i:     mov rax, -4             ; EINTR
         ret
+
+; pause: wait for a signal, as rt_sigsuspend with the mask the program has. Without
+; it a program that waits so would spin.
+lx_pause:
+        mov rcx, [lx_cur]
+        mov rax, [rcx + P_SIGM]
+        jmp lx_sigsusp.m
 
 ; rt_sigreturn: the restorer calls it as a handler returns, its stack on the
 ; ucontext lx_sigdo wrote. Every register comes back from there, as the handler may
@@ -1919,6 +1970,7 @@ lx_calls:                       ; the Linux system calls answered here
         LXSYS 28, lx_madvise
         LXSYS 32, lx_dup
         LXSYS 33, lx_dup2
+        LXSYS 34, lx_pause
         LXSYS 35, lx_nanosleep, 3
         LXSYS 36, lx_getitimer, 2
         LXSYS 37, lx_alarm
@@ -2454,7 +2506,7 @@ lx_drop:
 lx_wipe:
         mov rsi, [rdi + P_PD]
         lea rax, [lx_procs]     ; another thread still runs in it: it stays
-        lea rcx, [lx_procs + LX_PROCS * P_SIZE]
+        mov rcx, [lx_pend]
 .o:     cmp rax, rdi
         je .on
         mov edx, [rax + P_STATE]
@@ -2744,18 +2796,24 @@ lx_newproc:
         cmp [rcx + P_PD], rax
         je .n
 .un:    add rcx, P_SIZE
-        lea rdx, [lx_procs + LX_PROCS * P_SIZE]
+        mov rdx, [lx_pend]
         cmp rcx, rdx
         jb .u
         jmp .got
 .n:     add rdi, P_SIZE
-        lea rcx, [lx_procs + LX_PROCS * P_SIZE]
+        lea rcx, [lx_procs + LX_PROCS * P_SIZE]         ; all of them: a free one may lie past lx_pend
         cmp rdi, rcx
         jb .f
         pop rdi
+        xor ecx, ecx
+        call lx_full
         xor eax, eax
         ret
-.got:   mov rdx, rdi
+.got:   lea rcx, [rdi + P_SIZE] ; the slots in use now reach at least this far
+        cmp rcx, [lx_pend]
+        jbe .hw
+        mov [lx_pend], rcx
+.hw:    mov rdx, rdi
         push rax
         mov ecx, P_FX / 8
         xor eax, eax
@@ -2830,7 +2888,7 @@ lx_pdowner:
 ; lx_proc: edi = a pid. rax = that program while it runs or waits, or 0.
 lx_proc:
         lea rax, [lx_procs]
-        lea rcx, [lx_procs + LX_PROCS * P_SIZE]
+        mov rcx, [lx_pend]
 .f:     cmp dword [rax + P_STATE], RUN
         je .st
         cmp dword [rax + P_STATE], SLEEP
@@ -2868,7 +2926,7 @@ lx_end: push rbx
         mov qword [rbx + P_SECF], 0
         call lx_secput
         lea rax, [lx_procs]     ; programs it started lose their parent
-        lea rcx, [lx_procs + LX_PROCS * P_SIZE]
+        mov rcx, [lx_pend]
         mov edx, [rbx + P_PID]
 .c:     cmp dword [rax + P_STATE], 0
         je .cn
@@ -4004,7 +4062,7 @@ lx_fwake:
         mov r8, [r8 + P_PD]
         xor eax, eax
         lea rcx, [lx_procs]
-        lea r9, [lx_procs + LX_PROCS * P_SIZE]
+        mov r9, [lx_pend]
 .f:     cmp eax, edx
         jae .d
         cmp dword [rcx + P_STATE], 0
@@ -4130,7 +4188,7 @@ lx_wait4:                       ; wait4(pid, status, options)
 .look:  mov rdx, [lx_cur]
         mov edx, [rdx + P_TGID]
         lea rax, [lx_procs]
-        lea rcx, [lx_procs + LX_PROCS * P_SIZE]
+        mov rcx, [lx_pend]
         xor r8d, r8d            ; r8 = it has children
 .p:     cmp dword [rax + P_STATE], 0
         je .n
@@ -4214,7 +4272,7 @@ lx_endgrp:
         mov esi, r12d
         call lx_end
 .n:     add r13, P_SIZE
-        lea rax, [lx_procs + LX_PROCS * P_SIZE]
+        mov rax, [lx_pend]
         cmp r13, rax
         jb .k
         mov rdi, rbx
@@ -4267,7 +4325,7 @@ lx_killgrp:
         mov esi, r13d
         call lx_kill
 .n:     add rbx, P_SIZE
-        lea rax, [lx_procs + LX_PROCS * P_SIZE]
+        mov rax, [lx_pend]
         cmp rbx, rax
         jb .p
         mov edi, r14d
@@ -4368,7 +4426,7 @@ lx_kill:                        ; kill(pid, signal): the handler the program set
 lx_halt:
         mov ecx, [rax + P_TGID]
         lea rax, [lx_procs]
-        lea rdi, [lx_procs + LX_PROCS * P_SIZE]
+        mov rdi, [lx_pend]
 .p:     cmp dword [rax + P_STATE], 0
         je .n
         cmp [rax + P_TGID], ecx
@@ -4429,7 +4487,7 @@ lx_sigaction:                   ; rt_sigaction(signal, new, old): the handler, s
         mov [rdx + rax + 8], r9
         mov [rdx + rax + 16], r10
 .tn:    add rdx, P_SIZE
-        lea rsi, [lx_procs + LX_PROCS * P_SIZE]
+        mov rsi, [lx_pend]
         cmp rdx, rsi
         jb .t
         cmp edi, 17             ; SIGCHLD set to SIG_IGN: its children leave no zombie
@@ -5390,7 +5448,7 @@ lx_alarms:
         jae .n
 .take:  mov r12, rax
 .n:     add rbx, P_SIZE
-        lea rax, [lx_procs + LX_PROCS * P_SIZE]
+        mov rax, [lx_pend]
         cmp rbx, rax
         jb .p
         mov [lx_anext], r12
@@ -5421,6 +5479,8 @@ lx_fnew:
         add rdi, F_SIZE
         dec ecx
         jnz .f
+        mov ecx, 1
+        call lx_full
         xor eax, eax
         jmp .r
 .got:   push rax
@@ -5456,6 +5516,8 @@ lx_install:
         jb .f
         mov rdi, rax
         call lx_fput
+        mov ecx, 2
+        call lx_full
         mov rax, -24            ; EMFILE
         ret
 .got:   mov [rdx + P_FD + rcx * 8], rax
@@ -5615,7 +5677,7 @@ lx_hup: push rbx
         cmp r13d, LX_FDS
         jb .f
 .n:     add rbx, P_SIZE
-        lea rax, [lx_procs + LX_PROCS * P_SIZE]
+        mov rax, [lx_pend]
         cmp rbx, rax
         jb .p
         pop r15
@@ -7209,7 +7271,7 @@ lx_getdents:
         add r13, rax
 .pn:    inc rbx
         add rbp, P_SIZE
-        lea rax, [lx_procs + LX_PROCS * P_SIZE]
+        mov rax, [lx_pend]
         cmp rbp, rax
         jb .pp
 .done:  mov [r15 + F_POS], rbx
@@ -10067,7 +10129,7 @@ lx_pps:                         ; /proc/ps: a line per program (not per thread):
         mov al, 10
         stosb
 .n:     add rbx, P_SIZE
-        lea rax, [lx_procs + LX_PROCS * P_SIZE]
+        mov rax, [lx_pend]
         cmp rbx, rax
         jb .p
         pop rbx
@@ -10096,7 +10158,7 @@ lx_runs:                        ; eax = the programs that want the CPU, edx = al
         xor eax, eax
         xor edx, edx
         lea rcx, [lx_procs]
-        lea r11, [lx_procs + LX_PROCS * P_SIZE]
+        mov r11, [lx_pend]
 .c:     cmp dword [rcx + P_STATE], 0
         je .n
         inc edx
@@ -10275,6 +10337,8 @@ chan_new:
         inc eax
         cmp eax, LX_BIGC
         jb .f
+        mov ecx, 3
+        call lx_full
         mov eax, -1
         ret
 .got:   mov qword [rcx], 0
@@ -14964,6 +15028,10 @@ lx_rdno:        db "linux: no RDRAND; random bytes come from the clock, which is
 lx_rdno_n       equ $ - lx_rdno
 lx_greedy:      db " had half the memory, the most one program may have, and was ended", 0
 lx_nomem:       db " found no free memory and was ended", 0
+lx_fullt:       db " found every slot for programs and threads taken, all ", 0
+lx_fullf:       db " found every open file taken, all ", 0
+lx_fulld:       db " has all the open files one program may have, ", 0
+lx_fullc:       db " found every pipe and socket taken, all ", 0
 lx_ended:       db " has ended]", 10, 0
 lx_cpr:         db 27, "[1;1R"
 lx_cpr_len      equ $ - lx_cpr
@@ -14993,8 +15061,8 @@ lx_rows:        dw 24
   %define LX_PATH "PATH=/bin:/usr/bin"
 %endif
 %define LX_ENV LX_HOME, 0, LX_PATH, 0, "TERM=xterm-256color", 0, "USER=slop", 0, "SHELL=/bin/bare", 0, "DISPLAY=:7", 0, LX_GTK
-%define LX_GTK "GSK_RENDERER=cairo", 0, "GDK_BACKEND=x11", 0, "NO_AT_BRIDGE=1", 0, "XDG_RUNTIME_DIR=/tmp", 0, "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1", 0, "GIGACAGE_ENABLED=no", 0, "LIBGL_ALWAYS_SOFTWARE=1", 0, "XCURSOR_PATH=/usr/share/chasm/xcursors", 0
-LX_ENVC  equ 14                 ; how many settings LX_ENV has; GTK draws with cairo, WebKit with software GL
+%define LX_GTK "GSK_RENDERER=cairo", 0, "GDK_BACKEND=x11", 0, "NO_AT_BRIDGE=1", 0, "XDG_RUNTIME_DIR=/tmp", 0, "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1", 0, "GIGACAGE_ENABLED=no", 0, "LIBGL_ALWAYS_SOFTWARE=1", 0, "XCURSOR_PATH=/usr/share/chasm/xcursors", 0, "WEBKIT_DISABLE_COMPOSITING_MODE=1", 0
+LX_ENVC  equ 15                 ; how many settings LX_ENV has; GTK draws with cairo, WebKit without GL
 lx_boot:                        ; what starts at boot, as lx_args keeps it
 %ifdef DESK
                 dd 3, LX_ENVC   ; slop-greet; once you prove who you are, its
@@ -15195,6 +15263,7 @@ lx_uname_f:
         LXF EXE, "/bin/churn", "build/churn"    ; a test of room a deleted file gives back
         LXF EXE, "/bin/sig", "build/sig"        ; a test of signal handlers
         LXF EXE, "/bin/orphan", "build/orphan"  ; a test of a vfork child whose parent dies
+        LXF EXE, "/bin/slots", "build/slots"    ; a test of how many programs run at once
         LXF EXE, "/bin/poll", "build/poll"      ; a test of poll on a /proc file
         LXF EXE, "/bin/excl", "build/excl"      ; a test of open with O_EXCL
         LXF EXE, "/bin/alarm", "build/alarm"    ; a test of alarm and setitimer
@@ -15582,4 +15651,6 @@ lx_wany:        resb 1          ; poll looked at a file that is not a channel
                 alignb 8
 lx_wmask:       resq 1          ; the next lx_nap's P_WMASK, then 0
 lx_wacc:        resq 1          ; the channels poll looked at, a bit each
+lx_fulled:      resb 1          ; the tables lx_full has said are full, a bit each
+lx_pend:        resq 1          ; past the last slot ever used: where loops over them stop
 section .text

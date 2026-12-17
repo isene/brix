@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.0.249 (2026-12-17)
+
+- SlopOS runs 1024 programs and threads at once, up from 128. Gaze with five tabs
+  and Claude Code took all 128, so deck could not start a thread. Each slot sets
+  aside about 22 KB at boot, 23 MB in all. Loops over the slots, the timer's
+  among them, stop at the highest slot ever used, so unused slots cost no time.
+- When a table is full, the log says so once a boot, with the program that asked:
+  the slots, the open files (1024 in all), one program's fds (128) and the pipes
+  and sockets (144). `test/slots` opens files until EMFILE, then starts threads
+  until clone says no.
+- `pause` works. SlopOS had no such call, so a program that waited with it spun
+  instead of sleeping; the test's 1000 threads wait in it.
+- The test machines have 296 MB instead of 256: the bigger slot table left the
+  memory tests too little room.
+- WebKit paints a page straight to its window (`WEBKIT_DISABLE_COMPOSITING_MODE=1`
+  in the desk's and greet-session's settings): with no GL on one core, gaze draws
+  pages much faster.
+- A linux brick swapped in from 0.0.248 is refused, since its slot table grew.
+  Restart instead.
+
 ## 0.0.248 (2026-12-17)
 
 - A text link in gaze can be clicked, and the pointer turns green over it.
