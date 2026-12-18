@@ -1215,8 +1215,11 @@ has "touchpad: ready after 00000030; right after the bytes: queue 00000002, raw 
     && ok "a failed touchpad transfer tells whether the controller's queue took the bytes" \
     || bad "a failed touchpad transfer tells whether the controller's queue took the bytes"
 has "touchpad: after the first byte: 00100601 04000221 00000000 00000000 00000000 00000000 00000000 06100600" \
-    && ok "a failed touchpad transfer tells how its first byte fared in eight looks, 0 to 64 us after" \
-    || bad "a failed touchpad transfer tells how its first byte fared in eight looks, 0 to 64 us after"
+    && ok "a failed touchpad transfer tells how its first byte fared in eight looks, 0 to 16 ms after" \
+    || bad "a failed touchpad transfer tells how its first byte fared in eight looks, 0 to 16 ms after"
+has "touchpad: and type, resets, idle, pm: 08000701 00000000 00000000 00000000 00000000 00000000 00000000 08000701" \
+    && ok "each of those looks also says whether the controller still answers: its type, resets, sleep in D0 and PCI sleep" \
+    || bad "each of those looks also says whether the controller still answers: its type, resets, sleep in D0 and PCI sleep"
 has "touchpad: the firmware was told the pad runs on I2C, answer 00002081" \
     && ok "the touchpad brick says what Dell's firmware answered when told the pad runs on I2C" \
     || bad "the touchpad brick says what Dell's firmware answered when told the pad runs on I2C"

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.260 (2026-12-18)
+
+- Before the touchpad's controller is set up, the brick now puts it in D3 and
+  back to D0, as Linux's runtime power management does between uses. Linux's
+  copy reads 0 at register 0x24C; SlopOS's read 8 ("restore me") at boot.
+  `TPD_CYCLE equ 0` leaves this out.
+- The eight looks after the first byte now span 0 to 16 ms, and each also
+  says whether the controller still answers: its type register, the LPSS
+  resets, its sleep in D0 and its PCI sleep state. This tells whether the
+  reads of 0 come from a controller that went away.
 ## 0.0.259 (2026-12-18)
 
 - 0.0.258 left SlopOS with no pointer: its firmware call took the touchpad off
