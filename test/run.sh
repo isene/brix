@@ -1214,6 +1214,12 @@ has "touchpad: enable 00000001, enabled 00000000, con 00000065, tar 0000002C, re
 has "touchpad: ready after 00000030; right after the bytes: queue 00000002, raw 00000410; 208 05000000, ltr 00000800 00000800" \
     && ok "a failed touchpad transfer tells whether the controller's queue took the bytes" \
     || bad "a failed touchpad transfer tells whether the controller's queue took the bytes"
+has "touchpad: after the first byte: 00100601 04000221 00000000 00000000 00000000 00000000 00000000 06100600" \
+    && ok "a failed touchpad transfer tells how its first byte fared in eight looks, 0 to 64 us after" \
+    || bad "a failed touchpad transfer tells how its first byte fared in eight looks, 0 to 64 us after"
+has "touchpad: the firmware was told the pad runs on I2C, answer 00002081" \
+    && ok "the touchpad brick says what Dell's firmware answered when told the pad runs on I2C" \
+    || bad "the touchpad brick says what Dell's firmware answered when told the pad runs on I2C"
 seen_re "touchpad: a controller with no address would go at [0-9A-F]{9}000" \
     && ok "the touchpad brick finds an address no card on bus 0 uses, for a controller the firmware left without one" \
     || bad "the touchpad brick finds an address no card on bus 0 uses, for a controller the firmware left without one"

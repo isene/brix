@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.258 (2026-12-18)
+
+- The touchpad's bytes still vanished in 0.0.257. Dell's firmware may keep the
+  pad as a PS/2 mouse until the system says it runs the pad on I2C, which
+  Linux's first question to the pad's ACPI device does. The brick now makes
+  the same firmware call (function 8, bytes 0x81 0x20, port 0xB2) before it
+  greets the pad, and logs the answer. `TPD_HAND equ 0` turns it off.
+- A failed setup transfer gets a fifth log line: eight looks at the
+  controller's queue, status and raw state, 0 to 64 us after the first byte.
 ## 0.0.257 (2026-12-18)
 
 - On the Dell the touchpad's I2C controller dropped every byte: its queue held

@@ -49,6 +49,7 @@ TPD_WAIT equ 5000               ; µs a report's transfer may wait for its next 
 TPD_SLOW equ 25000              ; and one while the pad is set up, as it may wake slowly
 TPD_TRIES equ 5                 ; tries for each transfer while the pad is set up
 TPD_LINE equ 14                 ; the GPIO pins' interrupt line, as the firmware has it
+TPD_HAND equ 1                  ; 0: never tell Dell's firmware the pad runs on I2C (tpd_hand)
 
 ; tpd_state
 TPD_NONE equ 0                  ; nothing: no touchpad, or it stopped
@@ -104,6 +105,7 @@ tpd_start:
         mov byte [tpd_step], 4
         call tpd_pin
         jc .fail
+        call tpd_hand
         mov byte [tpd_step], 5  ; the pad's descriptor: 30 bytes, version 1.00
         mov r12, [tpd_regs]
         mov ebx, TPD_TRIES      ; one that came back wrong is asked for again
@@ -886,6 +888,11 @@ tpd_try:
         jnz .put
         or eax, 0x200           ; the last byte, and nothing to read: STOP
 .put:   mov [r12 + DW_DATA], eax
+        cmp ebx, 1
+        jne .w
+        cmp byte [tpd_step], 9  ; while the pad is set up: how the first byte fares
+        jae .w
+        call tpd_smp
         jmp .w
 .rd:    mov eax, [r12 + DW_TXFLR]       ; what the queue took, before the bus can empty it
         mov [tpd_q1], eax
@@ -1889,7 +1896,8 @@ tpd_fail:
         ja .r
         call tpd_detail
         call tpd_detail2
-        jmp tpd_detail3
+        call tpd_detail3
+        jmp tpd_detail4
 .r:     ret
 .line:  lea rdi, [tpd_text]
         lea rsi, [tpd_failm]
@@ -2020,6 +2028,92 @@ tpd_detail3:
         call tpd_lab
         jmp tpd_end
 
+; tpd_detail4: "touchpad: after the first byte: S0 S1 ... S7" (tpd_smp).
+tpd_detail4:
+        lea rdi, [tpd_text]
+        lea rsi, [tpd_g0]
+        mov ecx, tpd_g0_n
+        call tpd_put
+        xor esi, esi
+.l:     mov al, ' '
+        stosb
+        mov edx, [tpd_smpv + rsi*4]
+        mov ecx, 8
+        call tpd_hex
+        inc esi
+        cmp esi, 8
+        jb .l
+        jmp tpd_end
+
+; tpd_smp: right after the first byte of a transfer, eight looks at the controller, 0, 1,
+; 2, 4 ... 64 µs apart: each is its queue (bits 0-7), status (8-15) and raw (16-31).
+; r12 = the registers.
+tpd_smp:
+        xor ecx, ecx
+.l:     mov eax, [r12 + DW_RAW]
+        shl eax, 16
+        mov edx, [r12 + DW_STAT]
+        mov ah, dl
+        mov edx, [r12 + DW_TXFLR]
+        mov al, dl
+        mov [tpd_smpv + rcx*4], eax
+        mov edx, 1
+        shl edx, cl
+.d:     in al, 0x80
+        dec edx
+        jnz .d
+        inc ecx
+        cmp ecx, 8
+        jb .l
+        ret
+
+; tpd_hand: tell Dell's firmware that the pad now runs on I2C, as the TPD0 _DSM does the
+; first time Linux asks it for the pad's descriptor (EV12, EDPE, then EISC 0x81 0x20). Until
+; then the firmware may keep the pad as a PS/2 mouse. Function 8 and the bytes 0x81 0x20
+; go into the memory the DSDT names SMBA, and 0xE0 to port 0xB2 calls the firmware, as the
+; dell brick calls it. Says the firmware's answer; nothing if the DSDT names no SMBA.
+tpd_hand:
+%if TPD_HAND
+        mov rsi, [tpd_dsdt]
+        mov ecx, [rsi + 4]
+        sub ecx, 10
+        jbe .r
+        lea r8, [rsi + rcx]
+.s:     cmp dword [rsi + 1], 'SMBA'     ; Name (SMBA, a 32-bit number)
+        jne .n
+        cmp byte [rsi], 0x08
+        jne .n
+        cmp byte [rsi + 5], 0x0C
+        je .f
+.n:     inc rsi
+        cmp rsi, r8
+        jb .s
+        ret
+.f:     mov ecx, [rsi + 6]
+        test ecx, ecx
+        jz .r
+        mov rax, PHYS
+        add rcx, rax
+        mov dword [rcx], 8
+        mov dword [rcx + 4], 0x2081
+        mov al, 0xE0
+        out 0xB2, al
+        mov eax, [rcx + 4]
+        mov [tpd_hans], eax
+        mov ecx, 10             ; and a moment for the firmware to let go
+        call tpd_ms
+        jmp tpd_handsay
+%endif
+.r:     ret
+
+tpd_handsay:
+        lea rdi, [tpd_text]
+        lea rsi, [tpd_h0]
+        mov ecx, tpd_h0_n
+        mov edx, [tpd_hans]
+        call tpd_lab
+        jmp tpd_end
+
 ; tpd_lab: the label at rsi (ecx bytes), then edx in 8 hex digits, at rdi.
 tpd_lab:
         call tpd_put
@@ -2102,6 +2196,12 @@ tpd_key:
         mov dword [tpd_ltr], 0x800
         mov dword [tpd_ltr + 4], 0x800
         call tpd_detail3
+        mov dword [tpd_smpv], 0x00100601        ; queue 1, status 6, raw 0x10,
+        mov dword [tpd_smpv + 4], 0x04000221    ; then START and busy, ...
+        mov dword [tpd_smpv + 28], 0x06100600   ; and STOP: all went out
+        call tpd_detail4
+        mov dword [tpd_hans], 0x2081
+        call tpd_handsay
         lea rbx, [tpd_fake]
 .f:     mov rsi, rbx
         lea rdi, [tpd_in]
@@ -2229,6 +2329,10 @@ tpd_e7:    db " then "
 tpd_e7_n   equ $ - tpd_e7
 tpd_e8:    db ", pm "
 tpd_e8_n   equ $ - tpd_e8
+tpd_g0:    db "touchpad: after the first byte:"
+tpd_g0_n   equ $ - tpd_g0
+tpd_h0:    db "touchpad: the firmware was told the pad runs on I2C, answer "
+tpd_h0_n   equ $ - tpd_h0
 tpd_failm: db "touchpad: stopped at step "
 tpd_failm_n equ $ - tpd_failm
 tpd_placem: db "its I2C controller had no address, so it gets "
@@ -2280,6 +2384,8 @@ tpd_q1:    resd 1               ; the queue right after the bytes went in,
 tpd_r1:    resd 1               ; and what had happened by then
 tpd_gen:   resd 1               ; LPSS 0x208 when the brick stopped,
 tpd_ltr:   resd 2               ; and its two LTR registers
+tpd_smpv:  resd 8               ; the first byte's eight looks (tpd_smp)
+tpd_hans:  resd 1               ; the firmware's answer to the handover (tpd_hand)
 tpd_grp:   resd 1               ; our pin's group * 4
 tpd_bit:   resd 1               ; and its bit in the group
 tpd_desc:  resb 32              ; the pad's HID descriptor
