@@ -50,7 +50,8 @@ TPD_SLOW equ 25000              ; and one while the pad is set up, as it may wak
 TPD_TRIES equ 5                 ; tries for each transfer while the pad is set up
 TPD_LINE equ 14                 ; the GPIO pins' interrupt line, as the firmware has it
 TPD_CYCLE equ 1                 ; 0: no D3 and back to D0 before the controller is set up
-TPD_HAND equ 0                  ; 1: tell Dell's firmware the pad runs on I2C (tpd_hand). Off:
+TPD_HAND equ 1                  ; 1: once the pad is set up on I2C, tell Dell's firmware, so it
+                                ; stops sending the same moves on PS/2 (tpd_hand). Never before:
                                 ; in 0.0.258 that took the pad off PS/2 while I2C still failed
 
 ; tpd_state
@@ -107,7 +108,6 @@ tpd_start:
         mov byte [tpd_step], 4
         call tpd_pin
         jc .fail
-        call tpd_hand
         mov byte [tpd_step], 5  ; the pad's descriptor: 30 bytes, version 1.00
         mov r12, [tpd_regs]
         mov ebx, TPD_TRIES      ; one that came back wrong is asked for again
@@ -176,6 +176,7 @@ tpd_start:
         mov byte [tpd_step], 9
         call tpd_listen
         jc .fail
+        call tpd_hand           ; only now: the pointer must never be left with neither
         jmp .out
 .fail:  call tpd_fail
 .out:   pop r13

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.263 (2026-12-19)
+
+- The touchpad works on I2C now (0.0.262 on the Dell: set up, reports on
+  line 14). It also still sent each move as a PS/2 mouse, so the cursor got
+  two streams and jumped about. Once the pad is set up, the brick now tells
+  Dell's firmware that the pad runs on I2C, as Linux does, and the PS/2
+  stream stops. It never does so before the set-up has worked.
+
 ## 0.0.262 (2026-12-18)
 
 - The touchpad brick no longer pauses inside a transfer. In 0.0.261 the pad
