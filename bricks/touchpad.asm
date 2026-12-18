@@ -538,8 +538,24 @@ tpd_ctl:
         shl rax, 32
         and ebx, -16
         or rax, rbx
-        jz .no
-        xor ecx, ecx
+        jnz .map
+        test byte [tpd_bar], 4  ; no address (the Dell's firmware gives it none), and
+        jz .no                  ; only a 64-bit one is free: Linux gives it one too
+        call tpd_place
+        jc .no
+        mov ecx, [tpd_bar]
+        and ecx, 15
+        or ecx, eax
+        mov [tpd_bar], ecx
+        mov rdx, rax
+        shr rdx, 32
+        mov [tpd_bar + 4], edx
+        push rax
+        lea rsi, [tpd_placem]
+        mov ecx, tpd_placem_n
+        call tpd_at
+        pop rax
+.map:   xor ecx, ecx
         call tpd_window
         mov [tpd_regs], rax
         call tpd_up
@@ -550,6 +566,127 @@ tpd_ctl:
 .no:    pop rbx
         stc
         ret
+
+; tpd_place: rax = where a 4 KiB BAR can go that no device or bridge on bus 0 uses:
+; past the highest 64-bit one. A BAR is at most as big as its address's lowest set bit,
+; so each is taken to end that far on. CF = 1 if bus 0 has none above 4 GiB.
+tpd_place:
+        push rbx
+        push r12
+        push r13
+        push r14
+        push r15
+        xor r12d, r12d          ; the highest end so far
+        xor ebx, ebx            ; the slot
+.slot:  xor r13d, r13d          ; the function, << 8
+.fn:    mov ecx, r13d
+        call pci
+        cmp ax, 0xFFFF
+        je .nofn
+        lea ecx, [r13 + 0x0C]
+        call pci
+        shr eax, 16
+        movzx r14d, al          ; its header's type; bit 7: it has more functions
+        mov r15d, 0x10
+.bar:   mov ecx, 0x24           ; a device has six BARs,
+        test r14b, 0x7F
+        jz .lim
+        mov ecx, 0x14           ; a bridge two
+.lim:   cmp r15d, ecx
+        ja .win
+        lea ecx, [r13 + r15]
+        call pci
+        add r15d, 4
+        test al, 1
+        jnz .bar                ; I/O ports
+        mov edx, eax
+        and edx, 6
+        cmp edx, 4
+        jne .bar                ; 32 bits wide
+        and eax, -16
+        mov r8d, eax
+        lea ecx, [r13 + r15]
+        call pci
+        add r15d, 4
+        shl rax, 32
+        or rax, r8
+        mov rdx, rax
+        shr rdx, 32
+        jz .bar                 ; below 4 GiB
+        mov rdx, rax
+        neg rdx
+        and rdx, rax
+        add rax, rdx
+        cmp rax, r12
+        cmova r12, rax
+        jmp .bar
+.win:   mov eax, r14d
+        and eax, 0x7F
+        cmp eax, 1
+        jne .next
+        lea ecx, [r13 + 0x24]   ; a bridge's 64-bit window: where its limit ends
+        call pci
+        mov r8d, eax
+        and eax, 0xF
+        cmp eax, 1
+        jne .next
+        lea ecx, [r13 + 0x2C]
+        call pci
+        shl rax, 32
+        mov edx, r8d
+        shr edx, 16
+        and edx, 0xFFF0
+        shl rdx, 16
+        or rax, rdx
+        add rax, 0x100000
+        cmp rax, r12
+        cmova r12, rax
+.next:  test r13d, r13d
+        jnz .more
+        test r14b, r14b
+        jns .ns
+.more:  add r13d, 0x100
+        cmp r13d, 0x800
+        jb .fn
+.ns:    inc ebx
+        cmp ebx, 32
+        jb .slot
+        mov rax, r12
+        add rax, 0xFFF
+        and rax, -0x1000
+        mov rdx, rax
+        shr rdx, 32
+        cmp rdx, 1              ; CF = 1: nothing above 4 GiB
+        pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbx
+        ret
+.nofn:  test r13d, r13d
+        jnz .more
+        jmp .ns
+
+; tpd_at: "touchpad: " the ecx bytes at rsi, then rax in 12 hex digits.
+tpd_at: push rax
+        lea rdi, [tpd_text]
+        push rsi
+        push rcx
+        lea rsi, [tpd_name1]
+        mov ecx, tpd_name1_n
+        call tpd_put
+        pop rcx
+        pop rsi
+        call tpd_put
+        mov rdx, [rsp]
+        shr rdx, 32
+        shl edx, 16
+        mov ecx, 4
+        call tpd_hex
+        pop rdx
+        mov ecx, 8
+        call tpd_hex
+        jmp tpd_end
 
 ; tpd_up: wake the controller (D0), give it back its address, and start it as Linux's
 ; LPSS and DesignWare drivers do. r12 = its registers. CF = 1 if it does not answer.
@@ -1677,7 +1814,12 @@ tpd_key:
         call tpd_parse
         jc .r
         call tpd_say
-        lea rbx, [tpd_fake]
+        call tpd_place          ; and where a controller with no address would go
+        jc .f0
+        lea rsi, [tpd_roomm]
+        mov ecx, tpd_roomm_n
+        call tpd_at
+.f0:    lea rbx, [tpd_fake]
 .f:     mov rsi, rbx
         lea rdi, [tpd_in]
         mov ecx, 32
@@ -1690,6 +1832,8 @@ tpd_key:
 .r:     pop rbx
         ret
 
+tpd_roomm: db "a controller with no address would go at "
+tpd_roomm_n equ $ - tpd_roomm
 tpd_tdesc:
         db 0x05,0x01, 0x09,0x02, 0xA1,0x01, 0x85,0x01, 0x09,0x01, 0xA1,0x00     ; a mouse
         db 0x05,0x09, 0x19,0x01, 0x29,0x02, 0x15,0x00, 0x25,0x01, 0x75,0x01, 0x95,0x02
@@ -1764,6 +1908,8 @@ tpd_quiet2: db "), so the timer looks every 20 ms"
 tpd_quiet2_n equ $ - tpd_quiet2
 tpd_failm: db "touchpad: stopped at step "
 tpd_failm_n equ $ - tpd_failm
+tpd_placem: db "its I2C controller had no address, so it gets "
+tpd_placem_n equ $ - tpd_placem
 tpd_lostm: db "touchpad: a report did not come"
 tpd_lostm_n equ $ - tpd_lostm
 

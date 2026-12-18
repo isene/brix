@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.253 (2026-12-18)
+
+- The touchpad brick stopped on the Dell at step 3: the firmware gives the I2C
+  controller no address, and Linux picks one itself on every boot. The brick now
+  does the same. It places the controller's 4 KiB past the highest 64-bit address
+  any card or bridge on bus 0 uses, and the log says where. `make test` runs that
+  search over QEMU's cards.
+
 ## 0.0.252 (2026-12-18)
 
 - A new brick, `touchpad`, reads a laptop's touchpad on Intel's I2C bus as a

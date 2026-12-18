@@ -1202,6 +1202,11 @@ printf '\006\025' >&3
 has "touchpad: 0000:0000, 5 fingers in report 3, its mode in report 4" \
     && ok "the touchpad brick reads a precision touchpad's description: five fingers, the report, the mode" \
     || bad "the touchpad brick reads a precision touchpad's description: five fingers, the report, the mode"
+# The Dell's firmware gives the I2C controller no address; the brick finds one past every
+# 64-bit BAR and bridge window on bus 0 (QEMU's virtio cards have such BARs)
+seen_re "touchpad: a controller with no address would go at [0-9A-F]{9}000" \
+    && ok "the touchpad brick finds an address no card on bus 0 uses, for a controller the firmware left without one" \
+    || bad "the touchpad brick finds an address no card on bus 0 uses, for a controller the firmware left without one"
 has "TP 3:57:0 3:53:1000 3:54:500 1:330:1 1:325:1 3:0:1000 3:1:500" \
     && has "TP 3:53:1010 3:54:505 3:0:1010 3:1:505" \
     && seen "TP 3:53:1020 3:54:510 3:47:1 3:57:1 3:53:2000 3:54:600 1:272:1 1:325:0 1:333:1 3:0:1020 3:1:510" \
