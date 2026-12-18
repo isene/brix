@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.0.252 (2026-12-18)
+
+- A new brick, `touchpad`, reads a laptop's touchpad on Intel's I2C bus as a
+  precision touchpad with up to five fingers, so two fingers scroll in frame. The
+  firmware's tables (ACPI) say where the pad is: its I2C controller, its address,
+  its speed and the pin it pulls low when a report waits. The brick starts the
+  controller, greets the pad, reads its own description of its reports, and
+  switches it from mouse to touchpad mode.
+- A waiting report rings interrupt line 14 through the chip's GPIO pins. At start
+  the brick checks once that the line rings; if it stays silent, the brick says so
+  and the timer looks every 20 ms instead. The controller sleeps (D3) after a
+  second with no report. On a machine whose firmware names no touchpad it does
+  nothing.
+- The linux brick turns each report into the multitouch events Linux makes on
+  `/dev/input/event0`: a slot per finger, `BTN_TOUCH`, the finger-count keys, and
+  the oldest finger as `ABS_X`/`ABS_Y`. `make test` plays four made-up reports and
+  checks all 33 events.
+
 ## 0.0.251 (2026-12-18)
 
 - YouTube in gaze gets its sound. WebKit offers Opus to a page that streams in

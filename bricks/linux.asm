@@ -488,6 +488,8 @@ lx_scan:
 
 ; A mouse move: input events for /dev/input/event0 too, as a Linux mouse makes them.
 lx_mouse:
+        bt dword [rdi + 4], 31  ; the touchpad brick's report
+        jc lx_touch
         push rbx
         push r12
         mov rbx, rdi
@@ -530,6 +532,215 @@ lx_mouse:
         mov eax, 2              ; EV_REL
         jmp lx_kev
 .r:     ret
+
+; A touchpad report (MOUSE with bit 31 of n): the events a Linux touchpad makes, its
+; fingers in slots (ABS_MT_*), the oldest finger as ABS_X and ABS_Y, BTN_TOUCH, and a
+; key for how many fingers are down. Only what changed is sent, as Linux does.
+lx_touch:
+        push rbx
+        push r12
+        push r13
+        push r14
+        push r15
+        mov rbx, rdi
+        mov r13d, [rbx + 4]
+        xor r14d, r14d          ; a slot whose finger is no longer down lets go
+.rel:   movzx eax, byte [lx_tid + r14]
+        test eax, eax
+        jz .reln
+        xor r12d, r12d
+.rf:    bt r13d, r12d
+        jnc .rfn
+        call lx_tget
+        movzx eax, byte [lx_tid + r14]
+        cmp ecx, eax
+        je .reln
+.rfn:   inc r12d
+        cmp r12d, 5
+        jb .rf
+        call lx_tslot
+        mov eax, 3
+        mov ecx, 0x39           ; ABS_MT_TRACKING_ID -1: gone
+        mov edx, -1
+        call lx_kev
+        mov byte [lx_tid + r14], 0
+.reln:  inc r14d
+        cmp r14d, 5
+        jb .rel
+        xor r12d, r12d          ; each finger down: its slot, and where it is
+.dn:    bt r13d, r12d
+        jnc .dnn
+        call lx_tget
+        xor r14d, r14d
+.fs:    movzx eax, byte [lx_tid + r14]
+        cmp eax, ecx
+        je .have
+        inc r14d
+        cmp r14d, 5
+        jb .fs
+        xor r14d, r14d          ; a new finger: the first free slot
+.ff:    cmp byte [lx_tid + r14], 0
+        je .new
+        inc r14d
+        cmp r14d, 5
+        jb .ff
+        jmp .dnn
+.new:   mov [lx_tid + r14], cl
+        mov dword [lx_tx + r14*4], -1
+        mov dword [lx_ty + r14*4], -1
+        mov eax, [lx_tnext]
+        mov [lx_ttrk + r14*4], eax
+        inc dword [lx_tnext]
+        call lx_tslot
+        mov eax, 3
+        mov ecx, 0x39           ; ABS_MT_TRACKING_ID
+        movzx edx, word [lx_ttrk + r14*4]
+        call lx_kev
+.have:  call lx_tget
+        cmp eax, [lx_tx + r14*4]
+        je .y
+        mov [lx_tx + r14*4], eax
+        call lx_tslot
+        mov eax, 3
+        mov ecx, 0x35           ; ABS_MT_POSITION_X
+        mov edx, [lx_tx + r14*4]
+        call lx_kev
+.y:     call lx_tget
+        cmp edx, [lx_ty + r14*4]
+        je .dnn
+        mov [lx_ty + r14*4], edx
+        call lx_tslot
+        mov eax, 3
+        mov ecx, 0x36           ; ABS_MT_POSITION_Y
+        mov edx, [lx_ty + r14*4]
+        call lx_kev
+.dnn:   inc r12d
+        cmp r12d, 5
+        jb .dn
+        mov edx, r13d           ; the button under the pad
+        shr edx, 8
+        and edx, 1
+        cmp dl, [lx_tbtn]
+        je .count
+        mov [lx_tbtn], dl
+        mov eax, 1
+        mov ecx, 0x110          ; BTN_LEFT
+        call lx_kev
+.count: xor r15d, r15d          ; fingers down now
+        xor ecx, ecx
+.c:     cmp byte [lx_tid + rcx], 0
+        je .cn
+        inc r15d
+.cn:    inc ecx
+        cmp ecx, 5
+        jb .c
+        movzx r12d, byte [lx_tcnt]
+        mov [lx_tcnt], r15b
+        xor eax, eax
+        test r12d, r12d
+        setnz al
+        xor edx, edx
+        test r15d, r15d
+        setnz dl
+        cmp eax, edx
+        je .tools
+        mov eax, 1
+        mov ecx, 0x14A          ; BTN_TOUCH
+        call lx_kev
+.tools: mov r14d, 1             ; BTN_TOOL_FINGER, DOUBLETAP .. QUINTTAP: how many
+.tk:    xor eax, eax
+        cmp r12d, r14d
+        sete al
+        xor edx, edx
+        cmp r15d, r14d
+        sete dl
+        cmp eax, edx
+        je .tkn
+        mov eax, 1
+        movzx ecx, word [lx_ttools + r14*2 - 2]
+        call lx_kev
+.tkn:   inc r14d
+        cmp r14d, 5
+        jbe .tk
+        mov r14d, -1            ; the oldest finger moves the pointer (ABS_X, ABS_Y)
+        xor ecx, ecx
+.o:     cmp byte [lx_tid + rcx], 0
+        je .on
+        cmp r14d, -1
+        je .take
+        mov eax, [lx_ttrk + rcx*4]
+        sub eax, [lx_ttrk + r14*4]
+        jns .on
+.take:  mov r14d, ecx
+.on:    inc ecx
+        cmp ecx, 5
+        jb .o
+        cmp r14d, -1
+        je .syn
+        mov edx, [lx_tx + r14*4]
+        cmp edx, [lx_tax]
+        je .ay
+        mov [lx_tax], edx
+        mov eax, 3
+        xor ecx, ecx            ; ABS_X
+        call lx_kev
+.ay:    mov edx, [lx_ty + r14*4]
+        cmp edx, [lx_tay]
+        je .syn
+        mov [lx_tay], edx
+        mov eax, 3
+        mov ecx, 1              ; ABS_Y
+        call lx_kev
+.syn:   xor eax, eax
+        xor ecx, ecx
+        xor edx, edx
+        call lx_kev
+        pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbx
+        jmp lx_wake
+
+; lx_tget: finger r12d of the touchpad report at rbx: eax = x, edx = y, ecx = its
+; contact number + 1. Changes r8.
+lx_tget:
+        cmp r12d, 4
+        jae .five
+        mov ecx, r12d
+        shl ecx, 4
+        mov rax, [rbx + 8]
+        shr rax, cl
+        movzx eax, ax
+        mov rdx, [rbx + 16]
+        shr rdx, cl
+        movzx edx, dx
+        jmp .id
+.five:  mov eax, [rbx + 24]
+        mov edx, eax
+        shr edx, 16
+        movzx eax, ax
+.id:    lea ecx, [r12 + r12*2]
+        lea ecx, [rcx*2 + 32]
+        mov r8, [rbx + 24]
+        shr r8, cl
+        mov ecx, r8d
+        and ecx, 63
+        inc ecx
+        ret
+
+; lx_tslot: slot r14d is the one the next ABS_MT events are about (ABS_MT_SLOT).
+lx_tslot:
+        cmp [lx_tcur], r14b
+        je .r
+        mov [lx_tcur], r14b
+        mov eax, 3
+        mov ecx, 0x2F
+        mov edx, r14d
+        jmp lx_kev
+.r:     ret
+
+lx_ttools: dw 0x145, 0x14D, 0x14E, 0x14F, 0x148
 
 ; lx_kev: queue an input event: ax = type, cx = code, edx = value.
 lx_kev: mov r8d, [lx_kev_tail]
@@ -14636,7 +14847,7 @@ lx_evdev:
         jmp lx_zero
 .types: test r8d, r8d
         jz lx_zero
-        mov byte [rdx], 7       ; EV_SYN, EV_KEY and EV_REL: keyboard and mouse
+        mov byte [rdx], 0xF     ; EV_SYN, EV_KEY, EV_REL, EV_ABS: keyboard, mouse, touchpad
         jmp lx_zero
 .name:  lea rsi, [lx_kbname]
         mov rdi, rdx
@@ -15724,4 +15935,14 @@ lx_wmask:       resq 1          ; the next lx_nap's P_WMASK, then 0
 lx_wacc:        resq 1          ; the channels poll looked at, a bit each
 lx_fulled:      resb 1          ; the tables lx_full has said are full, a bit each
 lx_pend:        resq 1          ; past the last slot ever used: where loops over them stop
+lx_tid:         resb 5          ; each touchpad slot's contact number + 1, 0 = free
+lx_tcur:        resb 1          ; the slot the last ABS_MT_SLOT named
+lx_tcnt:        resb 1          ; fingers down
+lx_tbtn:        resb 1          ; the button under the pad
+lx_ttrk:        resd 5          ; each slot's tracking number
+lx_tx:          resd 5
+lx_ty:          resd 5
+lx_tnext:       resd 1          ; the next tracking number
+lx_tax:         resd 1          ; ABS_X and ABS_Y as last sent
+lx_tay:         resd 1
 section .text

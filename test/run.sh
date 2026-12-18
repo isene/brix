@@ -1193,6 +1193,21 @@ has "EVT " && n=$(lines | grep -m1 -oE 'EVT [0-9]+' | cut -d' ' -f2) && d=$(($(d
     && [ "${d#-}" -le 30 ] \
     && ok "an input event carries the time since 1970, as on Linux, so frame's X event times come from one clock" \
     || bad "an input event carries the time since 1970, as on Linux, so frame's X event times come from one clock"
+# Ctrl-F gives the test image's touchpad brick a made-up touchpad and four reports: a
+# finger lands, moves, a second one lands with the button down, and both let go (the
+# console echoes Ctrl-F and its erasing into the first lines, so those are looked for in part)
+type_line "dash -c 'dd if=/dev/input/event0 bs=24 count=33 status=none | od -An -v -td2 -w24 | { l=T\"\"P; while read a b c d e f g h t k v w; do if [ \$t = 0 ]; then echo \"\$l\"; l=T\"\"P; else l=\"\$l \$t:\$k:\$v\"; fi; done; }'"
+sleep 0.5
+printf '\006\025' >&3
+has "touchpad: 0000:0000, 5 fingers in report 3, its mode in report 4" \
+    && ok "the touchpad brick reads a precision touchpad's description: five fingers, the report, the mode" \
+    || bad "the touchpad brick reads a precision touchpad's description: five fingers, the report, the mode"
+has "TP 3:57:0 3:53:1000 3:54:500 1:330:1 1:325:1 3:0:1000 3:1:500" \
+    && has "TP 3:53:1010 3:54:505 3:0:1010 3:1:505" \
+    && seen "TP 3:53:1020 3:54:510 3:47:1 3:57:1 3:53:2000 3:54:600 1:272:1 1:325:0 1:333:1 3:0:1020 3:1:510" \
+    && seen "TP 3:47:0 3:57:-1 3:47:1 3:57:-1 1:272:0 1:330:0 1:333:0" \
+    && ok "touchpad reports reach a program as Linux's multitouch events: slots, fingers, button, two-finger tool" \
+    || bad "touchpad reports reach a program as Linux's multitouch events: slots, fingers, button, two-finger tool"
 # the timer brick reads the clock chip and says CLOCK
 type_line "dash -c 'echo NO\"\"W \$(date +%s)'"
 seen_re "NOW [0-9]+" && n=$(lines | grep -m1 -oE '^NOW [0-9]+$' | cut -d' ' -f2) && d=$(($(date +%s) - n)) \

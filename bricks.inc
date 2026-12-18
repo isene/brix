@@ -16,6 +16,7 @@ BRICK quiet, RESTART    ; cards no brick drives go to sleep; started again if it
 BRICK dell, RESTART     ; a Dell laptop's battery and lid; started again if it breaks
 BRICK ish, RESTART      ; Intel's sensor hub, greeted so the touch row follows the light;
                         ; started again if it breaks
+BRICK touchpad, RESTART ; the touchpad on Intel's I2C bus: its fingers, for scrolling
 BRICK wifi, RESTART     ; Intel's BE201 wifi card; started again if it breaks
 BRICK disk, RESTART     ; QEMU's virtio disk, for the files programs make; started again if it breaks
 BRICK nvme, RESTART     ; the laptop's own NVMe disk, for reading; started again if it breaks
