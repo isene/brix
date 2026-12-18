@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.262 (2026-12-18)
+
+- The touchpad brick no longer pauses inside a transfer. In 0.0.261 the pad
+  took its address and first byte, then said no to the second: the brick had
+  held the bus for 22 ms to take eight looks at the controller, and such pads
+  let go of a bus held over 20 ms or so. The looks, and the PCI settings
+  dump, are gone; both have answered what they were added for.
+
 ## 0.0.261 (2026-12-18)
 
 - The touchpad brick now sends its bytes. Since 0.0.252 its check for room in

@@ -1214,18 +1214,9 @@ has "touchpad: enable 00000001, enabled 00000000, con 00000065, tar 0000002C, re
 has "touchpad: ready after 00000030; right after the bytes: queue 00000002, raw 00000410; 208 05000000, ltr 00000800 00000800" \
     && ok "a failed touchpad transfer tells whether the controller's queue took the bytes" \
     || bad "a failed touchpad transfer tells whether the controller's queue took the bytes"
-has "touchpad: after the first byte: 00100601 04000221 00000000 00000000 00000000 00000000 00000000 06100600" \
-    && ok "a failed touchpad transfer tells how its first byte fared in eight looks, 0 to 16 ms after" \
-    || bad "a failed touchpad transfer tells how its first byte fared in eight looks, 0 to 16 ms after"
-has "touchpad: and type, resets, idle, pm: 08000701 00000000 00000000 00000000 00000000 00000000 00000000 08000701" \
-    && ok "each of those looks also says whether the controller still answers: its type, resets, sleep in D0 and PCI sleep" \
-    || bad "each of those looks also says whether the controller still answers: its type, resets, sleep in D0 and PCI sleep"
 has "touchpad: the firmware was told the pad runs on I2C, answer 00002081" \
     && ok "the touchpad brick says what Dell's firmware answered when told the pad runs on I2C" \
     || bad "the touchpad brick says what Dell's firmware answered when told the pad runs on I2C"
-seen_re "touchpad: pci C0:( [0-9A-F]{8}){16}" \
-    && ok "a failed touchpad setup prints the controller's 256 bytes of PCI settings, to set beside Linux's" \
-    || bad "a failed touchpad setup prints the controller's 256 bytes of PCI settings, to set beside Linux's"
 has "touchpad: a pretend controller took both bytes, the last with STOP" \
     && ok "a touchpad transfer sends its bytes when the controller's queue has room (0.0.252-0.0.260 sent none)" \
     || bad "a touchpad transfer sends its bytes when the controller's queue has room (0.0.252-0.0.260 sent none)"

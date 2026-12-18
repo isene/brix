@@ -902,12 +902,8 @@ tpd_try:
         jnz .put
         or eax, 0x200           ; the last byte, and nothing to read: STOP
 .put:   mov [r12 + DW_DATA], eax
-        cmp ebx, 1
-        jne .w
-        cmp byte [tpd_step], 9  ; while the pad is set up: how the first byte fares
-        jae .w
-        call tpd_smp
-        jmp .w
+        jmp .w                  ; no pause between bytes: the pad lets go of a bus held
+                                ; over 20 ms (0.0.261 looked 22 ms after the first byte)
 .rd:    mov eax, [r12 + DW_TXFLR]       ; what the queue took, before the bus can empty it
         mov [tpd_q1], eax
         mov eax, [r12 + DW_RAW]
@@ -1913,9 +1909,7 @@ tpd_fail:
         ja .r
         call tpd_detail
         call tpd_detail2
-        call tpd_detail3
-        call tpd_detail4
-        jmp tpd_cfg
+        jmp tpd_detail3
 .r:     ret
 .line:  lea rdi, [tpd_text]
         lea rsi, [tpd_failm]
@@ -2046,111 +2040,6 @@ tpd_detail3:
         call tpd_lab
         jmp tpd_end
 
-; tpd_detail4: "touchpad: after the first byte: S0 S1 ... S7", then "touchpad: and type,
-; resets, idle, pm: W0 ... W7" (tpd_smp).
-tpd_detail4:
-        push rbx
-        lea rdi, [tpd_text]
-        lea rsi, [tpd_g0]
-        mov ecx, tpd_g0_n
-        lea rbx, [tpd_smpv]
-        call .line
-        lea rdi, [tpd_text]
-        lea rsi, [tpd_g1]
-        mov ecx, tpd_g1_n
-        lea rbx, [tpd_smpw]
-        call .line
-        pop rbx
-        ret
-.line:  call tpd_put
-        xor esi, esi
-.l:     mov al, ' '
-        stosb
-        mov edx, [rbx + rsi*4]
-        mov ecx, 8
-        call tpd_hex
-        inc esi
-        cmp esi, 8
-        jb .l
-        jmp tpd_end
-
-; tpd_cfg: the controller's 256 bytes of PCI settings, in four lines of 16 numbers
-; ("touchpad: pci 40: ..."), to set beside Linux's (lspci -xxxx).
-tpd_cfg:
-        push rbx
-        xor ebx, ebx
-.line:  lea rdi, [tpd_text]
-        lea rsi, [tpd_c0]
-        mov ecx, tpd_c0_n
-        call tpd_put
-        mov edx, ebx
-        shl edx, 24
-        mov ecx, 2
-        call tpd_hex
-        mov al, ':'
-        stosb
-.d:     mov al, ' '
-        stosb
-        mov ecx, ebx
-        call tpd_pci
-        mov edx, eax
-        mov ecx, 8
-        call tpd_hex
-        add ebx, 4
-        test ebx, 0x3F
-        jnz .d
-        call tpd_end
-        cmp ebx, 0x100
-        jb .line
-        pop rbx
-        ret
-
-; tpd_smp: right after the first byte of a transfer, eight looks at the controller, 0, 1,
-; 4, 16 ... 16384 µs apart. Each is two numbers: its queue (bits 0-7), status (8-15) and
-; raw (16-31); and 1 if its type still reads right (bit 0), the LPSS resets (8-15), its
-; sleep in D0 (16-23) and the PCI sleep state (24-31). r12 = the registers.
-tpd_smp:
-        push rbx
-        xor ebx, ebx
-.l:     mov eax, [r12 + DW_RAW]
-        shl eax, 16
-        mov edx, [r12 + DW_STAT]
-        mov ah, dl
-        mov edx, [r12 + DW_TXFLR]
-        mov al, dl
-        mov [tpd_smpv + rbx*4], eax
-        xor eax, eax
-        cmp dword [r12 + DW_TYPE], 0x44570140
-        sete al
-        mov edx, [r12 + LP_RESET]
-        mov ah, dl
-        mov edx, [r12 + LP_IDLE]
-        movzx edx, dl
-        shl edx, 16
-        or eax, edx
-        mov ecx, [tpd_pm]
-        test ecx, ecx
-        jz .s
-        push rax
-        add ecx, 4
-        call tpd_pci
-        movzx edx, al
-        pop rax
-        shl edx, 24
-        or eax, edx
-.s:     mov [tpd_smpw + rbx*4], eax
-        lea ecx, [rbx + rbx]
-        mov edx, 1
-        shl edx, cl
-.d:     in al, 0x80
-        dec edx
-        jnz .d
-        inc ebx
-        cmp ebx, 8
-        jb .l
-        pop rbx
-        ret
-
 ; tpd_hand: tell Dell's firmware that the pad now runs on I2C, as the TPD0 _DSM does the
 ; first time Linux asks it for the pad's descriptor (EV12, EDPE, then EISC 0x81 0x20). Until
 ; then the firmware may keep the pad as a PS/2 mouse. Function 8 and the bytes 0x81 0x20
@@ -2280,15 +2169,8 @@ tpd_key:
         mov dword [tpd_ltr], 0x800
         mov dword [tpd_ltr + 4], 0x800
         call tpd_detail3
-        mov dword [tpd_smpv], 0x00100601        ; queue 1, status 6, raw 0x10,
-        mov dword [tpd_smpv + 4], 0x04000221    ; then START and busy, ...
-        mov dword [tpd_smpv + 28], 0x06100600   ; and STOP: all went out
-        mov dword [tpd_smpw], 0x08000701        ; type right, out of reset, awake, D0
-        mov dword [tpd_smpw + 28], 0x08000701
-        call tpd_detail4
         mov dword [tpd_hans], 0x2081
         call tpd_handsay
-        call tpd_cfg
         call tpd_pretend
         lea rbx, [tpd_fake]
 .f:     mov rsi, rbx
@@ -2457,12 +2339,6 @@ tpd_e7:    db " then "
 tpd_e7_n   equ $ - tpd_e7
 tpd_e8:    db ", pm "
 tpd_e8_n   equ $ - tpd_e8
-tpd_c0:    db "touchpad: pci "
-tpd_c0_n   equ $ - tpd_c0
-tpd_g0:    db "touchpad: after the first byte:"
-tpd_g0_n   equ $ - tpd_g0
-tpd_g1:    db "touchpad: and type, resets, idle, pm:"
-tpd_g1_n   equ $ - tpd_g1
 tpd_h0:    db "touchpad: the firmware was told the pad runs on I2C, answer "
 tpd_h0_n   equ $ - tpd_h0
 tpd_failm: db "touchpad: stopped at step "
@@ -2519,8 +2395,6 @@ tpd_q1:    resd 1               ; the queue right after the bytes went in,
 tpd_r1:    resd 1               ; and what had happened by then
 tpd_gen:   resd 1               ; LPSS 0x208 when the brick stopped,
 tpd_ltr:   resd 2               ; and its two LTR registers
-tpd_smpv:  resd 8               ; the first byte's eight looks (tpd_smp)
-tpd_smpw:  resd 8               ; and what else each look saw
 tpd_hans:  resd 1               ; the firmware's answer to the handover (tpd_hand)
 tpd_grp:   resd 1               ; our pin's group * 4
 tpd_bit:   resd 1               ; and its bit in the group
