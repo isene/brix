@@ -864,13 +864,16 @@ tpd_try:
         mov eax, [r12 + DW_CLR]
         mov dword [r12 + DW_EN], 1
         mov ecx, [tpd_lim]
-.ena:   test dword [r12 + DW_ENST], 1   ; on before the first command, or it is lost
-        jnz .go
+.ena:   test dword [r12 + DW_RAW], 0x10 ; ready: its queue says "empty". Linux sends bytes only
+        jnz .go                         ; then; on the Dell, bytes sent while "on" alone are lost
         in al, 0x80
         dec ecx
         jnz .ena
         jmp .bad
-.go:    xor ebx, ebx
+.go:    mov eax, [tpd_lim]
+        sub eax, ecx
+        mov [tpd_rdy], eax      ; how long it took, in waits of about 1 us
+        xor ebx, ebx
 .w:     cmp ebx, r13d
         jae .rd
         call tpd_room
@@ -1986,10 +1989,15 @@ tpd_detail2:
         call tpd_lab
         jmp tpd_end
 
-; tpd_detail3: "touchpad: right after the bytes: queue Q, raw R; 208 G, ltr A B": whether
-; the controller's queue took the bytes the brick wrote, and three LPSS registers.
+; tpd_detail3: "touchpad: ready after N; right after the bytes: queue Q, raw R; 208 G, ltr
+; A B": how long the controller took to say it was ready, whether its queue took the bytes
+; the brick wrote, and three LPSS registers.
 tpd_detail3:
         lea rdi, [tpd_text]
+        lea rsi, [tpd_f0]
+        mov ecx, tpd_f0_n
+        mov edx, [tpd_rdy]
+        call tpd_lab
         lea rsi, [tpd_f1]
         mov ecx, tpd_f1_n
         mov edx, [tpd_q1]
@@ -2087,6 +2095,7 @@ tpd_key:
         mov dword [tpd_idl1], 0
         mov dword [tpd_pmv], 8
         call tpd_detail2
+        mov dword [tpd_rdy], 0x30
         mov dword [tpd_q1], 2
         mov dword [tpd_r1], 0x410
         mov dword [tpd_gen], 0x05000000
@@ -2192,7 +2201,9 @@ tpd_d5:    db ", queues "
 tpd_d5_n   equ $ - tpd_d5
 tpd_d6:    db " bytes, clock "
 tpd_d6_n   equ $ - tpd_d6
-tpd_f1:    db "touchpad: right after the bytes: queue "
+tpd_f0:    db "touchpad: ready after "
+tpd_f0_n   equ $ - tpd_f0
+tpd_f1:    db "; right after the bytes: queue "
 tpd_f1_n   equ $ - tpd_f1
 tpd_f2:    db ", raw "
 tpd_f2_n   equ $ - tpd_f2
@@ -2264,6 +2275,7 @@ tpd_rst:   resd 1               ; when the brick stopped: the LPSS reset registe
 tpd_idl1:  resd 1               ; the sleep in D0,
 tpd_pmv:   resd 1               ; and the PCI sleep state (PMCSR)
 tpd_idl0:  resd 1               ; the sleep in D0 when the controller was last woken
+tpd_rdy:   resd 1               ; waits until the controller said it was ready,
 tpd_q1:    resd 1               ; the queue right after the bytes went in,
 tpd_r1:    resd 1               ; and what had happened by then
 tpd_gen:   resd 1               ; LPSS 0x208 when the brick stopped,

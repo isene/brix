@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.257 (2026-12-18)
+
+- On the Dell the touchpad's I2C controller dropped every byte: its queue held
+  0 right after the bytes went in, and its "queue empty" mark was not yet up.
+  Linux sends the first bytes only once that mark is up. The brick now waits
+  for it too, and the fourth log line says how long that took.
+
 ## 0.0.256 (2026-12-18)
 
 - roam's top row broke on SlopOS: it took all of /dev/wifi as the network's
