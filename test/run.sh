@@ -1204,6 +1204,10 @@ has "touchpad: 0000:0000, 5 fingers in report 3, its mode in report 4" \
     || bad "the touchpad brick reads a precision touchpad's description: five fingers, the report, the mode"
 # The Dell's firmware gives the I2C controller no address; the brick finds one past every
 # 64-bit BAR and bridge window on bus 0 (QEMU's virtio cards have such BARs)
+# A setup transfer that fails leaves a line with the controller's state (made up here)
+has "touchpad: try 5, why 00001000, raw 00002450, status 00000006, queues 00020000, 12 bytes, clock 80000001" \
+    && ok "a failed touchpad transfer is told with the controller's state: why, raw, status, queues, bytes, clock" \
+    || bad "a failed touchpad transfer is told with the controller's state: why, raw, status, queues, bytes, clock"
 seen_re "touchpad: a controller with no address would go at [0-9A-F]{9}000" \
     && ok "the touchpad brick finds an address no card on bus 0 uses, for a controller the firmware left without one" \
     || bad "the touchpad brick finds an address no card on bus 0 uses, for a controller the firmware left without one"

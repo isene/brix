@@ -25,6 +25,7 @@ DW_CLR   equ 0x40               ; read: clears them all
 DW_CLRAB equ 0x54               ; read: clears the broken-off transfer
 DW_CLRST equ 0x60               ; read: clears the STOP
 DW_EN    equ 0x6C               ; 1: on
+DW_STAT  equ 0x70               ; bit 0 busy, bit 2 nothing to send, bit 5 driving the bus
 DW_TXFLR equ 0x74               ; commands that wait
 DW_RXFLR equ 0x78               ; bytes that came
 DW_HOLD  equ 0x7C               ; how long a data line holds after the clock falls
@@ -33,12 +34,15 @@ DW_ENST  equ 0x9C               ; bit 0: still on
 DW_PARAM equ 0xF4               ; bits 16-23 and 8-15: its two queues' depth, less one
 DW_VER   equ 0xF8
 DW_TYPE  equ 0xFC               ; 0x44570140 on every DesignWare I2C
+LP_CLOCK equ 0x200              ; Intel's LPSS wrapper: its clock (Linux leaves it alone on I2C)
 LP_RESET equ 0x204              ; Intel's LPSS wrapper: 0 in reset, 7 out of it, with its DMA
 LP_REMAP equ 0x240              ; and the controller's own address, 64 bits
 
 TPD_IO   equ 0xFFFF848000000000 ; the controller's registers and the GPIO pins show here,
                                 ; uncached (PML4 slot 265): one GiB each
-TPD_WAIT equ 5000               ; µs a transfer may wait for its next byte
+TPD_WAIT equ 5000               ; µs a report's transfer may wait for its next byte,
+TPD_SLOW equ 25000              ; and one while the pad is set up, as it may wake slowly
+TPD_TRIES equ 5                 ; tries for each transfer while the pad is set up
 TPD_LINE equ 14                 ; the GPIO pins' interrupt line, as the firmware has it
 
 ; tpd_state
@@ -79,6 +83,7 @@ tpd_start:
         mov byte [tpd_said], 0
         mov qword [tpd_due], 0
         mov qword [tpd_last], 0
+        mov dword [tpd_lim], TPD_SLOW
         call tpd_acpi           ; none: no touchpad here, and nothing to say
         jc .out
         mov byte [tpd_step], 2
@@ -96,7 +101,8 @@ tpd_start:
         jc .fail
         mov byte [tpd_step], 5  ; the pad's descriptor: 30 bytes, version 1.00
         mov r12, [tpd_regs]
-        mov eax, [tpd_v + 12]
+        mov ebx, TPD_TRIES      ; one that came back wrong is asked for again
+.desc:  mov eax, [tpd_v + 12]
         mov [tpd_out], ax
         mov ecx, 2
         mov edx, 30
@@ -110,7 +116,13 @@ tpd_start:
         mov eax, [tpd_desc]
         mov [tpd_why], eax
         cmp eax, 0x0100001E
-        jne .fail
+        je .dok
+        dec ebx
+        jz .fail
+        mov ecx, 1
+        call tpd_ms
+        jmp .desc
+.dok:
         movzx eax, word [tpd_desc + 10] ; its longest report
         cmp eax, 3
         jb .fail
@@ -151,6 +163,7 @@ tpd_start:
         call tpd_modes
         jc .fail
         call tpd_say
+        mov dword [tpd_lim], TPD_WAIT
         mov byte [tpd_step], 9
         call tpd_listen
         jc .fail
@@ -790,13 +803,40 @@ tpd_halt:
 .r:     ret
 
 ; tpd_xfer: one I2C transfer to the pad: ecx bytes from tpd_out, then edx bytes into tpd_in
-; (none if 0), with a repeated start between. CF = 1 if the pad did not answer; tpd_why says
-; why. r12 = the registers.
+; (none if 0), with a repeated start between. While the pad is set up it tries up to
+; TPD_TRIES times, 1 ms apart, as Linux too finds its first reads lost. A report gets one
+; try: the next tick tries again. CF = 1 if the pad did not answer; tpd_why says why.
+; r12 = the registers.
 tpd_xfer:
+        push rbx
+        xor ebx, ebx
+.t:     inc ebx
+        mov [tpd_tries], ebx
+        push rcx
+        push rdx
+        call tpd_try
+        pop rdx
+        pop rcx
+        jnc .r
+        cmp byte [tpd_step], 9
+        jae .no
+        cmp ebx, TPD_TRIES
+        jae .no
+        push rcx
+        mov ecx, 1
+        call tpd_ms
+        pop rcx
+        jmp .t
+.no:    stc
+.r:     pop rbx
+        ret
+
+tpd_try:
         push rbx
         push r13
         push r14
         push r15
+        xor r15d, r15d
         mov r13d, ecx
         mov r14d, edx
         call tpd_halt
@@ -861,10 +901,11 @@ tpd_xfer:
         jnz .bad
         in al, 0x80
         inc dword [tpd_idle]
-        cmp dword [tpd_idle], TPD_WAIT
+        mov eax, [tpd_idle]
+        cmp eax, [tpd_lim]
         jb .q
         jmp .bad
-.stop:  mov ecx, TPD_WAIT
+.stop:  mov ecx, [tpd_lim]
 .s:     mov eax, [r12 + DW_RAW]
         test eax, 0x40
         jnz .bad
@@ -873,13 +914,33 @@ tpd_xfer:
         in al, 0x80
         dec ecx
         jnz .s
-.bad:   mov eax, [r12 + DW_WHY]
+.bad:   call tpd_note
+        mov eax, [tpd_abrt]
         mov [tpd_why], eax
         mov eax, [r12 + DW_CLRAB]
-        mov dword [r12 + DW_EN], 0
+        mov eax, [r12 + DW_ENST]
+        or eax, [r12 + DW_EN]
+        test eax, 1
+        jz .off
+        mov dword [r12 + DW_EN], 1      ; still busy: break off, which ends with a STOP,
+        mov ecx, 25                     ; 25 µs after it is on, as the databook asks
+.on:    in al, 0x80
+        dec ecx
+        jnz .on
+        mov dword [r12 + DW_EN], 3
+        mov ecx, 1000
+.ab:    test dword [r12 + DW_EN], 2
+        jz .off
+        in al, 0x80
+        dec ecx
+        jnz .ab
+.off:   mov dword [r12 + DW_EN], 0
         stc
         jmp .r
-.done:  mov eax, [r12 + DW_CLRST]
+.done:  cmp byte [tpd_step], 9
+        jae .fin
+        call tpd_note
+.fin:   mov eax, [r12 + DW_CLRST]
         mov dword [r12 + DW_EN], 0
         clc
 .r:     pop r15
@@ -888,9 +949,24 @@ tpd_xfer:
         pop rbx
         ret
 
+; tpd_note: the controller's state after a transfer (r15d bytes came), for tpd_detail.
+tpd_note:
+        mov eax, [r12 + DW_RAW]
+        mov [tpd_raw], eax
+        mov eax, [r12 + DW_STAT]
+        mov [tpd_stat], eax
+        mov eax, [r12 + DW_RXFLR]
+        shl eax, 16
+        or eax, [r12 + DW_TXFLR]
+        mov [tpd_flr], eax
+        mov eax, [r12 + DW_WHY]
+        mov [tpd_abrt], eax
+        mov [tpd_got], r15d
+        ret
+
 ; tpd_room: wait until the controller's queue has room. CF = 1 if it never does.
 tpd_room:
-        mov ecx, TPD_WAIT
+        mov ecx, [tpd_lim]
 .w:     mov eax, [r12 + DW_TXFLR]
         cmp eax, [tpd_depth]
         jb .r
@@ -1740,12 +1816,23 @@ tpd_silent:
         jmp tpd_end
 
 ; tpd_fail: "touchpad: stopped at step N (XXXXXXXX)", and the controller to sleep.
+; For steps 5 to 8 a second line tells how the last transfer ended (tpd_detail).
 tpd_fail:
         mov byte [tpd_state], TPD_NONE
         cmp byte [tpd_awake], 0
         je .say
+        mov rsi, [tpd_regs]
+        mov eax, [rsi + LP_CLOCK]
+        mov [tpd_clk], eax
         call tpd_down
-.say:   lea rdi, [tpd_text]
+.say:   call .line
+        movzx eax, byte [tpd_step]
+        cmp eax, 5
+        jb .r
+        cmp eax, 8
+        jbe tpd_detail
+.r:     ret
+.line:  lea rdi, [tpd_text]
         lea rsi, [tpd_failm]
         mov ecx, tpd_failm_n
         call tpd_put
@@ -1766,6 +1853,49 @@ tpd_end:
         mov rdx, rdi
         sub rdx, rsi
         jmp print
+
+; tpd_detail: "touchpad: try N, why W, raw R, status S, queues Q, B bytes, clock C": the
+; last transfer's try, why it broke off, what the controller saw (raw: bit 6 broke off,
+; 9 STOP, 10 START, 13 holding the bus), its queues (bytes in << 16, commands out) and the
+; LPSS clock register. A transfer that timed out has no START, or START and no bytes.
+tpd_detail:
+        lea rdi, [tpd_text]
+        lea rsi, [tpd_d1]
+        mov ecx, tpd_d1_n
+        call tpd_put
+        mov eax, [tpd_tries]
+        call tpd_dec
+        lea rsi, [tpd_d2]
+        mov ecx, tpd_d2_n
+        mov edx, [tpd_abrt]
+        call tpd_lab
+        lea rsi, [tpd_d3]
+        mov ecx, tpd_d3_n
+        mov edx, [tpd_raw]
+        call tpd_lab
+        lea rsi, [tpd_d4]
+        mov ecx, tpd_d4_n
+        mov edx, [tpd_stat]
+        call tpd_lab
+        lea rsi, [tpd_d5]
+        mov ecx, tpd_d5_n
+        mov edx, [tpd_flr]
+        call tpd_lab
+        mov ax, ', '
+        stosw
+        mov eax, [tpd_got]
+        call tpd_dec
+        lea rsi, [tpd_d6]
+        mov ecx, tpd_d6_n
+        mov edx, [tpd_clk]
+        call tpd_lab
+        jmp tpd_end
+
+; tpd_lab: the label at rsi (ecx bytes), then edx in 8 hex digits, at rdi.
+tpd_lab:
+        call tpd_put
+        mov ecx, 8
+        jmp tpd_hex
 
 tpd_put:
         cld
@@ -1819,7 +1949,15 @@ tpd_key:
         lea rsi, [tpd_roomm]
         mov ecx, tpd_roomm_n
         call tpd_at
-.f0:    lea rbx, [tpd_fake]
+.f0:    mov dword [tpd_tries], 5        ; the line a failed transfer leaves, made up
+        mov dword [tpd_abrt], 0x1000
+        mov dword [tpd_raw], 0x2450
+        mov dword [tpd_stat], 6
+        mov dword [tpd_flr], 0x00020000
+        mov dword [tpd_got], 12
+        mov dword [tpd_clk], 0x80000001
+        call tpd_detail
+        lea rbx, [tpd_fake]
 .f:     mov rsi, rbx
         lea rdi, [tpd_in]
         mov ecx, 32
@@ -1906,6 +2044,18 @@ tpd_quiet1: db "touchpad: line 14 is silent (pin "
 tpd_quiet1_n equ $ - tpd_quiet1
 tpd_quiet2: db "), so the timer looks every 20 ms"
 tpd_quiet2_n equ $ - tpd_quiet2
+tpd_d1:    db "touchpad: try "
+tpd_d1_n   equ $ - tpd_d1
+tpd_d2:    db ", why "
+tpd_d2_n   equ $ - tpd_d2
+tpd_d3:    db ", raw "
+tpd_d3_n   equ $ - tpd_d3
+tpd_d4:    db ", status "
+tpd_d4_n   equ $ - tpd_d4
+tpd_d5:    db ", queues "
+tpd_d5_n   equ $ - tpd_d5
+tpd_d6:    db " bytes, clock "
+tpd_d6_n   equ $ - tpd_d6
 tpd_failm: db "touchpad: stopped at step "
 tpd_failm_n equ $ - tpd_failm
 tpd_placem: db "its I2C controller had no address, so it gets "
@@ -1936,11 +2086,19 @@ tpd_pm:    resd 1               ; where it keeps its sleep state
 tpd_depth: resd 1               ; its queues' depth
 tpd_idle:  resd 1
 tpd_why:   resd 1               ; what the last step found
+tpd_lim:   resd 1               ; how long a transfer waits: TPD_SLOW, then TPD_WAIT
+tpd_tries: resd 1               ; the last transfer: its try,
+tpd_abrt:  resd 1               ; why it broke off,
+tpd_raw:   resd 1               ; what the controller saw,
+tpd_stat:  resd 1               ; its status,
+tpd_flr:   resd 1               ; its queues,
+tpd_got:   resd 1               ; and the bytes that came
+tpd_clk:   resd 1               ; the LPSS clock register when the brick stopped
 tpd_grp:   resd 1               ; our pin's group * 4
 tpd_bit:   resd 1               ; and its bit in the group
 tpd_desc:  resb 32              ; the pad's HID descriptor
 tpd_out:   resb 48              ; bytes to send
-tpd_text:  resb 96
+tpd_text:  resb 128
 tpd_lay:                        ; the parser's: cleared before each descriptor
 tpd_off:   resw 25              ; each finger's confidence, tip, contact, x, y: first bit,
 tpd_siz:   resb 25              ; and bits

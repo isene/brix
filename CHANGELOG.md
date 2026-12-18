@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.254 (2026-12-18)
+
+- The touchpad brick stopped on the Dell at step 5: reading the pad's descriptor
+  failed or came back as zeros. Linux also loses its first two reads of this pad
+  at boot. While setting the pad up, each transfer now gets five tries 1 ms
+  apart, waits up to 25 ms for a byte instead of 5, and a descriptor that comes
+  back wrong is read again.
+- A transfer that still fails is broken off cleanly, and a second log line tells
+  how it ended: why it broke off, what the controller saw, its queues, the bytes
+  that came and the LPSS clock register. `make test` checks the line's form.
+
 ## 0.0.253 (2026-12-18)
 
 - The touchpad brick stopped on the Dell at step 3: the firmware gives the I2C
