@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.259 (2026-12-18)
+
+- 0.0.258 left SlopOS with no pointer: its firmware call took the touchpad off
+  PS/2 (the firmware answered 0x2002), while the I2C controller still dropped
+  every byte. The call is off again (`TPD_HAND equ 0`), so the pad works as a
+  PS/2 mouse as in 0.0.257. QEMU has no Dell firmware, so no test can reach it.
+- In 0.0.258 every look at the controller in the 64 us after a byte read 0,
+  even its status, which a working controller never shows. A failed setup now
+  also prints the controller's 256 bytes of PCI settings, to set beside Linux's.
 ## 0.0.258 (2026-12-18)
 
 - The touchpad's bytes still vanished in 0.0.257. Dell's firmware may keep the

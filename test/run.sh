@@ -1220,6 +1220,9 @@ has "touchpad: after the first byte: 00100601 04000221 00000000 00000000 0000000
 has "touchpad: the firmware was told the pad runs on I2C, answer 00002081" \
     && ok "the touchpad brick says what Dell's firmware answered when told the pad runs on I2C" \
     || bad "the touchpad brick says what Dell's firmware answered when told the pad runs on I2C"
+seen_re "touchpad: pci C0:( [0-9A-F]{8}){16}" \
+    && ok "a failed touchpad setup prints the controller's 256 bytes of PCI settings, to set beside Linux's" \
+    || bad "a failed touchpad setup prints the controller's 256 bytes of PCI settings, to set beside Linux's"
 seen_re "touchpad: a controller with no address would go at [0-9A-F]{9}000" \
     && ok "the touchpad brick finds an address no card on bus 0 uses, for a controller the firmware left without one" \
     || bad "the touchpad brick finds an address no card on bus 0 uses, for a controller the firmware left without one"

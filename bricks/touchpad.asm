@@ -49,7 +49,8 @@ TPD_WAIT equ 5000               ; µs a report's transfer may wait for its next 
 TPD_SLOW equ 25000              ; and one while the pad is set up, as it may wake slowly
 TPD_TRIES equ 5                 ; tries for each transfer while the pad is set up
 TPD_LINE equ 14                 ; the GPIO pins' interrupt line, as the firmware has it
-TPD_HAND equ 1                  ; 0: never tell Dell's firmware the pad runs on I2C (tpd_hand)
+TPD_HAND equ 0                  ; 1: tell Dell's firmware the pad runs on I2C (tpd_hand). Off:
+                                ; in 0.0.258 that took the pad off PS/2 while I2C still failed
 
 ; tpd_state
 TPD_NONE equ 0                  ; nothing: no touchpad, or it stopped
@@ -1897,7 +1898,8 @@ tpd_fail:
         call tpd_detail
         call tpd_detail2
         call tpd_detail3
-        jmp tpd_detail4
+        call tpd_detail4
+        jmp tpd_cfg
 .r:     ret
 .line:  lea rdi, [tpd_text]
         lea rsi, [tpd_failm]
@@ -2044,6 +2046,37 @@ tpd_detail4:
         cmp esi, 8
         jb .l
         jmp tpd_end
+
+; tpd_cfg: the controller's 256 bytes of PCI settings, in four lines of 16 numbers
+; ("touchpad: pci 40: ..."), to set beside Linux's (lspci -xxxx).
+tpd_cfg:
+        push rbx
+        xor ebx, ebx
+.line:  lea rdi, [tpd_text]
+        lea rsi, [tpd_c0]
+        mov ecx, tpd_c0_n
+        call tpd_put
+        mov edx, ebx
+        shl edx, 24
+        mov ecx, 2
+        call tpd_hex
+        mov al, ':'
+        stosb
+.d:     mov al, ' '
+        stosb
+        mov ecx, ebx
+        call tpd_pci
+        mov edx, eax
+        mov ecx, 8
+        call tpd_hex
+        add ebx, 4
+        test ebx, 0x3F
+        jnz .d
+        call tpd_end
+        cmp ebx, 0x100
+        jb .line
+        pop rbx
+        ret
 
 ; tpd_smp: right after the first byte of a transfer, eight looks at the controller, 0, 1,
 ; 2, 4 ... 64 µs apart: each is its queue (bits 0-7), status (8-15) and raw (16-31).
@@ -2202,6 +2235,7 @@ tpd_key:
         call tpd_detail4
         mov dword [tpd_hans], 0x2081
         call tpd_handsay
+        call tpd_cfg
         lea rbx, [tpd_fake]
 .f:     mov rsi, rbx
         lea rdi, [tpd_in]
@@ -2329,6 +2363,8 @@ tpd_e7:    db " then "
 tpd_e7_n   equ $ - tpd_e7
 tpd_e8:    db ", pm "
 tpd_e8_n   equ $ - tpd_e8
+tpd_c0:    db "touchpad: pci "
+tpd_c0_n   equ $ - tpd_c0
 tpd_g0:    db "touchpad: after the first byte:"
 tpd_g0_n   equ $ - tpd_g0
 tpd_h0:    db "touchpad: the firmware was told the pad runs on I2C, answer "
@@ -2390,7 +2426,7 @@ tpd_grp:   resd 1               ; our pin's group * 4
 tpd_bit:   resd 1               ; and its bit in the group
 tpd_desc:  resb 32              ; the pad's HID descriptor
 tpd_out:   resb 48              ; bytes to send
-tpd_text:  resb 160
+tpd_text:  resb 192
 tpd_lay:                        ; the parser's: cleared before each descriptor
 tpd_off:   resw 25              ; each finger's confidence, tip, contact, x, y: first bit,
 tpd_siz:   resb 25              ; and bits
