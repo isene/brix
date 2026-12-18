@@ -100,6 +100,9 @@ ASMTOOLS = build/brightnessctl build/aplay build/mkdir build/kill build/sync bui
 
 build/slop-greet: userland/greetfont.inc userland/slop-wall.inc
 build/reboot build/poweroff: userland/keeplog.inc
+# make test builds these first: the test image takes them as they are on disk
+asmtools: $(ASMTOOLS) build/greet-session build/greet-auth build/slop-greet
+
 $(ASMTOOLS) build/greet-session build/greet-auth build/slop-greet: build/%: userland/%.asm
 	mkdir -p build
 	nasm -f elf64 $< -o $@.o && ld $@.o -o $@
@@ -163,4 +166,4 @@ install:
 clean:
 	rm -rf slopos.efi slopos-bare.efi slopos-desk.efi build
 
-.PHONY: test run window bare desk web clean userland gluon homefiles install
+.PHONY: test run window bare desk web clean userland gluon homefiles install asmtools

@@ -1,5 +1,5 @@
-; env [-i] [NAME=value]... [program [words]]: runs a program with settings added or
-; changed, found by PATH. -i starts with no settings. With no program it prints each
+; env [-i] [-u NAME] [NAME=value]... [program [words]]: runs a program with settings added
+; or changed, found by PATH. -i starts with no settings, -u NAME drops one. With no program it prints each
 ; setting (NAME=value), one a line. Simpler cannot list settings, so this tool is asm.
 ; Build: nasm -f elf64 env.asm -o env.o && ld env.o -o env
 default rel
@@ -26,10 +26,20 @@ _start:
         test rsi, rsi
         jz .print
         cmp word [rsi], "-i"
+        jne .du
+        cmp byte [rsi + 2], 0
+        jne .du
+        lea r13, [evs]
+        jmp .next
+.du:    cmp word [rsi], "-u"
         jne .dd
         cmp byte [rsi + 2], 0
         jne .dd
-        lea r13, [evs]
+        add r12, 8
+        mov rsi, [r12]
+        test rsi, rsi
+        jz .print
+        call unset
         jmp .next
 .dd:    cmp word [rsi], "--"
         jne .as
@@ -170,6 +180,34 @@ exec:                                   ; rdi = a path: become that program, or 
         lea rdx, [evs]
         syscall
         ret
+
+unset:                                  ; rsi = a NAME: drop NAME=... from the list (r13 its end)
+        lea rdx, [evs]
+.u:     cmp rdx, r13
+        jae .ur
+        mov rdi, [rdx]
+        xor ecx, ecx
+.uc:    mov al, [rsi + rcx]
+        test al, al
+        jz .ue
+        cmp al, [rdi + rcx]
+        jne .un
+        inc ecx
+        jmp .uc
+.ue:    cmp byte [rdi + rcx], '='
+        jne .un
+        lea rdi, [rdx + 8]              ; one of that name: the rest move up one
+.um:    cmp rdi, r13
+        jae .ud
+        mov rax, [rdi]
+        mov [rdi - 8], rax
+        add rdi, 8
+        jmp .um
+.ud:    sub r13, 8
+        jmp .u
+.un:    add rdx, 8
+        jmp .u
+.ur:    ret
 
 room:                                   ; write the buffer out when it is full
         lea rax, [buf + 4096]

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.251 (2026-12-18)
+
+- YouTube in gaze gets its sound. WebKit offers Opus to a page that streams in
+  pieces (Media Source, which YouTube uses) only when GStreamer has an Opus parser,
+  so `web.list` brings `opusparse`. It also brings `wavparse`, so a page can play
+  a WAV file.
+- `env -u NAME` drops a setting before it runs a program. `make test` checks it.
+- `make test` builds the small asm tools first. The test image took them as they
+  were on disk, so it ran an old `env` and the new check failed.
+
 ## 0.0.250 (2026-12-17)
 
 - gaze can play video with sound. `web.list` brings GStreamer's plugins for what

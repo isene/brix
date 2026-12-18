@@ -5,7 +5,7 @@ set -u
 cd "$(dirname "$0")/.."
 V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # SlopOS's version, as uname -r says it
 nasm -f bin slopos.asm -o slopos.efi || exit 1
-make -s build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/alarm build/atcalls build/segv build/edge build/naps build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
+make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/alarm build/atcalls build/segv build/edge build/naps build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
 OVMF=/usr/share/OVMF
 T=$(mktemp -d /tmp/slopos-test.XXXX)
 nasm -f bin -dTEST slopos.asm -o "$T/test.efi" || exit 1
@@ -654,10 +654,10 @@ type_line "dash -c 'printf \"#!/bin/cat\\nS%s\\n\" BX > /tmp/sb1; printf \"#! /b
 seen "SBX" && seen "SC /tmp/sb2 more" && seen "SD127" \
     && ok "a file that starts with #! is run by the program its first line names, with the one word the line gives" \
     || bad "a file that starts with #! is run by the program its first line names, with the one word the line gives"
-type_line "dash -c 'env SV=1 dash -c \"echo EV\\\$SV\"; printf \"#!/usr/bin/env dash\\necho EW%s \\\$1\\n\" X > /tmp/sb4; chmod +x /tmp/sb4; /tmp/sb4 arg; env no-such-tool; echo EN\$?'"
-seen "EV1" && seen "EWX arg" && seen "EN127" \
-    && ok "env runs a program with a setting added, a script may start with #!/usr/bin/env, and a program not there gives 127" \
-    || bad "env runs a program with a setting added, a script may start with #!/usr/bin/env, and a program not there gives 127"
+type_line "dash -c 'env SV=1 dash -c \"echo EV\\\$SV\"; printf \"#!/usr/bin/env dash\\necho EW%s \\\$1\\n\" X > /tmp/sb4; chmod +x /tmp/sb4; /tmp/sb4 arg; env no-such-tool; echo EN\$?; echo EU\$(env -i UA=1 UB=2 -u UA)'"
+seen "EV1" && seen "EWX arg" && seen "EN127" && seen "EUUB=2" \
+    && ok "env runs a program with a setting added or dropped, a script may start with #!/usr/bin/env, and a program not there gives 127" \
+    || bad "env runs a program with a setting added or dropped, a script may start with #!/usr/bin/env, and a program not there gives 127"
 type_line "dash -c 'echo EX\$(expr 6 + 7) \$(expr abc : a.); echo OD\$(printf AB | od -An -tx1); echo CK\$(echo hello | cksum); echo TY\$(tty) \$(echo | tty); o=\$(stty -g); stty -echo; [ \"\$o\" != \"\$(stty -g)\" ] && echo ST\"\"Y1; stty \"\$o\"; [ \"\$o\" = \"\$(stty -g)\" ] && echo ST\"\"Y2'"
 seen "EX13 2" && seen "OD 41 42" && seen "CK3015617425 6" && seen "TY/dev/tty not a tty" && seen "STY1" && seen "STY2" \
     && ok "expr works out sums, od shows bytes, cksum sums a file, tty names the terminal, stty saves and restores it" \

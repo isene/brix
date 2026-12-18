@@ -35,4 +35,6 @@
 /usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstautodetect.so
 /usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstvideoparsersbad.so
 /usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstaudioparsers.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstopusparse.so
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstwavparse.so
 /usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstossaudio.so
