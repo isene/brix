@@ -37,6 +37,8 @@ DW_TYPE  equ 0xFC               ; 0x44570140 on every DesignWare I2C
 LP_CLOCK equ 0x200              ; Intel's LPSS wrapper: its clock (Linux leaves it alone on I2C)
 LP_RESET equ 0x204              ; Intel's LPSS wrapper: 0 in reset, 7 out of it, with its DMA
 LP_REMAP equ 0x240              ; and the controller's own address, 64 bits
+LP_IDLE  equ 0x24C              ; its own sleep in D0 (D0i3): bit 2 asleep, bit 0 still busy;
+                                ; [assumption] where PCI setting 0x9C points (0x24C1 on the Dell)
 
 TPD_IO   equ 0xFFFF848000000000 ; the controller's registers and the GPIO pins show here,
                                 ; uncached (PML4 slot 265): one GiB each
@@ -736,7 +738,19 @@ tpd_up: mov ecx, [tpd_pm]
         mov [r12 + LP_REMAP], eax
         mov eax, [tpd_bar + 4]
         mov [r12 + LP_REMAP + 4], eax
-        mov eax, [r12 + DW_TYPE]
+        mov eax, [r12 + LP_IDLE]
+        mov [tpd_idl0], eax
+        test eax, 4
+        jz .awake
+        and eax, ~4             ; asleep in D0: wake it, and wait while it is busy
+        mov [r12 + LP_IDLE], eax
+        mov ecx, 1000
+.busy:  test dword [r12 + LP_IDLE], 1
+        jz .awake
+        in al, 0x80
+        dec ecx
+        jnz .busy
+.awake: mov eax, [r12 + DW_TYPE]
         mov [tpd_why], eax
         cmp eax, 0x44570140
         jne .no
@@ -845,7 +859,14 @@ tpd_try:
         mov [r12 + DW_TAR], eax
         mov eax, [r12 + DW_CLR]
         mov dword [r12 + DW_EN], 1
-        xor ebx, ebx
+        mov ecx, [tpd_lim]
+.ena:   test dword [r12 + DW_ENST], 1   ; on before the first command, or it is lost
+        jnz .go
+        in al, 0x80
+        dec ecx
+        jnz .ena
+        jmp .bad
+.go:    xor ebx, ebx
 .w:     cmp ebx, r13d
         jae .rd
         call tpd_room
@@ -961,6 +982,14 @@ tpd_note:
         mov [tpd_flr], eax
         mov eax, [r12 + DW_WHY]
         mov [tpd_abrt], eax
+        mov eax, [r12 + DW_EN]
+        mov [tpd_en], eax
+        mov eax, [r12 + DW_ENST]
+        mov [tpd_enst], eax
+        mov eax, [r12 + DW_CON]
+        mov [tpd_con], eax
+        mov eax, [r12 + DW_TAR]
+        mov [tpd_tar], eax
         mov [tpd_got], r15d
         ret
 
@@ -1824,13 +1853,25 @@ tpd_fail:
         mov rsi, [tpd_regs]
         mov eax, [rsi + LP_CLOCK]
         mov [tpd_clk], eax
-        call tpd_down
+        mov eax, [rsi + LP_RESET]
+        mov [tpd_rst], eax
+        mov eax, [rsi + LP_IDLE]
+        mov [tpd_idl1], eax
+        mov ecx, [tpd_pm]
+        test ecx, ecx
+        jz .down
+        add ecx, 4
+        call tpd_pci
+        mov [tpd_pmv], eax
+.down:  call tpd_down
 .say:   call .line
         movzx eax, byte [tpd_step]
         cmp eax, 5
         jb .r
         cmp eax, 8
-        jbe tpd_detail
+        ja .r
+        call tpd_detail
+        jmp tpd_detail2
 .r:     ret
 .line:  lea rdi, [tpd_text]
         lea rsi, [tpd_failm]
@@ -1888,6 +1929,45 @@ tpd_detail:
         lea rsi, [tpd_d6]
         mov ecx, tpd_d6_n
         mov edx, [tpd_clk]
+        call tpd_lab
+        jmp tpd_end
+
+; tpd_detail2: "touchpad: enable E, enabled S, con C, tar T, resets R, idle I then J, pm P":
+; what the brick wrote and what the controller says back: on or not, its settings, its
+; LPSS reset, its own sleep in D0 when woken and at the end, and its PCI sleep state.
+tpd_detail2:
+        lea rdi, [tpd_text]
+        lea rsi, [tpd_e1]
+        mov ecx, tpd_e1_n
+        mov edx, [tpd_en]
+        call tpd_lab
+        lea rsi, [tpd_e2]
+        mov ecx, tpd_e2_n
+        mov edx, [tpd_enst]
+        call tpd_lab
+        lea rsi, [tpd_e3]
+        mov ecx, tpd_e3_n
+        mov edx, [tpd_con]
+        call tpd_lab
+        lea rsi, [tpd_e4]
+        mov ecx, tpd_e4_n
+        mov edx, [tpd_tar]
+        call tpd_lab
+        lea rsi, [tpd_e5]
+        mov ecx, tpd_e5_n
+        mov edx, [tpd_rst]
+        call tpd_lab
+        lea rsi, [tpd_e6]
+        mov ecx, tpd_e6_n
+        mov edx, [tpd_idl0]
+        call tpd_lab
+        lea rsi, [tpd_e7]
+        mov ecx, tpd_e7_n
+        mov edx, [tpd_idl1]
+        call tpd_lab
+        lea rsi, [tpd_e8]
+        mov ecx, tpd_e8_n
+        mov edx, [tpd_pmv]
         call tpd_lab
         jmp tpd_end
 
@@ -1957,6 +2037,15 @@ tpd_key:
         mov dword [tpd_got], 12
         mov dword [tpd_clk], 0x80000001
         call tpd_detail
+        mov dword [tpd_en], 1
+        mov dword [tpd_enst], 0
+        mov dword [tpd_con], 0x65
+        mov dword [tpd_tar], 0x2C
+        mov dword [tpd_rst], 7
+        mov dword [tpd_idl0], 4
+        mov dword [tpd_idl1], 0
+        mov dword [tpd_pmv], 8
+        call tpd_detail2
         lea rbx, [tpd_fake]
 .f:     mov rsi, rbx
         lea rdi, [tpd_in]
@@ -2056,6 +2145,22 @@ tpd_d5:    db ", queues "
 tpd_d5_n   equ $ - tpd_d5
 tpd_d6:    db " bytes, clock "
 tpd_d6_n   equ $ - tpd_d6
+tpd_e1:    db "touchpad: enable "
+tpd_e1_n   equ $ - tpd_e1
+tpd_e2:    db ", enabled "
+tpd_e2_n   equ $ - tpd_e2
+tpd_e3:    db ", con "
+tpd_e3_n   equ $ - tpd_e3
+tpd_e4:    db ", tar "
+tpd_e4_n   equ $ - tpd_e4
+tpd_e5:    db ", resets "
+tpd_e5_n   equ $ - tpd_e5
+tpd_e6:    db ", idle "
+tpd_e6_n   equ $ - tpd_e6
+tpd_e7:    db " then "
+tpd_e7_n   equ $ - tpd_e7
+tpd_e8:    db ", pm "
+tpd_e8_n   equ $ - tpd_e8
 tpd_failm: db "touchpad: stopped at step "
 tpd_failm_n equ $ - tpd_failm
 tpd_placem: db "its I2C controller had no address, so it gets "
@@ -2094,11 +2199,19 @@ tpd_stat:  resd 1               ; its status,
 tpd_flr:   resd 1               ; its queues,
 tpd_got:   resd 1               ; and the bytes that came
 tpd_clk:   resd 1               ; the LPSS clock register when the brick stopped
+tpd_en:    resd 1               ; the last transfer: its enable register,
+tpd_enst:  resd 1               ; whether the controller says it is on,
+tpd_con:   resd 1               ; its settings,
+tpd_tar:   resd 1               ; and the address
+tpd_rst:   resd 1               ; when the brick stopped: the LPSS reset register,
+tpd_idl1:  resd 1               ; the sleep in D0,
+tpd_pmv:   resd 1               ; and the PCI sleep state (PMCSR)
+tpd_idl0:  resd 1               ; the sleep in D0 when the controller was last woken
 tpd_grp:   resd 1               ; our pin's group * 4
 tpd_bit:   resd 1               ; and its bit in the group
 tpd_desc:  resb 32              ; the pad's HID descriptor
 tpd_out:   resb 48              ; bytes to send
-tpd_text:  resb 128
+tpd_text:  resb 160
 tpd_lay:                        ; the parser's: cleared before each descriptor
 tpd_off:   resw 25              ; each finger's confidence, tip, contact, x, y: first bit,
 tpd_siz:   resb 25              ; and bits

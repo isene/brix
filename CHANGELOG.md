@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.255 (2026-12-18)
+
+- On the Dell the touchpad's I2C controller never started a transfer: it showed
+  no start on the wires, no abort and empty queues. The brick now waits until the
+  controller says it is on before it sends the first command, as Linux does.
+- If the controller sleeps in its own D0 sleep (the LPSS register at 0x24C, bit
+  2), the brick wakes it and waits while it is busy.
+- A failed transfer gets a third log line: the enable register and what the
+  controller says back, its settings, its address, the LPSS reset register, the
+  D0 sleep when woken and at the end, and the PCI sleep state. `make test` checks
+  the line's form.
+
 ## 0.0.254 (2026-12-18)
 
 - The touchpad brick stopped on the Dell at step 5: reading the pad's descriptor
