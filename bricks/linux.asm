@@ -163,8 +163,11 @@ FT_TIMER equ 17                 ; timerfd: F_POS when it fires next (ms, 0 for n
                                 ; F_B how often after that, F_A its clock
 FT_DSP   equ 18                 ; /dev/dsp: the sound card
 FT_PROC  equ 19                 ; a /proc file, written at each read (F_A: which one)
-FT_LAST  equ 19
-FT_DUP   equ 20                 ; only in the /dev list: /dev/stdin, stdout, stderr (+ 256 * the fd)
+FT_FUSED equ 20                 ; /dev/fuse: a program that serves a folder (F_A: its connection)
+FT_FUSE  equ 21                 ; a file or folder such a program serves (F_A: its node,
+                                ; F_B: the connection)
+FT_LAST  equ 21
+FT_DUP   equ 22                 ; only in the /dev list: /dev/stdin, stdout, stderr (+ 256 * the fd)
 SD_BUF   equ 4096               ; a sound buffer: 1024 stereo 16-bit samples, 21 ms at 48 kHz
 
 ; FPSAVE / FPLOAD mem: a program's x87, SSE and AVX registers, with XSAVE when the CPU
@@ -2218,6 +2221,8 @@ lx_calls:                       ; the Linux system calls answered here
         LXSYS 74, lx_zero      ; fsync: on the disk within a second; waiting for each
         LXSYS 75, lx_zero      ; fdatasync: would make gluon's database write it all again
         LXSYS 162, lx_sync     ; sync
+        LXSYS 165, lx_mount, 2 ; mount: a FUSE program's folder
+        LXSYS 166, lx_umount, 1        ; umount2
         LXSYS 306, lx_sync     ; syncfs
         LXSYS 80, lx_chdir, 1
         LXSYS 81, lx_zero      ; fchdir
@@ -3136,7 +3141,10 @@ lx_end: push rbx
         cmp r13d, LX_FDS
         jb .f
         pop qword [lx_ending]
-        mov rdi, rbx
+        cmp dword [lx_fusen], 0
+        je .nofu
+        call fuse_gone          ; a question it had out with a FUSE program
+.nofu:  mov rdi, rbx
         call lx_wipe
         mov rdi, [rbx + P_SECF] ; its seccomp filters
         mov qword [rbx + P_SECF], 0
@@ -5771,6 +5779,10 @@ lx_fput:
         je sd_queue             ; what is left plays
         cmp eax, FT_EPOLL
         je .ep
+        cmp eax, FT_FUSE
+        je fuse_fclose
+        cmp eax, FT_FUSED
+        je fuse_dclose
 .r:     ret
 .ep:    mov byte [lx_epuse + rcx], 0    ; its set is free again
         ret
@@ -6123,7 +6135,13 @@ lx_find:
 .nofd:  cmp dword [lx_aln], 0
         je .noal
         call lx_alias
-.noal:  lea rbx, [lx_files]
+.noal:  cmp dword [lx_fusen], 0 ; a FUSE program's folder is asked of that program
+        je .mem
+        call fuse_find
+        jnc .mem
+        pop rbx
+        ret
+.mem:   lea rbx, [lx_files]
 .look:  cmp qword [rbx], 0
         je .none
         lea rsi, [lx_pbuf]
@@ -6316,10 +6334,12 @@ lx_alread:
 lx_open:                        ; open(path, flags, mode)
         mov [lx_omode], edx
         push rsi
-        call lx_find
+        call lx_findf
         pop rsi
         test rax, rax
         jz .none
+        cmp rax, lx_fent
+        je fuse_open
         mov ecx, esi            ; O_CREAT with O_EXCL: the file must not be there yet
         and ecx, 0xC0
         cmp ecx, 0xC0
@@ -6426,7 +6446,9 @@ lx_open:                        ; open(path, flags, mode)
         jne .mk2
         cmp byte [lx_sdon], 0
         je lx_enodev            ; no sound card
-.mk2:   cmp al, FT_PROC
+.mk2:   cmp eax, FT_FUSED
+        je fuse_dopen
+        cmp al, FT_PROC
         je .proc
         cmp eax, 256            ; /dev/zero: FT_RAND + 256
         jae .proc
@@ -6656,7 +6678,14 @@ lx_rename:                      ; rename(old, new): files only
 ; lx_mkent: a new file or folder (mode eax) named lx_pbuf, in a folder that
 ; exists. rax = its entry, 0 when the folder is missing, -28 when memory is full.
 lx_mkent:
-        cmp byte [lx_notdir], 0 ; "file/": that file is no folder
+        cmp dword [lx_fusen], 0
+        je .own
+        push rax
+        call fuse_under         ; nothing new in a FUSE program's folder, in this slice
+        test rax, rax
+        pop rax
+        jnz fuse_erofs
+.own:   cmp byte [lx_notdir], 0 ; "file/": that file is no folder
         jne lx_enotdir
         cmp byte [lx_slash], 0  ; "new/" can only be a new folder
         je .mk
@@ -6980,12 +7009,19 @@ lx_atpath:
         call lx_fd
         test rax, rax
         jz .badf
-        cmp dword [rax + F_TYPE], FT_FILE
+        cmp dword [rax + F_TYPE], FT_FUSE
+        jne .mem
+        mov rcx, [rax + F_FPATH]        ; a FUSE folder kept its path
+        test rcx, rcx
+        jz .notdir
+        jmp .have
+.mem:   cmp dword [rax + F_TYPE], FT_FILE
         jne .notdir
         mov rcx, [rax + F_A]
         cmp dword [rcx + 16], DIR
         jne .notdir
         add rcx, 24             ; the folder's path
+.have:
         mov rax, [lx_cur]
         mov r9d, [rax + P_RLEN]
         test r9d, r9d
@@ -7221,7 +7257,7 @@ lx_prlimit:                     ; prlimit64(pid, what, new, old): no limits but 
 
 lx_stat:                        ; stat(path, buf)
         push rsi
-        call lx_find
+        call lx_findf
         pop rsi
         test rax, rax
         jz .pts
@@ -7252,6 +7288,8 @@ lx_fstat:                       ; fstat(fd, buf)
         jz lx_ebadf
         xor edx, edx
         mov ecx, [rax + F_TYPE]
+        cmp ecx, FT_FUSE
+        je fuse_fstat
         cmp ecx, FT_FILE
         jne .dev
         mov rdx, [rax + F_A]
@@ -7292,7 +7330,11 @@ lx_fstat:                       ; fstat(fd, buf)
         pop qword [rsi + 40]    ; st_rdev: which terminal, for tty
         ret
 lx_fill:                        ; rdx = the entry (0: eax = the mode), rsi = struct stat
-        mov rdi, rsi
+        cmp rdx, lx_fent        ; a FUSE program's file: all it said is in lx_fattr
+        jne .own
+        lea rdx, [lx_fattr]
+        jmp fuse_stat
+.own:   mov rdi, rsi
         mov ecx, 144 / 8
         mov r8d, eax
         xor eax, eax
@@ -7327,7 +7369,7 @@ lx_fill:                        ; rdx = the entry (0: eax = the mode), rsi = str
 
 lx_access:                      ; access(path, mode)
         push rsi
-        call lx_find
+        call lx_findf
         pop rsi
         test rax, rax
         jz lx_enoent
@@ -7342,6 +7384,8 @@ lx_lseek:                       ; lseek(fd, offset, whence)
         call lx_fd
         test rax, rax
         jz lx_ebadf
+        cmp dword [rax + F_TYPE], FT_FUSE
+        je .fuse
         cmp dword [rax + F_TYPE], FT_FILE
         jne .pipe
         mov rcx, [rax + F_A]
@@ -7351,6 +7395,13 @@ lx_lseek:                       ; lseek(fd, offset, whence)
         cmp edx, 2
         jne lx_einval
         add rsi, [rcx + 8]
+        jmp .set
+.fuse:  cmp edx, 1
+        jb .set
+        je .cur
+        cmp edx, 2
+        jne lx_einval
+        add rsi, [rax + F_FSIZE]
         jmp .set
 .cur:   add rsi, [rax + F_POS]
 .set:   test rsi, rsi
@@ -7377,6 +7428,8 @@ lx_getdents:
         call lx_fd
         test rax, rax
         jz lx_ebadf
+        cmp dword [rax + F_TYPE], FT_FUSE
+        je fuse_dents
         cmp dword [rax + F_TYPE], FT_FILE
         jne lx_enotdir
         mov rcx, [rax + F_A]
@@ -7642,7 +7695,7 @@ lx_getcwd:                      ; getcwd(buf, size): past the chroot folder, if 
         ret
 
 lx_chdir:                       ; chdir(path)
-        call lx_find
+        call lx_findf
         test rax, rax
         jz lx_enoent
         cmp dword [rax + 16], DIR
@@ -7673,6 +7726,7 @@ lx_read:                        ; read(fd, buf, n)
 lx_rtab: dq lx_ebadf, lx_ttyread, lx_fread, lx_piperead, lx_ebadf, lx_sockread
         dq lx_einval, lx_ptmread, lx_ptsread, lx_zero, lx_kbdread, lx_zero, lx_sigread, lx_einval
         dq lx_evread, lx_einval, lx_randread, lx_timread, lx_einval, lx_procread
+        dq lx_fusedread, lx_fuseread
 
 lx_write:                       ; write(fd, buf, n)
         xor r8d, r8d
@@ -7685,6 +7739,7 @@ lx_write:                       ; write(fd, buf, n)
 lx_wtab: dq lx_ebadf, lx_ttywrite, lx_fwrite, lx_ebadf, lx_pipewrite, lx_sockwrite
         dq lx_einval, lx_ptywrite, lx_ptywrite, lx_einval, lx_count, lx_count, lx_einval, lx_einval
         dq lx_evwrite, lx_einval, lx_count, lx_einval, lx_dspwrite, lx_procwrite
+        dq lx_fusedwrite, fuse_erofs
 lx_count:
         mov rax, rdx
         ret
@@ -7698,6 +7753,8 @@ lx_pio: call lx_fd
         test rax, rax
         jz lx_ebadf
         mov ecx, [rax + F_TYPE]
+        cmp ecx, FT_FUSE
+        je fuse_pio
         cmp ecx, FT_FILE
         je .ok
         cmp ecx, FT_PROC
@@ -7722,6 +7779,8 @@ lx_writev:                      ; writev(fd, iov, count)
         call lx_fd              ; a packet socket sends the buffers as one packet
         test rax, rax
         jz .v0
+        cmp dword [rax + F_TYPE], FT_FUSED
+        je lx_fusedwv           ; and a FUSE program its answer as one
         cmp dword [rax + F_TYPE], FT_SOCK
         jne .v0
         cmp dword [rax + F_PKT], 0
@@ -8506,6 +8565,1017 @@ lx_fread:                       ; a built-in file: rax = it, rsi = buf, rdx = n
         rep movsb
         ret
 .dir:   mov rax, -21            ; EISDIR
+        ret
+
+; ---- FUSE: a folder whose files a program serves ----
+; A program opens /dev/fuse and mounts that file on a folder (mount with "fd=N" in
+; its options). From then on a path in that folder is asked of the program: each
+; question is a message it reads from /dev/fuse, each answer one it writes back, as
+; on Linux (protocol 7.18, which fuse2fs asks for). fuse2fs serves an ext4 disk so.
+; One question is out at a time per connection; a program that asks waits its turn.
+; The answer lands in the connection's own buffer, and the asker copies it out once
+; it runs again, since only the running program's memory is mapped.
+; This slice reads only: open for reading, read, pread, stat, fstat, lseek, getdents64
+; and paths from an open folder. A write gets EROFS, mmap EINVAL, and execve finds no
+; file there. Links inside are not followed.
+LX_FUSES   equ 2                ; connections at once
+LX_FPATHS  equ 32               ; open FUSE folders that keep their path, for openat
+FUSE_CH    equ 62               ; the channel number all of this sleeps and wakes on
+FUSE_MAXIO equ 0x20000          ; the most one read brings
+FUSE_MINOR equ 18
+FC_STATE   equ 0                ; dd: 0 free, 1 open, 2 mounted with INIT not yet answered,
+                                ; 3 serving, 4 unmounted (the program's read gets ENODEV)
+FC_GEN     equ 4                ; dd: counts the opens of this slot; a file opened through
+                                ; an older one gets ENOTCONN
+FC_OWNER   equ 8                ; dq: the program whose question is out, 0 for none
+FC_REQN    equ 16               ; dd: bytes of question the serving program has not read
+FC_DONE    equ 20               ; dd: 1 once the answer is in
+FC_REPN    equ 24               ; dd: the answer's length
+FC_PLEN    equ 28               ; dd: the folder's path length
+FC_UNIQ    equ 32               ; dq: the question's number (even; a close has 1)
+FC_RELH    equ 40               ; dd: closes not yet told: the first,
+FC_RELT    equ 44               ; dd: and one past the last
+FC_PATH    equ 48               ; 208 bytes: the folder it is mounted on
+FC_REL     equ 256              ; 64 closes: dq the handle, dq the node (bit 63: a folder)
+FC_REQ     equ FC_REL + 64 * 16 ; the question
+FC_REP     equ FC_REQ + 4096    ; the answer
+FC_SIZE    equ FC_REP + FUSE_MAXIO + 4096
+F_FH       equ 48               ; an FT_FUSE file: dq the serving program's handle for it
+F_FGEN     equ 56               ; dd: FC_GEN when it was opened
+F_FDIR     equ 60               ; dd: 1 for a folder
+F_FPATH    equ 64               ; dq: a folder's path in lx_fpaths, 0 for none
+F_FSIZE    equ 72               ; dq: its size when opened, for lseek from the end
+
+fuse_dopen:                     ; open("/dev/fuse"): a connection of its own. esi = flags
+        mov rax, [lx_cur]
+        cmp dword [rax + P_UID], 0
+        jne lx_eperm
+        lea rcx, [lx_fuses]
+        mov edx, LX_FUSES
+.f:     cmp dword [rcx + FC_STATE], 0
+        je .got
+        add rcx, FC_SIZE
+        dec edx
+        jnz .f
+        jmp lx_enfile
+.got:   mov eax, FT_FUSED
+        call lx_fnew
+        test rax, rax
+        jz lx_enfile
+        mov [rax + F_A], rcx
+        mov dword [rcx + FC_STATE], 1
+        inc dword [rcx + FC_GEN]
+        xor edx, edx
+        mov [rcx + FC_OWNER], rdx
+        mov [rcx + FC_REQN], edx
+        mov [rcx + FC_DONE], edx
+        mov [rcx + FC_RELH], rdx        ; and FC_RELT
+        jmp lx_install
+
+fuse_dclose:                    ; lx_fput: the serving program closed /dev/fuse (rcx: its
+        mov eax, [rcx + FC_STATE]       ; connection). Whoever waits gets ENOTCONN
+        sub eax, 2
+        cmp eax, 1
+        ja .nm
+        dec dword [lx_fusen]
+.nm:    xor eax, eax
+        mov [rcx + FC_STATE], eax
+        mov [rcx + FC_OWNER], rax
+        mov [rcx + FC_REQN], eax
+        mov eax, FUSE_CH
+        jmp lx_wakek
+
+lx_mount:                       ; mount(source, folder, type, flags, options): only a
+        mov rax, [lx_cur]       ; FUSE program's, which names its /dev/fuse as fd=N
+        cmp dword [rax + P_UID], 0
+        jne lx_eperm
+        cmp r8, 4096
+        jb lx_enodev
+        UPTR r8, lx_efault
+        push rbx
+        push r12
+        mov r12, rsi
+        mov rbx, r8
+        mov ecx, 512
+        mov al, ','
+.o:     cmp al, ','             ; al = the byte before: an option starts here
+        jne .nx
+        cmp word [rbx], "fd"
+        jne .nx
+        cmp byte [rbx + 2], '='
+        je .fd
+.nx:    mov al, [rbx]
+        inc rbx
+        test al, al
+        jz .nodev
+        dec ecx
+        jnz .o
+.nodev: mov rax, -19            ; ENODEV: no such kind of file system
+        jmp .out
+.fd:    add rbx, 3
+        xor edi, edi
+.d:     movzx eax, byte [rbx]
+        sub eax, '0'
+        cmp eax, 9
+        ja .dd
+        imul edi, edi, 10
+        add edi, eax
+        inc rbx
+        cmp edi, LX_FDS
+        jb .d
+        jmp .inval
+.dd:    call lx_fd
+        test rax, rax
+        jz .inval
+        cmp dword [rax + F_TYPE], FT_FUSED
+        jne .inval
+        mov rbx, [rax + F_A]
+        cmp dword [rbx + FC_STATE], 1
+        jne .inval
+        mov rdi, r12
+        call lx_find
+        test rax, rax
+        jz .noent
+        cmp dword [rax + 16], DIR
+        jne .notdir
+        xor ecx, ecx
+.l:     mov al, [lx_pbuf + rcx]
+        mov [rbx + FC_PATH + rcx], al
+        test al, al
+        jz .le
+        inc ecx
+        cmp ecx, 200
+        jb .l
+        mov rax, -36            ; ENAMETOOLONG
+        jmp .out
+.le:    cmp ecx, 2              ; not on /
+        jb .inval
+        mov [rbx + FC_PLEN], ecx
+        lea rdi, [rbx + FC_REQ] ; the first question: which protocol?
+        mov dword [rdi], 56
+        mov dword [rdi + 4], 26         ; INIT
+        mov qword [rdi + 8], 2
+        xor eax, eax
+        mov [rdi + 16], rax
+        mov [rdi + 24], rax
+        mov [rdi + 32], rax
+        mov dword [rdi + 40], 7
+        mov dword [rdi + 44], FUSE_MINOR
+        mov dword [rdi + 48], FUSE_MAXIO        ; read ahead
+        mov [rdi + 52], eax             ; no extras
+        mov qword [rbx + FC_UNIQ], 2
+        mov dword [rbx + FC_REQN], 56
+        mov dword [rbx + FC_STATE], 2
+        inc dword [lx_fusen]
+        mov eax, FUSE_CH
+        call lx_wakek
+        xor eax, eax
+.out:   pop r12
+        pop rbx
+        ret
+.inval: mov rax, -22
+        jmp .out
+.noent: mov rax, -2
+        jmp .out
+.notdir: mov rax, -20
+        jmp .out
+
+lx_umount:                      ; umount2(folder, flags): the serving program's next read
+        mov rax, [lx_cur]       ; gets ENODEV, and it ends in good order
+        cmp dword [rax + P_UID], 0
+        jne lx_eperm
+        call lx_find            ; leaves the whole path in lx_pbuf
+        call fuse_under
+        test rax, rax
+        jz .old
+        cmp byte [lx_pbuf + rcx], 0
+        jne lx_einval           ; a path inside it
+        mov dword [rax + FC_STATE], 4
+        dec dword [lx_fusen]
+        mov eax, FUSE_CH
+        call lx_wakek
+        xor eax, eax
+        ret
+.old:   lea rax, [lx_fuses]     ; libfuse closes /dev/fuse, which unmounts here, and
+        mov edx, LX_FUSES       ; then unmounts: that is no error, once
+.oc:    cmp dword [rax + FC_STATE], 0
+        jne .on
+        mov ecx, [rax + FC_PLEN]
+        test ecx, ecx
+        jz .on
+        lea rsi, [rax + FC_PATH]
+        lea rdi, [lx_pbuf]
+        inc ecx                 ; with its 0
+        repe cmpsb
+        jne .on
+        mov dword [rax + FC_PLEN], 0
+        xor eax, eax
+        ret
+.on:    add rax, FC_SIZE
+        dec edx
+        jnz .oc
+        jmp lx_einval
+
+; fuse_under: rax = the connection whose folder lx_pbuf is or is in, ecx = that
+; folder's path length; or rax = 0. Changes rsi rdi r8.
+fuse_under:
+        lea rax, [lx_fuses]
+        mov r8d, LX_FUSES
+.c:     mov ecx, [rax + FC_STATE]
+        sub ecx, 2
+        cmp ecx, 1
+        ja .n
+        mov ecx, [rax + FC_PLEN]
+        lea rsi, [rax + FC_PATH]
+        lea rdi, [lx_pbuf]
+        repe cmpsb
+        jne .n
+        cmp byte [rdi], 0
+        je .y
+        cmp byte [rdi], '/'
+        je .y
+.n:     add rax, FC_SIZE
+        dec r8d
+        jnz .c
+        xor eax, eax
+        ret
+.y:     mov ecx, [rax + FC_PLEN]
+        ret
+
+; fuse_begin: r12 = a connection, edx = its FC_GEN when the caller's file was opened.
+; Waits for this program's turn to ask. CF set and rax = ENOTCONN when the program
+; that served it is gone. After a wait only rbx, rbp and r12 to r15 are as before.
+fuse_begin:
+        push rdx
+.w:     mov eax, [rsp]
+        cmp eax, [r12 + FC_GEN]
+        jne .gone
+        mov eax, [r12 + FC_STATE]
+        cmp eax, 2
+        je .wait                ; INIT is not answered yet
+        cmp eax, 3
+        jne .gone
+        cmp qword [r12 + FC_OWNER], 0
+        jne .wait
+        mov rax, [lx_cur]
+        mov [r12 + FC_OWNER], rax
+        pop rdx
+        clc
+        ret
+.wait:  mov eax, FUSE_CH
+        call lx_sleepch
+        jmp .w
+.gone:  pop rdx
+        mov rax, -107
+        stc
+        ret
+
+; fuse_hdr: a question's first 40 bytes. edi = what is asked, rsi = of which node,
+; edx = the question's whole length. rdi = where its own part goes.
+fuse_hdr:
+        lea rax, [r12 + FC_REQ]
+        mov [rax], edx
+        mov [rax + 4], edi
+        mov [rax + 16], rsi
+        mov rcx, [lx_cur]
+        mov edx, [rcx + P_UID]
+        mov [rax + 24], edx
+        mov edx, [rcx + P_GID]
+        mov [rax + 28], edx
+        mov edx, [rcx + P_TGID]
+        mov [rax + 32], edx
+        mov dword [rax + 36], 0
+        lea rdi, [rax + 40]
+        ret
+
+; fuse_send: the question at FC_REQ goes to the serving program; wait for the answer.
+; rax = 0 with the answer at FC_REP (its own part from FC_REP + 16), or the error;
+; the flags say which (js).
+fuse_send:
+        add qword [r12 + FC_UNIQ], 2
+        mov rax, [r12 + FC_UNIQ]
+        mov [r12 + FC_REQ + 8], rax
+        mov dword [r12 + FC_DONE], 0
+        mov eax, [r12 + FC_REQ]
+        mov [r12 + FC_REQN], eax
+        mov eax, FUSE_CH
+        call lx_wakek
+.w:     mov rax, [lx_cur]
+        cmp [r12 + FC_OWNER], rax
+        jne .gone               ; the serving program ended
+        cmp dword [r12 + FC_DONE], 0
+        jne .got
+        mov eax, FUSE_CH
+        call lx_sleepch
+        jmp .w
+.got:   movsxd rax, dword [r12 + FC_REP + 4]
+        test rax, rax
+        ret
+.gone:  mov rax, -107
+        test rax, rax
+        ret
+
+fuse_end:                       ; the next program's turn. Keeps rax.
+        push rax
+        mov rax, [lx_cur]
+        cmp [r12 + FC_OWNER], rax
+        jne .r
+        mov qword [r12 + FC_OWNER], 0
+        mov eax, FUSE_CH
+        call lx_wakek
+.r:     pop rax
+        ret
+
+; fuse_gone: rbx = a program that ended. A question of its is taken back.
+fuse_gone:
+        lea rax, [lx_fuses]
+        mov ecx, LX_FUSES
+.c:     cmp [rax + FC_OWNER], rbx
+        jne .n
+        mov qword [rax + FC_OWNER], 0
+        mov dword [rax + FC_REQN], 0
+        mov eax, FUSE_CH
+        jmp lx_wakek
+.n:     add rax, FC_SIZE
+        dec ecx
+        jnz .c
+        ret
+
+; The serving program reads the next question: rax = its /dev/fuse, rsi = buf, rdx = n.
+lx_fusedread:
+        push rbx
+        push r12
+        push r13
+        push r14
+        mov rbx, rax
+        mov r12, [rax + F_A]
+        mov r13, rsi
+        mov r14, rdx
+        UPTR rsi, .fault
+        lea rax, [rsi + rdx]
+        cmp rax, [lx_utop]
+        ja .fault
+.again: cmp dword [r12 + FC_STATE], 4
+        je .nodev
+        mov ecx, [r12 + FC_REQN]
+        test ecx, ecx
+        jnz .req
+        mov eax, [r12 + FC_RELH]
+        cmp eax, [r12 + FC_RELT]
+        jne .rel
+        mov rax, -11
+        test dword [rbx + F_FLAGS], 0x800
+        jnz .out
+        call lx_sigready        ; a signal ends the wait: libfuse leaves its loop so
+        mov rax, -4
+        jnz .out
+        mov eax, FUSE_CH
+        call lx_sleepch
+        jmp .again
+.req:   mov rax, -22
+        cmp r14, rcx
+        jb .out
+        lea rsi, [r12 + FC_REQ]
+        mov rdi, r13
+        mov eax, ecx
+        rep movsb
+        mov dword [r12 + FC_REQN], 0
+        jmp .out
+.rel:   mov rax, -22            ; a file was closed: RELEASE, made here
+        cmp r14, 64
+        jb .out
+        mov eax, [r12 + FC_RELH]
+        inc dword [r12 + FC_RELH]
+        and eax, 63
+        shl eax, 4
+        lea rsi, [r12 + FC_REL + rax]
+        mov rdi, r13
+        mov ecx, 8
+        xor eax, eax
+        rep stosq
+        mov dword [r13], 64
+        mov rax, [rsi + 8]
+        btr rax, 63
+        mov [r13 + 16], rax
+        mov eax, 18             ; RELEASE
+        mov ecx, 29             ; RELEASEDIR
+        cmovc eax, ecx
+        mov [r13 + 4], eax
+        mov qword [r13 + 8], 1  ; its answer is dropped
+        mov rax, [rsi]
+        mov [r13 + 40], rax
+        mov eax, 64
+.out:   pop r14
+        pop r13
+        pop r12
+        pop rbx
+        ret
+.nodev: mov rax, -19
+        jmp .out
+.fault: mov rax, -14
+        jmp .out
+
+lx_fusedwrite:                  ; write(fd, buf, n): one answer in one piece
+        push rdx
+        push rsi
+        mov rsi, rsp
+        mov edx, 1
+        call lx_fusedwv
+        add rsp, 16
+        ret
+; lx_fusedwv: rax = /dev/fuse, rsi = an iovec, rdx = how many (libfuse writes an
+; answer's 16 bytes and its data as two). An answer nobody waits for is dropped.
+lx_fusedwv:
+        push rbx
+        push r12
+        push r13
+        push r14
+        mov r12, [rax + F_A]
+        mov rbx, rsi
+        mov r13, rdx
+        test rdx, rdx
+        jz .inval
+        cmp rdx, 16
+        ja .inval
+        xor r14d, r14d          ; the whole length
+        mov rcx, rdx
+.t:     mov rax, [rsi]
+        mov rdx, [rsi + 8]
+        cmp rdx, FUSE_MAXIO + 4096
+        ja .inval
+        UPTR rax, .fault
+        add rax, rdx
+        cmp rax, [lx_utop]
+        ja .fault
+        add r14, rdx
+        add rsi, 16
+        dec rcx
+        jnz .t
+        cmp r14, FUSE_MAXIO + 4096
+        ja .inval
+        cmp qword [rbx + 8], 16
+        jb .inval
+        mov rsi, [rbx]
+        cmp [rsi], r14d         ; it says its own length
+        jne .inval
+        mov rax, [rsi + 8]      ; which question it answers
+        cmp rax, [r12 + FC_UNIQ]
+        jne .drop
+        mov ecx, [r12 + FC_STATE]
+        cmp ecx, 2
+        je .take                ; INIT's
+        cmp ecx, 3
+        jne .drop
+        cmp qword [r12 + FC_OWNER], 0
+        je .drop
+        cmp dword [r12 + FC_DONE], 0
+        jne .drop
+        cmp dword [r12 + FC_REQN], 0
+        jne .drop
+.take:  lea rdi, [r12 + FC_REP]
+.cp:    mov rsi, [rbx]
+        mov rcx, [rbx + 8]
+        rep movsb
+        add rbx, 16
+        dec r13
+        jnz .cp
+        mov [r12 + FC_REPN], r14d
+        cmp dword [r12 + FC_STATE], 2
+        jne .ans
+        mov dword [r12 + FC_STATE], 3
+        cmp dword [r12 + FC_REP + 4], 0
+        je .wk
+        mov dword [r12 + FC_STATE], 4   ; it refused: no mount
+        dec dword [lx_fusen]
+        jmp .wk
+.ans:   mov dword [r12 + FC_DONE], 1
+.wk:    mov eax, FUSE_CH
+        call lx_wakek
+.drop:  mov rax, r14
+.out:   pop r14
+        pop r13
+        pop r12
+        pop rbx
+        ret
+.inval: mov rax, -22
+        jmp .out
+.fault: mov rax, -14
+        jmp .out
+
+; lx_findf: lx_find for a caller that knows what lx_fent is: the entry lx_find hands
+; back for a path in a FUSE program's folder. It is good until the caller next waits,
+; with the node in lx_fnode and all the program said of it in lx_fattr. Any other
+; caller of lx_find finds nothing there.
+lx_findf:
+        mov byte [lx_fuseok], 1
+        call lx_find
+        mov byte [lx_fuseok], 0
+        ret
+
+; fuse_find: for lx_find, with the whole path in lx_pbuf. CF clear: the path is in no
+; FUSE folder. CF set: rax = lx_fent, or 0. Asks the serving program for each part of
+; the path, so it waits; lx_pbuf is as before on the way out.
+fuse_find:
+        movzx edx, byte [lx_fuseok]
+        mov byte [lx_fuseok], 0
+        call fuse_under
+        test rax, rax
+        jnz .in
+        clc
+        ret
+.in:    test edx, edx
+        jnz .yes
+        xor eax, eax
+        stc
+        ret
+.yes:   push rbx
+        push rbp
+        push r12
+        push r13
+        push r14
+        push r15
+        sub rsp, 256
+        movzx ebx, byte [lx_slash]      ; bl: the path ended in /, bh: and names no folder
+        mov r12, rax
+        mov r13d, [rax + FC_GEN]
+        mov r14, rsp
+        add r14, rcx            ; what comes after the folder: "" or "/a/b"
+        lea rsi, [lx_pbuf]
+        mov rdi, rsp
+        mov ecx, 32
+        rep movsq
+        mov edx, r13d
+        call fuse_begin
+        jc .fail
+        mov r15d, 1             ; the top folder's node
+        cmp byte [r14], 0
+        jne .walk
+        mov edi, 3              ; GETATTR
+        mov rsi, r15
+        mov edx, 56
+        call fuse_hdr
+        xor eax, eax
+        mov [rdi], rax
+        mov [rdi + 8], rax
+        call fuse_send
+        js .nf
+        lea rsi, [r12 + FC_REP + 32]
+        jmp .attr
+.walk:  inc r14
+        xor ebp, ebp
+.nl:    mov al, [r14 + rbp]
+        test al, al
+        jz .ne
+        cmp al, '/'
+        je .ne
+        inc ebp
+        jmp .nl
+.ne:    test ebp, ebp
+        jz .nf
+        mov edi, 1              ; LOOKUP
+        mov rsi, r15
+        lea edx, [rbp + 41]
+        call fuse_hdr
+        mov rsi, r14
+        mov ecx, ebp
+        rep movsb
+        mov byte [rdi], 0
+        call fuse_send
+        js .nf
+        mov r15, [r12 + FC_REP + 16]
+        test r15, r15
+        jz .nf                  ; "not there", said the kind way
+        add r14, rbp
+        cmp byte [r14], 0
+        jne .walk
+        lea rsi, [r12 + FC_REP + 56]
+.attr:  lea rdi, [lx_fattr]
+        mov ecx, 11
+        rep movsq
+        call fuse_end
+        lea rdi, [lx_fent]
+        xor eax, eax
+        mov [rdi], rax
+        mov rax, [lx_fattr + 8]
+        mov [rdi + 8], rax      ; its size
+        mov eax, [lx_fattr + 60]
+        mov ecx, eax
+        and ecx, 0xF000
+        cmp ecx, 0x4000
+        jne .nd
+        mov eax, DIR            ; a folder, the way the rest of this brick asks
+        jmp .md
+.nd:    test bl, bl             ; "file/" names a folder only
+        jz .dv
+        mov bh, 1
+        jmp .fail
+.dv:    cmp eax, DEV
+        jne .md
+        dec eax                 ; never one of the brick's own devices
+.md:    mov [rdi + 16], eax
+        mov dword [rdi + 20], 0
+        add rdi, 24
+        mov rsi, rsp
+        mov ecx, 32
+        rep movsq
+        mov [lx_fnode], r15
+        mov [lx_fconn], r12
+        mov [lx_fgen], r13d
+        lea rax, [lx_fent]
+        jmp .back
+.nf:    call fuse_end
+.fail:  xor eax, eax
+.back:  mov [lx_slash], bx      ; and lx_notdir, as lx_find leaves them
+        mov rsi, rsp
+        lea rdi, [lx_pbuf]
+        mov ecx, 32
+        rep movsq
+        add rsp, 256
+        pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbp
+        pop rbx
+        stc
+        ret
+
+; fuse_stat: rdx = what a FUSE program said of a file, rsi = struct stat.
+fuse_stat:
+        mov rdi, rsi
+        mov ecx, 144 / 8
+        xor eax, eax
+        rep stosq
+        mov qword [rsi], 0x30   ; a device number of its own
+        mov rax, [rdx]
+        mov [rsi + 8], rax      ; inode
+        mov eax, [rdx + 64]
+        mov [rsi + 16], rax     ; links
+        mov eax, [rdx + 60]
+        mov [rsi + 24], eax     ; mode
+        mov rax, [rdx + 68]
+        mov [rsi + 28], rax     ; owner and group
+        mov eax, [rdx + 76]
+        mov [rsi + 40], rax     ; rdev
+        mov rax, [rdx + 8]
+        mov [rsi + 48], rax     ; size
+        mov eax, [rdx + 80]
+        mov ecx, 4096
+        test eax, eax
+        cmovz eax, ecx
+        mov [rsi + 56], rax     ; block size
+        mov rax, [rdx + 16]
+        mov [rsi + 64], rax     ; 512-byte blocks
+        mov rax, [rdx + 24]
+        mov [rsi + 72], rax     ; read,
+        mov eax, [rdx + 48]
+        mov [rsi + 80], rax
+        mov rax, [rdx + 32]
+        mov [rsi + 88], rax     ; changed,
+        mov eax, [rdx + 52]
+        mov [rsi + 96], rax
+        mov rax, [rdx + 40]
+        mov [rsi + 104], rax    ; its entry changed
+        mov eax, [rdx + 56]
+        mov [rsi + 112], rax
+        xor eax, eax
+        ret
+
+; fuse_open: lx_open found a FUSE program's file (lx_fent). esi = the flags.
+fuse_open:
+        mov eax, esi
+        and eax, 0xC0
+        cmp eax, 0xC0
+        je lx_open.exist
+        test esi, 0x203         ; for writing, or O_TRUNC: not in this slice
+        jnz fuse_erofs
+        xor ecx, ecx
+        cmp dword [lx_fent + 16], DIR
+        sete cl
+        test esi, 0x10000       ; O_DIRECTORY
+        jz .go
+        test ecx, ecx
+        jz lx_enotdir
+.go:    push rbx
+        push rbp
+        push r12
+        push r13
+        push r14
+        push r15
+        push rcx                ; [rsp]: 1 for a folder
+        mov r12, [lx_fconn]
+        mov r13d, [lx_fgen]
+        mov r15, [lx_fnode]
+        mov r14d, esi
+        mov rbx, [lx_fent + 8]
+        xor ebp, ebp            ; a folder keeps its path, for openat and the like
+        test ecx, ecx
+        jz .beg
+        lea rax, [lx_fpaths]
+        mov ecx, LX_FPATHS
+.ps:    cmp byte [rax], 0
+        je .pg
+        add rax, 256
+        dec ecx
+        jnz .ps
+        jmp .beg                ; none free: a folder all the same
+.pg:    mov rbp, rax
+        lea rsi, [lx_fent + 24]
+        mov rdi, rax
+        mov ecx, 32
+        rep movsq
+.beg:   mov edx, r13d
+        call fuse_begin
+        jc .err
+        mov edi, 14             ; OPEN
+        cmp dword [rsp], 0
+        je .op
+        mov edi, 27             ; OPENDIR
+.op:    mov rsi, r15
+        mov edx, 48
+        call fuse_hdr
+        mov eax, r14d
+        and eax, ~0x2C0         ; without O_CREAT, O_EXCL and O_TRUNC
+        mov [rdi], eax
+        mov dword [rdi + 4], 0
+        call fuse_send
+        js .erre
+        push qword [r12 + FC_REP + 16]  ; its handle
+        call fuse_end
+        mov eax, FT_FUSE
+        call lx_fnew
+        pop rdx
+        test rax, rax
+        jz .nofile
+        mov [rax + F_A], r15
+        mov [rax + F_B], r12
+        mov [rax + F_FH], rdx
+        mov [rax + F_FGEN], r13d
+        mov ecx, [rsp]
+        mov [rax + F_FDIR], ecx
+        mov [rax + F_FPATH], rbp
+        mov [rax + F_FSIZE], rbx
+        mov esi, r14d
+        add rsp, 8
+        pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbp
+        pop rbx
+        jmp lx_install
+.nofile: mov rax, -23
+        jmp .err
+.erre:  call fuse_end
+.err:   test rbp, rbp
+        jz .e2
+        mov byte [rbp], 0
+.e2:    add rsp, 8
+        pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbp
+        pop rbx
+        ret
+fuse_erofs:
+        mov rax, -30            ; EROFS
+        ret
+
+; fuse_fclose: lx_fput closes a FUSE program's file: rdi = it, rcx = its node, rdx =
+; its connection. The program is told when it next reads; nobody waits for that.
+fuse_fclose:
+        mov rax, [rdi + F_FPATH]
+        test rax, rax
+        jz .np
+        mov byte [rax], 0
+.np:    mov eax, [rdi + F_FGEN]
+        cmp eax, [rdx + FC_GEN]
+        jne .r
+        cmp dword [rdx + FC_STATE], 3
+        jne .r
+        mov eax, [rdx + FC_RELT]
+        mov r8d, eax
+        sub r8d, [rdx + FC_RELH]
+        cmp r8d, 64
+        jae .r                  ; the list is full: the program keeps this one open
+        inc dword [rdx + FC_RELT]
+        and eax, 63
+        shl eax, 4
+        mov r8, [rdi + F_FH]
+        mov [rdx + FC_REL + rax], r8
+        cmp dword [rdi + F_FDIR], 0
+        je .f
+        bts rcx, 63
+.f:     mov [rdx + FC_REL + rax + 8], rcx
+        mov eax, FUSE_CH
+        jmp lx_wakek
+.r:     ret
+
+lx_fuseread:                    ; read(fd, buf, n) on a FUSE program's file
+        mov r10, [rax + F_POS]
+        push rax
+        call fuse_rd
+        pop rcx
+        test rax, rax
+        js .r
+        add [rcx + F_POS], rax
+.r:     ret
+fuse_pio:                       ; lx_pio: pread or pwrite (r11 says which) at r10
+        test r10, r10
+        js lx_einval
+        lea rcx, [lx_rtab]
+        cmp r11, rcx
+        jne fuse_erofs
+; fuse_rd: rax = a FUSE program's file, rsi = buf, rdx = n, r10 = from where.
+; rax = the bytes read: all asked for, unless the file ends first.
+fuse_rd:
+        cmp dword [rax + F_FDIR], 0
+        jne lx_eisdir
+        UPTR rsi, lx_efault
+        lea rcx, [rsi + rdx]
+        cmp rcx, [lx_utop]
+        ja lx_efault
+        push rbx
+        push rbp
+        push r12
+        push r13
+        push r14
+        push r15
+        mov rbx, rax
+        mov r12, [rax + F_B]
+        mov r13, rsi
+        mov r14, rdx
+        mov r15, r10
+        xor ebp, ebp
+.more:  test r14, r14
+        jz .done
+        mov edx, [rbx + F_FGEN]
+        call fuse_begin
+        jc .err
+        mov edi, 15             ; READ
+        mov rsi, [rbx + F_A]
+        mov edx, 80
+        call fuse_hdr
+        mov rax, [rbx + F_FH]
+        mov [rdi], rax
+        mov [rdi + 8], r15
+        mov rax, r14
+        mov ecx, FUSE_MAXIO
+        cmp rax, rcx
+        cmova rax, rcx
+        mov [rdi + 16], eax
+        xor ecx, ecx
+        mov [rdi + 20], ecx
+        mov [rdi + 24], rcx
+        mov [rdi + 32], rcx
+        push rax                ; how much was asked
+        call fuse_send
+        js .erre
+        mov ecx, [r12 + FC_REPN]
+        sub ecx, 16
+        jg .has
+        xor ecx, ecx
+.has:   cmp rcx, [rsp]
+        cmova rcx, [rsp]
+        lea rsi, [r12 + FC_REP + 16]
+        mov rdi, r13
+        mov rax, rcx
+        rep movsb
+        call fuse_end
+        pop rdx
+        add r13, rax
+        add r15, rax
+        add rbp, rax
+        sub r14, rax
+        cmp rax, rdx
+        jae .more               ; less than asked: the file ended
+        jmp .done
+.erre:  pop rdx
+        call fuse_end
+.err:   test rbp, rbp
+        jz .out
+.done:  mov rax, rbp
+.out:   pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbp
+        pop rbx
+        ret
+
+; fuse_dents: getdents64 on a FUSE folder: rax = it, rsi = buf, rdx = n. The program's
+; records are 4 bytes longer than Linux's, so what it sends for n bytes fits in n.
+fuse_dents:
+        cmp dword [rax + F_FDIR], 0
+        je lx_enotdir
+        cmp rdx, 280
+        jb lx_einval
+        UPTR rsi, lx_efault
+        lea rcx, [rsi + rdx]
+        cmp rcx, [lx_utop]
+        ja lx_efault
+        push rbx
+        push r12
+        push r13
+        push r14
+        mov rbx, rax
+        mov r12, [rax + F_B]
+        mov r13, rsi
+        mov r14, rdx
+        mov edx, [rbx + F_FGEN]
+        call fuse_begin
+        jc .out
+        mov edi, 28             ; READDIR
+        mov rsi, [rbx + F_A]
+        mov edx, 80
+        call fuse_hdr
+        mov rax, [rbx + F_FH]
+        mov [rdi], rax
+        mov rax, [rbx + F_POS]
+        mov [rdi + 8], rax
+        mov eax, 0x10000
+        cmp r14, rax
+        cmovb rax, r14
+        mov [rdi + 16], eax
+        xor ecx, ecx
+        mov [rdi + 20], ecx
+        mov [rdi + 24], rcx
+        mov [rdi + 32], rcx
+        call fuse_send
+        js .end
+        lea rsi, [r12 + FC_REP + 16]
+        mov r8d, [r12 + FC_REPN]
+        lea r8, [r12 + FC_REP + r8]     ; the answer's end
+        mov rdi, r13
+.rec:   lea rax, [rsi + 24]
+        cmp rax, r8
+        ja .fin
+        mov ecx, [rsi + 16]     ; the name's length
+        cmp ecx, 255
+        ja .fin
+        lea rax, [rsi + rcx + 24 + 7]
+        and rax, ~7             ; where the next one starts
+        cmp rax, r8
+        ja .fin
+        mov r9, rax
+        mov rax, [rsi]
+        mov [rdi], rax          ; d_ino
+        mov rax, [rsi + 8]
+        mov [rdi + 8], rax      ; d_off
+        mov [rbx + F_POS], rax
+        mov eax, [rsi + 20]
+        mov [rdi + 18], al      ; d_type
+        lea eax, [rcx + 20 + 7]
+        and eax, ~7
+        mov [rdi + 16], ax      ; d_reclen
+        lea r10, [rdi + rax]
+        add rsi, 24
+        add rdi, 19
+        rep movsb
+.z:     mov byte [rdi], 0
+        inc rdi
+        cmp rdi, r10
+        jb .z
+        mov rsi, r9
+        jmp .rec
+.fin:   mov rax, rdi
+        sub rax, r13
+.end:   call fuse_end
+.out:   pop r14
+        pop r13
+        pop r12
+        pop rbx
+        ret
+
+fuse_fstat:                     ; fstat on a FUSE program's file: rax = it, rsi = struct stat
+        push rbx
+        push r12
+        push r13
+        mov rbx, rax
+        mov r12, [rax + F_B]
+        mov r13, rsi
+        mov edx, [rbx + F_FGEN]
+        call fuse_begin
+        jc .out
+        mov edi, 3              ; GETATTR
+        mov rsi, [rbx + F_A]
+        mov edx, 56
+        call fuse_hdr
+        mov qword [rdi], 1      ; by its handle
+        mov rax, [rbx + F_FH]
+        mov [rdi + 8], rax
+        call fuse_send
+        js .end
+        lea rdx, [r12 + FC_REP + 32]
+        mov rax, [rdx + 8]
+        mov [rbx + F_FSIZE], rax
+        mov rsi, r13
+        call fuse_stat
+.end:   call fuse_end
+.out:   pop r13
+        pop r12
+        pop rbx
         ret
 
 ; ---- Hardware files: /dev/mem, /dev/msr, /dev/port, /dev/pci, /dev/boot ----
@@ -14495,7 +15565,16 @@ lx_ready:
 .ch:    lea rdx, [lx_ptab]
         jmp [rdx + rcx * 8]
 lx_ptab: dq .none, .tty, .both, .pr, .pw, .sock, .lsn, .ptm, .pts, .drm, .kbd, .both, .sig, .none
-        dq .ev, .both, .both, .tim, .dsp, .proc
+        dq .ev, .both, .both, .tim, .dsp, .proc, .fused, .both
+.fused: mov rcx, [rax + F_A]    ; POLLIN while a question or a close waits to be read
+        mov eax, 4
+        cmp dword [rcx + FC_REQN], 0
+        jne .fin
+        mov edx, [rcx + FC_RELH]
+        cmp edx, [rcx + FC_RELT]
+        je .fr
+.fin:   or eax, 1
+.fr:    ret
 .dsp:   cmp dword [lx_sdfree], 0        ; POLLOUT while the card has room
         je .full
         mov eax, 4
@@ -15616,6 +16695,7 @@ lx_uname_f:
         LXDEV FT_PROC + HW_UNLK * 256, "/dev/unlock"
         LXDEV FT_PROC + HW_LIGHT * 256, "/dev/backlight"
         LXDEV FT_PROC + HW_PROBE * 256, "/dev/probe"
+        LXDEV FT_FUSED, "/dev/fuse"
         LXDEV FT_TTY, "/dev/tty"
         LXDEV FT_PTM, "/dev/ptmx"
         LXDEV FT_DUP, "/dev/stdin"
@@ -15904,6 +16984,16 @@ lx_tstacks:     resb LX_PROCS * KST     ; a kernel stack for each slot
 lx_ursp:        resq 1          ; a program's stack pointer, between syscall and its push
 lx_ctab:        resq LX_NSYS    ; each system call's handler, or 0
 lx_atb:         resb 256        ; an *at call's path, put after its folder's
+                alignb 8
+lx_fuses:       resb LX_FUSES * FC_SIZE ; the FUSE connections
+lx_fent:        resb 24 + 256   ; lx_find's entry for a FUSE program's file (lx_findf)
+lx_fattr:       resb 88         ; all the program said of it,
+lx_fnode:       resq 1          ; its node,
+lx_fconn:       resq 1          ; its connection
+lx_fgen:        resd 1          ; and that one's FC_GEN
+lx_fusen:       resd 1          ; mounted connections: 0 keeps all of this cold
+lx_fpaths:      resb LX_FPATHS * 256    ; the paths of open FUSE folders
+lx_fuseok:      resb 1          ; lx_findf: this lx_find may hand back lx_fent
 lx_atb2:        resb 256        ; and renameat's second one
 lx_cmask:       resb LX_NSYS    ; and which of its arguments are addresses
 lx_wnet:        resb 33         ; the wifi network's name, as /dev/wifi gives it,

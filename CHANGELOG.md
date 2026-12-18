@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.264 (2026-12-19)
+
+- FUSE, first slice: a Linux program can serve a folder's files. `/dev/fuse`,
+  `mount` and `umount2` are new in the linux brick (161 system calls now).
+  Ubuntu's fuse2fs mounts an ext4 disk picture, and files in it can be read,
+  listed and copied out. A 300 KB file comes out the same byte for byte.
+- This is the way to the shared store: one ext4 file on Linux's disk that
+  Linux and SlopOS both read and write. Writing is the next slice; a write
+  gets "Read-only file system" for now.
+- `tools/mkfiles`: "FILE => NAME noldd" adds a fetched program without
+  running ldd on it.
+- Idle cost: none. Without a mounted FUSE folder a path lookup and a program's
+  end each compare one counter with 0.
+
 ## 0.0.263 (2026-12-19)
 
 - The touchpad works on I2C now (0.0.262 on the Dell: set up, reports on

@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.263-blue)
+![Version](https://img.shields.io/badge/version-0.0.264-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -514,6 +514,25 @@ text yet, since frame has no X11 fonts of its own (the old core fonts
 that xmessage asks for).
 
 Type `dash` in bare for Debian's shell; Ctrl-D ends it.
+
+## A folder a program serves (FUSE)
+
+A Linux program can serve a folder's files itself, through `/dev/fuse` and
+`mount`, as on Linux. `fuse2fs` serves an ext4 disk or disk picture that way:
+
+    mkdir /mnt
+    fuse2fs -o ro,fakeroot -f -s /disk.img /mnt &
+    ls /mnt
+
+`kill` ends it in good order, and the folder is empty again. Reading works:
+open, read, stat, listing a folder, paths from an open folder. Writing comes
+next; until then a write gets "Read-only file system". A file in such a folder
+cannot be mapped into memory or run as a program yet, and links in it are not
+followed. Two such folders can be mounted at once.
+
+fuse2fs is GPL, so it is not in this repo. The tests take it from
+`~/.cache/slop-fuse/x` (`apt-get download fuse2fs`, then `dpkg-deb -x` it
+there) and skip their FUSE part when it is missing.
 
 ## On a real PC
 

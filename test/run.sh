@@ -1683,6 +1683,36 @@ keys s l o p ret; sleep 2
 lit=$(ink "$T/f.ppm" 09c84d)
 [ "$dark" = 0 ] && [ "$lit" = "$here" ] && ok "bolt locks the screen with no ciphered files, and the login's password unlocks it" \
     || bad "bolt locks the screen with no ciphered files, and the login's password unlocks it ($dark, $lit pixels)"
+# FUSE: fuse2fs serves an ext4 disk picture as the folder /mnt. fuse2fs is GPL and not in
+# the repo: `apt-get download fuse2fs`, then `dpkg-deb -x` it to ~/.cache/slop-fuse/x
+F2=${FUSE2FS:-$HOME/.cache/slop-fuse/x/usr/bin/fuse2fs}
+if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
+    mkdir -p "$T/fx/sub" && printf 'hello from ext4\n' > "$T/fx/hello.txt" && printf 'deep\n' > "$T/fx/sub/deep.txt" \
+        && head -c 300000 /dev/urandom > "$T/fx/big.bin" && truncate -s 8M "$T/fuse.img" \
+        && mkfs.ext4 -q -F -d "$T/fx" "$T/fuse.img"
+    { cat files.list test/files.list
+      printf '%s\n' "$F2 => /usr/bin/fuse2fs noldd" /usr/lib/x86_64-linux-gnu/lib{ext2fs.so.2,com_err.so.2,fuse3.so.4,blkid.so.1,uuid.so.1} \
+          "$T/fuse.img => /fuse.img" "$T/fx/big.bin => /big.ref"; } > "$T/fuse.list"
+    tools/mkfiles "$T/fuse.list" "$T/fusefiles.asm" && nasm -f bin "$T/fusefiles.asm" -o "$T/fusefiles" \
+        && FILES="$T/fusefiles" boot "$T/bare.efi" 400 && has "slop@"
+    type_line "dash -c 'mkdir /mnt; fuse2fs -o ro,fakeroot -f -s /fuse.img /mnt > /tmp/f.log 2>&1 & echo \$! > /tmp/fpid; sleep 1; cat /mnt/hello.txt /mnt/sub/deep.txt | tr \"\\n\" +; echo'"
+    seen "hello from ext4+deep+" && ok "fuse2fs mounts an ext4 disk picture, and files in it and in a folder of it read right" \
+        || bad "fuse2fs mounts an ext4 disk picture, and files in it and in a folder of it read right"
+    type_line "dash -c 'cmp /mnt/big.bin /big.ref && echo F1 same; cd /mnt/sub && sed s/^/F2/ ../hello.txt; ls /mnt | tr \"\\n\" +; echo'"
+    seen "F1 same" && seen "F2hello from ext4" && has "lost+found/  sub/+" \
+        && ok "a 300 KB file from ext4 is the same byte for byte, a path from a folder in it works, and ls lists it" \
+        || bad "a 300 KB file from ext4 is the same byte for byte, a path from a folder in it works, and ls lists it"
+    type_line "dash -c 'echo x > /mnt/new; echo F3 \$?; mkdir /mnt/d; echo F4 \$?; dd if=/mnt/hello.txt bs=1 skip=6 count=4 status=none | sed s/^/F5/; echo; cp /mnt/hello.txt /tmp/h && sed s/^/F6/ /tmp/h'"
+    has "Read-only file system" && seen "F3 2" && seen "F4 1" && seen "F5from" && seen "F6hello from ext4" \
+        && ok "a write into the mounted folder is refused, a read from the middle of a file and a copy out work" \
+        || bad "a write into the mounted folder is refused, a read from the middle of a file and a copy out work"
+    type_line "dash -c 'kill \$(cat /tmp/fpid); sleep 1; cat /mnt/hello.txt; echo F7 \$? \$(wc -l < /tmp/f.log); fuse2fs -o ro,fakeroot -f -s /fuse.img /mnt > /dev/null 2>&1 & sleep 1; sed s/^/F8/ /mnt/sub/deep.txt'"
+    seen "F7 1 1" && seen "F8deep" \
+        && ok "fuse2fs ends in good order at a signal, the folder is empty again, and a second mount works" \
+        || bad "fuse2fs ends in good order at a signal, the folder is empty again, and a second mount works"
+else
+    echo "SKIP the FUSE tests: no fuse2fs in ~/.cache/slop-fuse/x (apt-get download fuse2fs, dpkg-deb -x)"
+fi
 # bricks swapped in while SlopOS runs, in an image with a swap room for two linux bricks but
 # not three (test/swapblobs.py). gap N: wait until /dev/brick says the next brick goes to
 # the Nth place of $T/places, and take the bytes free there into $room
