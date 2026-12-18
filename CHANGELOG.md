@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.261 (2026-12-18)
+
+- The touchpad brick now sends its bytes. Since 0.0.252 its check for room in
+  the controller's queue said "full" whenever there was room, so every setup
+  transfer stopped before its first byte. The fixes in 0.0.254 to 0.0.260
+  chased readings that were never taken.
+- A new test sends two bytes to a pretend controller in memory and checks that
+  both went out, the last with STOP.
+
 ## 0.0.260 (2026-12-18)
 
 - Before the touchpad's controller is set up, the brick now puts it in D3 and

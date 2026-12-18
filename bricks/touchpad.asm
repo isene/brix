@@ -1025,7 +1025,8 @@ tpd_note:
         mov [tpd_got], r15d
         ret
 
-; tpd_room: wait until the controller's queue has room. CF = 1 if it never does.
+; tpd_room: wait until the controller's queue has room. CF = 1 if it never does. (Up to
+; 0.0.260 it left "jb" carry set when there was room, so no byte ever went out.)
 tpd_room:
         mov ecx, [tpd_lim]
 .w:     mov eax, [r12 + DW_TXFLR]
@@ -1035,7 +1036,9 @@ tpd_room:
         dec ecx
         jnz .w
         stc
-.r:     ret
+        ret
+.r:     clc
+        ret
 
 ; tpd_cmd: send the pad's command register two bytes: dl, then dh. CF = 1 if it did not
 ; take them.
@@ -2286,6 +2289,7 @@ tpd_key:
         mov dword [tpd_hans], 0x2081
         call tpd_handsay
         call tpd_cfg
+        call tpd_pretend
         lea rbx, [tpd_fake]
 .f:     mov rsi, rbx
         lea rdi, [tpd_in]
@@ -2299,6 +2303,46 @@ tpd_key:
 .r:     pop rbx
         ret
 
+; tpd_pretend: two bytes to a pretend controller in memory, whose queue is empty and whose
+; STOP has come, as a real one looks once its bytes went out. Says whether tpd_try took
+; them, the last with STOP.
+tpd_pretend:
+        push r12
+        lea r12, [tpd_page]
+        mov dword [r12 + DW_RAW], 0x210
+        mov dword [r12 + DW_ENST], 0
+        mov dword [r12 + DW_TXFLR], 0
+        mov dword [r12 + DW_DATA], 0
+        mov eax, [tpd_depth]
+        push rax
+        movzx eax, byte [tpd_step]
+        push rax
+        mov dword [tpd_depth], 64
+        mov byte [tpd_step], 9          ; as after set-up: no looks after the first byte
+        mov word [tpd_out], 0xAB20
+        mov ecx, 2
+        xor edx, edx
+        call tpd_try
+        pop rax                         ; pop and mov leave the carry as tpd_try set it
+        mov [tpd_step], al
+        pop rax
+        mov [tpd_depth], eax
+        lea rsi, [tpd_pn]
+        mov ecx, tpd_pn_n
+        jc .say
+        cmp dword [r12 + DW_DATA], 0x2AB
+        jne .say
+        lea rsi, [tpd_pk]
+        mov ecx, tpd_pk_n
+.say:   pop r12
+        lea rdi, [tpd_text]
+        call tpd_put
+        jmp tpd_end
+
+tpd_pk:    db "touchpad: a pretend controller took both bytes, the last with STOP"
+tpd_pk_n   equ $ - tpd_pk
+tpd_pn:    db "touchpad: a pretend controller got no byte"
+tpd_pn_n   equ $ - tpd_pn
 tpd_roomm: db "a controller with no address would go at "
 tpd_roomm_n equ $ - tpd_roomm
 tpd_tdesc:
@@ -2432,6 +2476,9 @@ section .bss
         alignb 4096
 tpd_pdpt:  resq 512             ; the window: the controller (0), the GPIO pins (1)
 tpd_regs:  resq 1               ; the controller's registers
+%ifdef TEST
+tpd_page:  resb 0x100           ; tpd_pretend's controller
+%endif
 tpd_gpio:  resq 1               ; the GPIO pins' community 0
 tpd_comm:  resq 1               ; our pin's community
 tpd_pad:   resq 1               ; our pin's settings (PADCFG0)

@@ -1226,6 +1226,9 @@ has "touchpad: the firmware was told the pad runs on I2C, answer 00002081" \
 seen_re "touchpad: pci C0:( [0-9A-F]{8}){16}" \
     && ok "a failed touchpad setup prints the controller's 256 bytes of PCI settings, to set beside Linux's" \
     || bad "a failed touchpad setup prints the controller's 256 bytes of PCI settings, to set beside Linux's"
+has "touchpad: a pretend controller took both bytes, the last with STOP" \
+    && ok "a touchpad transfer sends its bytes when the controller's queue has room (0.0.252-0.0.260 sent none)" \
+    || bad "a touchpad transfer sends its bytes when the controller's queue has room (0.0.252-0.0.260 sent none)"
 seen_re "touchpad: a controller with no address would go at [0-9A-F]{9}000" \
     && ok "the touchpad brick finds an address no card on bus 0 uses, for a controller the firmware left without one" \
     || bad "the touchpad brick finds an address no card on bus 0 uses, for a controller the firmware left without one"
