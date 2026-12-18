@@ -1211,6 +1211,9 @@ has "touchpad: try 5, why 00001000, raw 00002450, status 00000006, queues 000200
 has "touchpad: enable 00000001, enabled 00000000, con 00000065, tar 0000002C, resets 00000007, idle 00000004 then 00000000, pm 00000008" \
     && ok "a failed touchpad transfer also tells whether the controller came on, its settings and its sleep states" \
     || bad "a failed touchpad transfer also tells whether the controller came on, its settings and its sleep states"
+has "touchpad: right after the bytes: queue 00000002, raw 00000410; 208 05000000, ltr 00000800 00000800" \
+    && ok "a failed touchpad transfer tells whether the controller's queue took the bytes" \
+    || bad "a failed touchpad transfer tells whether the controller's queue took the bytes"
 seen_re "touchpad: a controller with no address would go at [0-9A-F]{9}000" \
     && ok "the touchpad brick finds an address no card on bus 0 uses, for a controller the firmware left without one" \
     || bad "the touchpad brick finds an address no card on bus 0 uses, for a controller the firmware left without one"

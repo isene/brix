@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.256 (2026-12-18)
+
+- roam's top row broke on SlopOS: it took all of /dev/wifi as the network's
+  name, the signal on its second line too. roam 0.1.11 reads the first line.
+- The touchpad's I2C controller is on in 0.0.255, yet no byte goes out. Its
+  LPSS register at 0x24C reads 8 on the Dell and 0 on Linux; the brick now
+  writes that bit back, which [assumption] clears "restore me".
+- A failed transfer gets a fourth log line: what the controller's queue held
+  right after the bytes went in, what had happened by then, and the LPSS
+  registers 0x208, 0x210 and 0x214. `make test` checks the line's form.
+
 ## 0.0.255 (2026-12-18)
 
 - On the Dell the touchpad's I2C controller never started a transfer: it showed

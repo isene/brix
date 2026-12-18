@@ -37,8 +37,11 @@ DW_TYPE  equ 0xFC               ; 0x44570140 on every DesignWare I2C
 LP_CLOCK equ 0x200              ; Intel's LPSS wrapper: its clock (Linux leaves it alone on I2C)
 LP_RESET equ 0x204              ; Intel's LPSS wrapper: 0 in reset, 7 out of it, with its DMA
 LP_REMAP equ 0x240              ; and the controller's own address, 64 bits
-LP_IDLE  equ 0x24C              ; its own sleep in D0 (D0i3): bit 2 asleep, bit 0 still busy;
-                                ; [assumption] where PCI setting 0x9C points (0x24C1 on the Dell)
+LP_IDLE  equ 0x24C              ; its own sleep in D0 (D0i3): bit 2 asleep, bit 0 still busy,
+                                ; bit 3 "restore me" (set on the Dell, 0 on Linux; a 1 written
+                                ; clears it). [assumption] where PCI setting 0x9C points (0x24C1)
+LP_GEN   equ 0x208              ; 0x05000000 on Linux, meaning unknown
+LP_LTR   equ 0x210              ; how long it may wait for memory: busy, then idle (0x214)
 
 TPD_IO   equ 0xFFFF848000000000 ; the controller's registers and the GPIO pins show here,
                                 ; uncached (PML4 slot 265): one GiB each
@@ -740,9 +743,10 @@ tpd_up: mov ecx, [tpd_pm]
         mov [r12 + LP_REMAP + 4], eax
         mov eax, [r12 + LP_IDLE]
         mov [tpd_idl0], eax
-        test eax, 4
+        test eax, 0x0C
         jz .awake
-        and eax, ~4             ; asleep in D0: wake it, and wait while it is busy
+        and eax, ~4             ; asleep in D0, or wants its state restored: wake it, write
+                                ; bit 3 back to clear it, and wait while it is busy
         mov [r12 + LP_IDLE], eax
         mov ecx, 1000
 .busy:  test dword [r12 + LP_IDLE], 1
@@ -880,7 +884,11 @@ tpd_try:
         or eax, 0x200           ; the last byte, and nothing to read: STOP
 .put:   mov [r12 + DW_DATA], eax
         jmp .w
-.rd:    xor ebx, ebx            ; reads asked for
+.rd:    mov eax, [r12 + DW_TXFLR]       ; what the queue took, before the bus can empty it
+        mov [tpd_q1], eax
+        mov eax, [r12 + DW_RAW]
+        mov [tpd_r1], eax
+        xor ebx, ebx            ; reads asked for
         xor r15d, r15d          ; bytes read
         mov dword [tpd_idle], 0
 .q:     cmp ebx, r14d
@@ -1857,6 +1865,12 @@ tpd_fail:
         mov [tpd_rst], eax
         mov eax, [rsi + LP_IDLE]
         mov [tpd_idl1], eax
+        mov eax, [rsi + LP_GEN]
+        mov [tpd_gen], eax
+        mov eax, [rsi + LP_LTR]
+        mov [tpd_ltr], eax
+        mov eax, [rsi + LP_LTR + 4]
+        mov [tpd_ltr + 4], eax
         mov ecx, [tpd_pm]
         test ecx, ecx
         jz .down
@@ -1871,7 +1885,8 @@ tpd_fail:
         cmp eax, 8
         ja .r
         call tpd_detail
-        jmp tpd_detail2
+        call tpd_detail2
+        jmp tpd_detail3
 .r:     ret
 .line:  lea rdi, [tpd_text]
         lea rsi, [tpd_failm]
@@ -1971,6 +1986,32 @@ tpd_detail2:
         call tpd_lab
         jmp tpd_end
 
+; tpd_detail3: "touchpad: right after the bytes: queue Q, raw R; 208 G, ltr A B": whether
+; the controller's queue took the bytes the brick wrote, and three LPSS registers.
+tpd_detail3:
+        lea rdi, [tpd_text]
+        lea rsi, [tpd_f1]
+        mov ecx, tpd_f1_n
+        mov edx, [tpd_q1]
+        call tpd_lab
+        lea rsi, [tpd_f2]
+        mov ecx, tpd_f2_n
+        mov edx, [tpd_r1]
+        call tpd_lab
+        lea rsi, [tpd_f3]
+        mov ecx, tpd_f3_n
+        mov edx, [tpd_gen]
+        call tpd_lab
+        lea rsi, [tpd_f4]
+        mov ecx, tpd_f4_n
+        mov edx, [tpd_ltr]
+        call tpd_lab
+        lea rsi, [tpd_f5]
+        mov ecx, tpd_f5_n
+        mov edx, [tpd_ltr + 4]
+        call tpd_lab
+        jmp tpd_end
+
 ; tpd_lab: the label at rsi (ecx bytes), then edx in 8 hex digits, at rdi.
 tpd_lab:
         call tpd_put
@@ -2046,6 +2087,12 @@ tpd_key:
         mov dword [tpd_idl1], 0
         mov dword [tpd_pmv], 8
         call tpd_detail2
+        mov dword [tpd_q1], 2
+        mov dword [tpd_r1], 0x410
+        mov dword [tpd_gen], 0x05000000
+        mov dword [tpd_ltr], 0x800
+        mov dword [tpd_ltr + 4], 0x800
+        call tpd_detail3
         lea rbx, [tpd_fake]
 .f:     mov rsi, rbx
         lea rdi, [tpd_in]
@@ -2145,6 +2192,16 @@ tpd_d5:    db ", queues "
 tpd_d5_n   equ $ - tpd_d5
 tpd_d6:    db " bytes, clock "
 tpd_d6_n   equ $ - tpd_d6
+tpd_f1:    db "touchpad: right after the bytes: queue "
+tpd_f1_n   equ $ - tpd_f1
+tpd_f2:    db ", raw "
+tpd_f2_n   equ $ - tpd_f2
+tpd_f3:    db "; 208 "
+tpd_f3_n   equ $ - tpd_f3
+tpd_f4:    db ", ltr "
+tpd_f4_n   equ $ - tpd_f4
+tpd_f5:    db " "
+tpd_f5_n   equ $ - tpd_f5
 tpd_e1:    db "touchpad: enable "
 tpd_e1_n   equ $ - tpd_e1
 tpd_e2:    db ", enabled "
@@ -2207,6 +2264,10 @@ tpd_rst:   resd 1               ; when the brick stopped: the LPSS reset registe
 tpd_idl1:  resd 1               ; the sleep in D0,
 tpd_pmv:   resd 1               ; and the PCI sleep state (PMCSR)
 tpd_idl0:  resd 1               ; the sleep in D0 when the controller was last woken
+tpd_q1:    resd 1               ; the queue right after the bytes went in,
+tpd_r1:    resd 1               ; and what had happened by then
+tpd_gen:   resd 1               ; LPSS 0x208 when the brick stopped,
+tpd_ltr:   resd 2               ; and its two LTR registers
 tpd_grp:   resd 1               ; our pin's group * 4
 tpd_bit:   resd 1               ; and its bit in the group
 tpd_desc:  resb 32              ; the pad's HID descriptor
