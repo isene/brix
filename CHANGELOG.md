@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.0.274 (2026-12-19)
+
+- Cores, step three: on a chip with big and small cores, each program gets
+  the sort that suits it.
+  - A program that made a system call in the last 200 ms goes to a big core.
+    That is the desktop and the program typed in.
+  - A program that has only worked for longer goes to a small core.
+  - When the sort wanted has no free core, a free one of the other sort takes
+    the program, and one more of the sort wanted is asked for.
+  - This is so also when it is the only program that works: it leaves the
+    first core, which then only looks every 10 ms for one that came back.
+  - One that has worked for long on a big core comes home once a small core
+    is free, and goes there.
+- Fix: cores asked for while the other cores still started never came, and
+  no more were asked for. That is now forgotten after 10 s.
+- `echo 2 > /dev/cores` turns the cores on with no such choice, to compare
+  watts. `/dev/cores` shows a fourth number: programs given to a core of the
+  other sort than the first core's.
+- The quiet brick can be asked for a sort of core by its name.
+- Each system call now notes its time: two reads and one write more.
+- Test: on an image that calls two of four cores small, the only program
+  that works ends on a small core.
+- Still off until `echo 1 > /dev/cores`. Idle cost: none.
+
 ## 0.0.273 (2026-12-19)
 
 - Cores, step two: every sleeping core can join, up to 15 beside the first.

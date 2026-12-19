@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.273-blue)
+![Version](https://img.shields.io/badge/version-0.0.274-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -289,8 +289,12 @@ the counts. Off, which is how SlopOS starts, it costs one compare a message.
 off, while another waits for a turn, goes on there. Those cores run program
 code only; a system call or a fault sends the program back to the first
 core. A core joins only when a program is cut off with all that joined busy,
-up to 15 of them. `cat /dev/cores` shows on or off, how many cores joined, and
-how many times a program went to one. `echo 0 > /dev/cores` brings all back.
+up to 15 of them. On a chip with big and small cores, a program that made a
+system call in the last 200 ms goes to a big core, and one that has only
+worked for longer goes to a small one. `echo 2 > /dev/cores` is the same with
+no such choice. `cat /dev/cores` shows the 0, 1 or 2, how many cores joined,
+how many times a program went to one, and how many of those went to a core
+of the other sort than the first. `echo 0 > /dev/cores` brings all back.
 
 `/proc/N/task/N/children` lists the pids of the programs N started, as on
 Linux. deck reads it, so that an idle Claude Code with a job in the

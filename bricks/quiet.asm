@@ -1390,6 +1390,14 @@ qt_lend:
         xor edi, edi
         test r8d, 1
         jnz .any
+        mov edi, r8d            ; a sort by its name
+        cmp r8d, 2
+        jae .any
+        xor edi, edi
+%ifdef KINDFAKE
+        mov edi, 0x40
+        jmp .any
+%endif
         cmp eax, 0x1A
         jb .any
         mov eax, 7
@@ -1452,6 +1460,16 @@ qt_ap:  cli
         xor edx, edx
         wrmsr
 .mw:    xor ebp, ebp            ; bp: the kind of core this is, 0 where all are one kind
+%ifdef KINDFAKE
+        mov eax, 1
+        cpuid
+        shr ebx, 24
+        mov ebp, 0x40
+        cmp ebx, 2
+        jb .one
+        mov ebp, 0x20
+        jmp .one
+%endif
         xor eax, eax
         cpuid
         cmp eax, 0x1A

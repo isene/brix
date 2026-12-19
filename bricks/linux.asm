@@ -119,7 +119,8 @@ P_IMG    equ P_SIGO + 8         ; dq: where its program's own file (and ld.so) e
 P_SS     equ P_IMG + 8          ; dq: the stack its handlers run on (sigaltstack)
 P_SSZ    equ P_SS + 8           ; dq: and its size, 0 for none
 P_SECF   equ P_SSZ + 8          ; dq: its newest seccomp filter (in lx_secf), 0 for none
-P_SIZE   equ (P_SECF + 8 + 63) / 64 * 64
+P_LAST   equ P_SECF + 8         ; dq: when it made its newest system call (lx_now's ms)
+P_SIZE   equ (P_LAST + 8 + 63) / 64 * 64
 ; A signal's frame on a program's stack, as Linux lays it out (rt_sigframe): the
 ; restorer's address, the ucontext (its registers at +40, its mask at +296), a siginfo
 SF_UC    equ 8
@@ -1346,7 +1347,10 @@ lx_kick:                        ; if a program can run, run them again after the
         cmp byte [lx_again], 0
         jne .go
 %endif
-        lea rax, [lx_procs]
+        cmp dword [wk_naway], 0
+        je .f0
+        call lx_wkpoll          ; the threads the other cores gave back can run here
+.f0:    lea rax, [lx_procs]
         mov rcx, [lx_pend]
 .f:     cmp dword [rax + P_STATE], RUN
         jne .fn
@@ -1358,7 +1362,10 @@ lx_kick:                        ; if a program can run, run them again after the
         cmp dword [wk_naway], 0 ; this core has nothing left to run: a thread on
         je lx_tneed             ; another one comes home, where it also finds its
         call lx_wkone           ; system calls, and that core sleeps
-        jmp .go
+        cmp byte [wk_stay], 0
+        je .go
+        mov eax, 10             ; all that are away work long on small cores, where they
+        jmp tick_own            ; stay: the tick looks every 10 ms for one that came back
 .r:     ret
 .go:    mov byte [lx_rpend], 1
         mov eax, 10             ; a program runs: the timer ticks every 10 ms
@@ -1566,6 +1573,8 @@ WK_APICB equ 4096 + 64          ; dq: its local APIC: 1 by MSR, else its registe
 WK_APIC  equ WK_APICB + 8       ; dd: and that APIC's number, for the interrupt
 WK_HINT  equ WK_APICB + 12      ; dd: what its MWAIT is told
 WK_LIVE  equ WK_APICB + 16      ; db: 0 not there yet, 1 it takes threads, 3 it broke
+WK_KIND  equ WK_APICB + 17      ; db: its sort (lx_kind), 0 where all cores are one sort
+WK_LONG  equ 200                ; ms in its own code with no system call: a small core suits it
 WK_CR3   equ WK_APICB + 24      ; dq: its page tables
 WK_AWAY  equ 4096 + 128         ; dq: the thread that runs there, as the first core knows it
 WK_GDTR  equ 4096 + 192         ; its own segment table with a task segment
@@ -1590,9 +1599,39 @@ lx_wkgive:
 .on:    add rax, P_SIZE
         cmp rax, rcx
         jb .o
+        cmp byte [wk_kind0], 0  ; alone here. This core is as good as another big one,
+        je .no                  ; but one that has only worked for long goes to a
+        cmp byte [lx_cores], 2  ; small one all the same, if one is free
+        je .no
+        mov rax, [rbx + P_LAST]
+        test rax, rax
+        jz .no
+        mov r8, [lx_now]
+        sub r8, rax
+        cmp r8, WK_LONG
+        jb .no
+        mov r9d, 1
+        mov r8d, 1              ; r8: 1 = a core of the sort wanted or none
+        jmp .scan
 .no:    xor eax, eax
         ret
-.some:  lea rax, [wk_area]
+.some:  xor r9d, r9d            ; r9: the sort of core that suits it. 0: the first core's
+        cmp byte [lx_cores], 2  ; sort (the laptop's big ones), for one that asked for
+        je .pick                ; something lately. 1: the other sort, for one that has
+        cmp byte [wk_kind0], 0  ; only worked for WK_LONG ms. (2 in /dev/cores: no choice.)
+        je .pick
+        mov r8, [lx_now]
+        mov rax, [rbx + P_LAST]
+        test rax, rax
+        jnz .t
+        mov [rbx + P_LAST], r8  ; new here: it counts from now
+        mov rax, r8
+.t:     sub r8, rax
+        cmp r8, WK_LONG
+        setae r9b
+.pick:  xor r8d, r8d
+.scan:  xor r10d, r10d          ; r10: a free core of the sort not wanted
+        lea rax, [wk_area]
         mov ecx, [wk_n]
         test ecx, ecx
         jz .more
@@ -1600,18 +1639,43 @@ lx_wkgive:
         jne .wn
         mov rdx, [rax + WK_AWAY]
         test rdx, rdx
-        jz .give
+        jz .free
         cmp qword [rax + WK_THR], 0
         jne .wn
         and dword [rdx + P_FLAGS], ~LX_AWAY     ; it gave its thread back: free
+        mov qword [rax + WK_AWAY], 0
         dec dword [wk_naway]
-        jmp .give
+.free:  mov dl, [rax + WK_KIND]
+        cmp dl, [wk_kind0]
+        setne dl
+        cmp dl, r9b
+        je .give
+        test r10, r10
+        jnz .wn
+        mov r10, rax
 .wn:    add rax, WK_SZ
         dec ecx
         jnz .w
-.more:  call lx_wkmore
+        test r10, r10
+        jz .more
+        test r8d, r8d
+        jnz .only
+        push r10                ; the other sort takes it now, and a core of the sort
+        mov r11d, 1             ; wanted is asked for, if that sort has more
+        call lx_wkmore
+        pop rax
+        jmp .give
+.more:  xor r11d, r11d
+        test r8d, r8d
+        jz .m1
+.only:  mov r11d, 1
+.m1:    call lx_wkmore
         jmp .no
-.give:  and dword [rbx + P_FLAGS], ~LX_CUT
+.give:  mov dl, [rax + WK_KIND]
+        cmp dl, [wk_kind0]
+        je .g1
+        inc dword [wk_runo]
+.g1:    and dword [rbx + P_FLAGS], ~LX_CUT
         or dword [rbx + P_FLAGS], LX_AWAY
         mov [rax + WK_AWAY], rbx
         inc dword [wk_naway]
@@ -1647,8 +1711,11 @@ lx_wkpoll:
         test rdx, rdx
         jz .n
         cmp qword [rax + WK_THR], 0
+        je .b
+        call lx_wkmove
+        cmp qword [rax + WK_THR], 0
         jne .n
-        and dword [rdx + P_FLAGS], ~LX_AWAY
+.b:     and dword [rdx + P_FLAGS], ~LX_AWAY
         mov qword [rax + WK_AWAY], 0
         dec dword [wk_naway]
 .n:     add rax, WK_SZ
@@ -1678,16 +1745,93 @@ lx_wkhome:
         pop rdi
 .r:     ret
 lx_wkone:
+        mov byte [wk_stay], 0
         cmp dword [wk_naway], 0
         je .r
         push rdi
+        push rcx
+        push rax
+        push rdx
         lea rdi, [wk_area]
-.w:     cmp qword [rdi + WK_AWAY], 0
-        jne .h
-        add rdi, WK_SZ
-        jmp .w
+        mov ecx, [wk_n]
+.w:     mov rax, [rdi + WK_AWAY]
+        test rax, rax
+        jz .n
+        cmp byte [wk_kind0], 0
+        je .h
+        cmp byte [lx_cores], 2
+        je .h
+        mov dl, [rdi + WK_KIND]
+        cmp dl, [wk_kind0]
+        je .h
+        mov rdx, [lx_now]       ; on a small core, and it has only worked for long:
+        sub rdx, [rax + P_LAST] ; it stays there
+        cmp rdx, WK_LONG
+        jae .n
 .h:     call lx_wkh1
+        jmp .x
+.n:     add rdi, WK_SZ
+        dec ecx
+        jnz .w
+        mov byte [wk_stay], 1
+.x:     pop rdx
+        pop rax
+        pop rcx
         pop rdi
+.r:     ret
+
+; lx_wkmove: rax = a core with a thread, rdx = that thread. One that has only worked
+; for WK_LONG ms on a core of the first core's sort comes home when a core of the other
+; sort is free, and the next tick that cuts it sends it there. With none free, one is
+; asked for. Changes nothing.
+lx_wkmove:
+        cmp byte [wk_kind0], 0
+        je .r
+        cmp byte [lx_cores], 2
+        je .r
+        push rcx
+        mov cl, [rax + WK_KIND]
+        cmp cl, [wk_kind0]
+        jne .r1
+        mov rcx, [lx_now]
+        sub rcx, [rdx + P_LAST]
+        cmp rcx, WK_LONG
+        jb .r1
+        push rsi
+        push rdi
+        lea rsi, [wk_area]
+        mov ecx, [wk_n]
+.f:     cmp byte [rsi + WK_LIVE], 1
+        jne .fn
+        cmp qword [rsi + WK_AWAY], 0
+        jne .fn
+        mov dil, [rsi + WK_KIND]
+        cmp dil, [wk_kind0]
+        jne .home
+.fn:    add rsi, WK_SZ
+        dec ecx
+        jnz .f
+        push rax
+        push rdx
+        push r8
+        push r9
+        push r10
+        push r11
+        mov r9d, 1
+        mov r11d, 1
+        call lx_wkmore
+        pop r11
+        pop r10
+        pop r9
+        pop r8
+        pop rdx
+        pop rax
+        jmp .r2
+.home:  mov rdi, rax
+        call lx_wkh1
+.r2:    pop rdi
+        pop rsi
+.r1:    pop rcx
 .r:     ret
 lx_wkpd:
         push rax
@@ -1766,12 +1910,27 @@ lx_wkh1:
         pop rax
         ret
 
-; lx_wkmore: all the cores that joined are busy: ask the quiet brick for one more, one
-; at a time. A core that does not come within a second is asked for once more, then a
-; core of any kind (the laptop's small ones, when its big ones are all here), and when
-; none comes then either, no more are asked for. Changes rax rcx rdx rsi rdi r8-r11.
+; lx_wkmore: r9d = the sort of core wanted (0 the first core's, 1 the other), r11d = 1
+; for that sort or none. Ask the quiet brick for one more core, one at a time. A core
+; that does not come within a second is asked for once more; then that sort has no
+; more, and the next ask is for the other sort. With no more of either, no more are
+; asked for. Changes rax rcx rdx rsi rdi r8-r11.
 lx_wkmore:
-        cmp byte [wk_done], 0
+        cmp byte [wk_ex], 0
+        je .on
+        mov rax, [lx_now]       ; "no more come" is forgotten after 10 s: the cores
+        sub rax, [wk_ext]       ; may only have been starting still (the quiet brick
+        cmp rax, 10000          ; lends none until then)
+        jb .on
+        mov al, 2
+        cmp byte [wk_kind0], 0
+        je .rs
+        xor eax, eax
+.rs:    mov [wk_ex], al
+        mov byte [wk_done], 0
+        mov rax, [lx_now]
+        mov [wk_ext], rax
+.on:    cmp byte [wk_done], 0
         jne .r
         mov eax, [wk_asking]
         test eax, eax
@@ -1791,20 +1950,48 @@ lx_wkmore:
         inc byte [wk_try]
         cmp byte [wk_try], 2
         jb .ask
-        ja .none
-        cmp byte [wk_any], 0
-        jne .none
-        mov byte [wk_any], 1
-        jmp .ask
-.none:  mov byte [wk_done], 1
+        movzx ecx, byte [wk_askk]
+        mov al, 1
+        shl al, cl
+        or [wk_ex], al          ; that sort has no more
+        mov rax, [lx_now]
+        mov [wk_ext], rax
         dec dword [wk_n]
         mov dword [wk_asking], 0
-        ret
+        cmp byte [wk_ex], 3
+        jne .r
 .full:  mov byte [wk_done], 1
         ret
 .new:   mov eax, [wk_n]
         cmp eax, WK_MAX
         jae .full
+        test eax, eax
+        jnz .k
+        call lx_kind            ; the first ask: what sort is this core?
+        mov [wk_kind0], al
+        test al, al
+        jnz .k
+        or byte [wk_ex], 2      ; all of one sort: there is no other to ask for
+        mov rax, [lx_now]
+        mov [wk_ext], rax
+.k:     cmp byte [wk_kind0], 0
+        jne .k1
+        xor r9d, r9d
+.k1:    mov ecx, r9d
+        mov al, 1
+        shl al, cl
+        test [wk_ex], al
+        jz .k2
+        test r11d, r11d
+        jnz .r
+        xor r9d, 1
+        mov ecx, r9d
+        mov al, 1
+        shl al, cl
+        test [wk_ex], al
+        jnz .full
+.k2:    mov [wk_askk], r9b
+        mov eax, [wk_n]
         inc dword [wk_n]
         lea ecx, [rax + 1]
         mov [wk_asking], ecx
@@ -1818,10 +2005,47 @@ lx_wkmore:
         mov rcx, [rdi + WK_CR3]
         lea r8, [rdi + WK_SZ]
         add r8, [wk_delta]
-        mov edi, CORE
-        movzx esi, byte [wk_any]        ; 1: a core of any kind
+        xor esi, esi            ; 0: a core of this core's sort
+        cmp byte [wk_askk], 0
+        je .go
+        movzx esi, byte [wk_kind0]
+        xor esi, 0x60           ; the other sort, by its name (0x20 small, 0x40 big)
+.go:    mov edi, CORE
         lea rdx, [wk_go]
         jmp send
+
+; lx_kind: eax = the sort of core this runs on (CPUID 0x1A: 0x40 big, 0x20 small), 0
+; where all cores are one sort. Changes rcx rdx.
+lx_kind:
+        push rbx
+%ifdef KINDFAKE                 ; a test machine: its cores 0 and 1 big, the rest small
+        mov eax, 1
+        cpuid
+        shr ebx, 24
+        mov eax, 0x40
+        cmp ebx, 2
+        jb .r
+        mov eax, 0x20
+%else
+        xor eax, eax
+        cpuid
+        cmp eax, 0x1A
+        jb .one
+        mov eax, 7
+        xor ecx, ecx
+        cpuid
+        bt edx, 15              ; two sorts of core in this chip
+        jnc .one
+        mov eax, 0x1A
+        xor ecx, ecx
+        cpuid
+        shr eax, 24
+%endif
+.r:     pop rbx
+        ret
+.one:   xor eax, eax
+        pop rbx
+        ret
 
 ; lx_wkinit: rdi = a core's place in wk_area. Its page tables (the first GiB as it
 ; lies, for its 16-bit start, and all the base maps high), its own segment table with
@@ -1990,6 +2214,8 @@ wk_go:  lea r14, [rsp - WK_SZ]
         cmp ecx, 7
         jb .c
         mov [r14 + WK_HINT], esi
+        call lx_kind
+        mov [r14 + WK_KIND], al
         mov byte [r14 + WK_LIVE], 1
 wk_idle:
         lea rsp, [r14 + WK_SZ]
@@ -2431,6 +2657,9 @@ lx_syscall:
         push r8
         push r9
         push r10
+        mov rcx, [lx_cur]       ; when it last asked for something: one that only works
+        mov r11, [lx_now]       ; for long goes to a small core (lx_wkgive)
+        mov [rcx + P_LAST], r11
         cmp dword [wk_naway], 0 ; a thread of this program runs on another core:
         jne .wk                 ; it comes home before a call that may change its memory
 .wk0:   cmp dword [lx_secn], 0  ; a program has seccomp filters: they see the call first
@@ -11410,7 +11639,7 @@ lx_hwio:
         jz .inval               ; second core (0 not started, 1 there, 3 broken), and
         movzx eax, byte [rsi]   ; how many times a thread went to it
         sub eax, '0'
-        cmp eax, 1
+        cmp eax, 2              ; (2: as 1, with no choice of core by its sort)
         ja .inval
         mov [lx_cores], al
         test eax, eax
@@ -11427,7 +11656,7 @@ lx_hwio:
         cmp byte [wk_done], 0
         je .did
         mov byte [wk_done], 0
-        mov byte [wk_any], 0
+        mov byte [wk_ex], 0
         mov byte [wk_try], 0
         jmp .did
 .cread: push rsi
@@ -11442,6 +11671,10 @@ lx_hwio:
         mov al, ' '
         stosb
         mov eax, [wk_runs]
+        call lx_dec
+        mov al, ' '
+        stosb
+        mov eax, [wk_runo]      ; and how many of those went to a core of the other sort
         call lx_dec
         jmp .v4
 .probe: test r9d, r9d           ; /dev/probe: "on" zeroes the counts and starts the timing,
@@ -18401,9 +18634,13 @@ lx_inev:        resb 1          ; an input event came since the last round
 lx_cut:         resb 1          ; a program ran through a tick in this round
 lx_cores:       resb 1          ; /dev/cores: 1 = a second core may run programs
 wk_try:         resb 1          ; lx_wkmore: how often the core asked for now did not come
-wk_any:         resb 1          ; 1: a core of any kind is asked for
+wk_ex:          resb 1          ; bit 0: no more cores of this core's sort come, bit 1: of the other
+wk_stay:        resb 1          ; lx_wkone: 1 = it left every thread where it is
+wk_askk:        resb 1          ; the sort asked for now (0 this core's, 1 the other)
+wk_kind0:       resb 1          ; this core's sort (lx_kind)
 wk_done:        resb 1          ; 1: no more cores are asked for
 lx_kthr: resb 1                 ; lx_kill: 1 = the signal is for one thread
+wk_ext:         resq 1          ; when wk_ex last changed, in lx_now's ms
 wk_askt:        resq 1          ; and when, in lx_now's ms
 lx_wksafe:      resb LX_NSYS    ; 1: this call leaves a thread on the second core be
                 alignb 8
@@ -18411,6 +18648,7 @@ wk_runs:        resq 1          ; how many times a thread went to another core
 wk_delta:       resq 1          ; add to an address of ours for the same place in PHYS
 wk_n:           resd 1          ; the cores asked for so far: their places in wk_area
 wk_naway:       resd 1          ; the threads that run on them now
+wk_runo:        resd 1          ; threads given to a core of the other sort
 wk_asking:      resd 1          ; the one asked for and not here yet, plus 1; 0 none
 wk_xcr0:        resd 1          ; the SSE and AVX state they save, as this core
 wk_idtr:        resb 10
