@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.0.275 (2026-12-19)
+
+- Fix: with 0.0.274's choice of core on, the laptop's desktop lagged, keys
+  came late, and gaze took no clicks, until the power button.
+  - The choice went by the time of a program's newest system call. That
+    time came from a clock that stands still while the machine idles, so a
+    program that had just woken looked like one that had worked for long,
+    and went to a small core. The display server was one of them.
+  - Now each tick that cuts a program in its own code is counted, and a
+    system call sets the count to 0. 20 ticks in a row make it one that
+    has worked for long.
+- `echo 1 > /dev/cores` is again as in 0.0.273, with no choice of core.
+  The choice is a trial behind `echo 2 > /dev/cores`.
+- A system call now does one read and one write more, where 0.0.274 did
+  three.
+- No test can reach the lag: QEMU has no desktop on real big and small
+  cores. The suite's check for the move to a small core now uses mode 2.
+- Idle cost: none.
+
 ## 0.0.274 (2026-12-19)
 
 - Cores, step three: on a chip with big and small cores, each program gets

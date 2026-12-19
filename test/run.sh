@@ -951,14 +951,14 @@ has "linux: test: the power goes now, one piece into a save"
 type_line exit
 has "[bare has ended]" && ok "exit ends bare" || bad "exit ends bare"
 # big and small cores: a test image calls cores 0 and 1 big and the rest small. A program
-# that has only worked for long goes to a small core, and stays there
+# that has only worked for long goes to a small core, and stays there (2 in /dev/cores)
 if [ -n "${PM:-}" ]; then
     nasm -f bin -dBARE -dTEST -dKINDFAKE slopos.asm -o "$T/kind.efi" || exit 1
     CARDS="$PM -smp 4" boot "$T/kind.efi"
     has "slop@"
     seen_re "quiet: [1-3] other cores put to sleep"
-    type_line "dash -c 'echo 1 > /dev/cores; (while :; do :; done) & p=\$!; sleep 7; read a b c d < /dev/cores; kill \$p; echo 0 > /dev/cores; echo \"SORT \$a \$b \$c \$d.\"'"
-    seen_re "SORT 1 [1-3] [0-9]+ [1-9][0-9]*\\." \
+    type_line "dash -c 'echo 2 > /dev/cores; (while :; do :; done) & p=\$!; sleep 7; read a b c d < /dev/cores; kill \$p; echo 0 > /dev/cores; echo \"SORT \$a \$b \$c \$d.\"'"
+    seen_re "SORT 2 [1-3] [0-9]+ [1-9][0-9]*\\." \
         && ok "a program that works for long runs on a small core, also when it is the only one that works" \
         || bad "a program that works for long runs on a small core, also when it is the only one that works"
 fi

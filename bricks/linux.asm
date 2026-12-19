@@ -119,8 +119,9 @@ P_IMG    equ P_SIGO + 8         ; dq: where its program's own file (and ld.so) e
 P_SS     equ P_IMG + 8          ; dq: the stack its handlers run on (sigaltstack)
 P_SSZ    equ P_SS + 8           ; dq: and its size, 0 for none
 P_SECF   equ P_SSZ + 8          ; dq: its newest seccomp filter (in lx_secf), 0 for none
-P_LAST   equ P_SECF + 8         ; dq: when it made its newest system call (lx_now's ms)
-P_SIZE   equ (P_LAST + 8 + 63) / 64 * 64
+P_CUTS   equ P_SECF + 8         ; dd: the ticks that cut it in its own code since its newest
+                                ; system call (lx_wkgive: many, and a small core suits it)
+P_SIZE   equ (P_CUTS + 8 + 63) / 64 * 64
 ; A signal's frame on a program's stack, as Linux lays it out (rt_sigframe): the
 ; restorer's address, the ucontext (its registers at +40, its mask at +296), a siginfo
 SF_UC    equ 8
@@ -1529,6 +1530,7 @@ lx_preempt:
         jz .sys
         inc qword [rcx + P_UT]
         or dword [rdi + P_FLAGS], LX_CUT
+        inc dword [rdi + P_CUTS]
         mov rdi, [rdi + P_KTOP]
         sub rdi, 136
         lea rsi, [rsp]
@@ -1574,7 +1576,9 @@ WK_APIC  equ WK_APICB + 8       ; dd: and that APIC's number, for the interrupt
 WK_HINT  equ WK_APICB + 12      ; dd: what its MWAIT is told
 WK_LIVE  equ WK_APICB + 16      ; db: 0 not there yet, 1 it takes threads, 3 it broke
 WK_KIND  equ WK_APICB + 17      ; db: its sort (lx_kind), 0 where all cores are one sort
-WK_LONG  equ 200                ; ms in its own code with no system call: a small core suits it
+WK_SINCE equ WK_APICB + 32      ; dq: when its thread went there (lx_now's ms)
+WK_LONG  equ 200                ; ms on a core with no system call: a small core suits it
+WK_CUTS  equ 20                 ; and as many ticks at 10 ms, for one that runs here
 WK_CR3   equ WK_APICB + 24      ; dq: its page tables
 WK_AWAY  equ 4096 + 128         ; dq: the thread that runs there, as the first core knows it
 WK_GDTR  equ 4096 + 192         ; its own segment table with a task segment
@@ -1600,15 +1604,10 @@ lx_wkgive:
         cmp rax, rcx
         jb .o
         cmp byte [wk_kind0], 0  ; alone here. This core is as good as another big one,
-        je .no                  ; but one that has only worked for long goes to a
-        cmp byte [lx_cores], 2  ; small one all the same, if one is free
-        je .no
-        mov rax, [rbx + P_LAST]
-        test rax, rax
-        jz .no
-        mov r8, [lx_now]
-        sub r8, rax
-        cmp r8, WK_LONG
+        je .no                  ; but with 2 in /dev/cores one that has only worked for
+        cmp byte [lx_cores], 2  ; long goes to a small one all the same, if one is free
+        jne .no
+        cmp dword [rbx + P_CUTS], WK_CUTS
         jb .no
         mov r9d, 1
         mov r8d, 1              ; r8: 1 = a core of the sort wanted or none
@@ -1616,18 +1615,11 @@ lx_wkgive:
 .no:    xor eax, eax
         ret
 .some:  xor r9d, r9d            ; r9: the sort of core that suits it. 0: the first core's
-        cmp byte [lx_cores], 2  ; sort (the laptop's big ones), for one that asked for
-        je .pick                ; something lately. 1: the other sort, for one that has
-        cmp byte [wk_kind0], 0  ; only worked for WK_LONG ms. (2 in /dev/cores: no choice.)
+        cmp byte [lx_cores], 2  ; sort (the laptop's big ones). 1, only with 2 in
+        jne .pick               ; /dev/cores: the other sort, for one that has only
+        cmp byte [wk_kind0], 0  ; worked for WK_CUTS ticks
         je .pick
-        mov r8, [lx_now]
-        mov rax, [rbx + P_LAST]
-        test rax, rax
-        jnz .t
-        mov [rbx + P_LAST], r8  ; new here: it counts from now
-        mov rax, r8
-.t:     sub r8, rax
-        cmp r8, WK_LONG
+        cmp dword [rbx + P_CUTS], WK_CUTS
         setae r9b
 .pick:  xor r8d, r8d
 .scan:  xor r10d, r10d          ; r10: a free core of the sort not wanted
@@ -1678,6 +1670,8 @@ lx_wkgive:
 .g1:    and dword [rbx + P_FLAGS], ~LX_CUT
         or dword [rbx + P_FLAGS], LX_AWAY
         mov [rax + WK_AWAY], rbx
+        mov rdx, [lx_now]
+        mov [rax + WK_SINCE], rdx
         inc dword [wk_naway]
         inc qword [wk_runs]
         mov [rax + WK_THR], rbx ; the line that core watches: this wakes it
@@ -1760,14 +1754,12 @@ lx_wkone:
         cmp byte [wk_kind0], 0
         je .h
         cmp byte [lx_cores], 2
-        je .h
+        jne .h
         mov dl, [rdi + WK_KIND]
         cmp dl, [wk_kind0]
         je .h
-        mov rdx, [lx_now]       ; on a small core, and it has only worked for long:
-        sub rdx, [rax + P_LAST] ; it stays there
-        cmp rdx, WK_LONG
-        jae .n
+        cmp dword [rax + P_CUTS], WK_CUTS       ; on a small core, and it has only
+        jae .n                                  ; worked for long: it stays there
 .h:     call lx_wkh1
         jmp .x
 .n:     add rdi, WK_SZ
@@ -1781,20 +1773,20 @@ lx_wkone:
 .r:     ret
 
 ; lx_wkmove: rax = a core with a thread, rdx = that thread. One that has only worked
-; for WK_LONG ms on a core of the first core's sort comes home when a core of the other
+; for WK_LONG ms on a core of the first core's sort (2 in /dev/cores) comes home when a core of the other
 ; sort is free, and the next tick that cuts it sends it there. With none free, one is
 ; asked for. Changes nothing.
 lx_wkmove:
         cmp byte [wk_kind0], 0
         je .r
         cmp byte [lx_cores], 2
-        je .r
+        jne .r
         push rcx
         mov cl, [rax + WK_KIND]
         cmp cl, [wk_kind0]
         jne .r1
         mov rcx, [lx_now]
-        sub rcx, [rdx + P_LAST]
+        sub rcx, [rax + WK_SINCE]
         cmp rcx, WK_LONG
         jb .r1
         push rsi
@@ -1827,7 +1819,8 @@ lx_wkmove:
         pop rdx
         pop rax
         jmp .r2
-.home:  mov rdi, rax
+.home:  mov dword [rdx + P_CUTS], WK_CUTS       ; so the next cut sends it there
+        mov rdi, rax
         call lx_wkh1
 .r2:    pop rdi
         pop rsi
@@ -2657,9 +2650,8 @@ lx_syscall:
         push r8
         push r9
         push r10
-        mov rcx, [lx_cur]       ; when it last asked for something: one that only works
-        mov r11, [lx_now]       ; for long goes to a small core (lx_wkgive)
-        mov [rcx + P_LAST], r11
+        mov rcx, [lx_cur]       ; it asks for something: not one that only works (lx_wkgive)
+        mov dword [rcx + P_CUTS], 0
         cmp dword [wk_naway], 0 ; a thread of this program runs on another core:
         jne .wk                 ; it comes home before a call that may change its memory
 .wk0:   cmp dword [lx_secn], 0  ; a program has seccomp filters: they see the call first
@@ -11639,7 +11631,7 @@ lx_hwio:
         jz .inval               ; second core (0 not started, 1 there, 3 broken), and
         movzx eax, byte [rsi]   ; how many times a thread went to it
         sub eax, '0'
-        cmp eax, 2              ; (2: as 1, with no choice of core by its sort)
+        cmp eax, 2              ; (2: as 1, and each thread on the sort of core that suits it)
         ja .inval
         mov [lx_cores], al
         test eax, eax
