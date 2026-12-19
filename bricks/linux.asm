@@ -2753,7 +2753,7 @@ lx_calls:                       ; the Linux system calls answered here
         LXSYS 60, lx_exit
         LXSYS 61, lx_wait4, 10
         LXSYS 62, lx_skill
-        LXSYS 200, lx_skill    ; tkill(tid, signal)
+        LXSYS 200, lx_tkill    ; tkill(tid, signal)
         LXSYS 234, lx_tgkill
         LXSYS 72, lx_fcntl
         LXSYS 79, lx_getcwd, 1
@@ -3665,6 +3665,34 @@ lx_proc:
         xor eax, eax
 .r:     ret
 
+; lx_sigfor: rax = a program's slot, ecx = a signal - 1 (below 31) sent to the program
+; as a whole. rax = the thread that gets it: the same one, unless it blocks the signal
+; and another thread of the program does not, as on Linux. Bun's main thread blocks
+; SIGCHLD and a thread of its own waits for it; the end of a command never reached it.
+lx_sigfor:
+        bt qword [rax + P_SIGM], rcx
+        jnc .r
+        push rdx
+        push r8
+        mov r8d, [rax + P_TGID]
+        lea rdx, [lx_procs]
+.t:     cmp dword [rdx + P_STATE], RUN
+        je .st
+        cmp dword [rdx + P_STATE], SLEEP
+        jne .n
+.st:    cmp [rdx + P_TGID], r8d
+        jne .n
+        bt qword [rdx + P_SIGM], rcx
+        jc .n
+        mov rax, rdx
+        jmp .f
+.n:     add rdx, P_SIZE
+        cmp rdx, [lx_pend]
+        jb .t
+.f:     pop r8
+        pop rdx
+.r:     ret
+
 ; lx_end: rdi = a program that has ended, esi = how (for wait4). Not on its own
 ; stack: its memory goes now.
 lx_end: call lx_wkhome          ; not while it runs on the second core
@@ -3720,6 +3748,8 @@ lx_end: call lx_wkhome          ; not while it runs on the second core
         or dword [rax + P_FLAGS], 2
         cmp qword [rax + P_SIGH + 16 * 24], 1   ; its handler for SIGCHLD runs (sshd
         jbe .sc                                 ; learns so that a command ended)
+        mov ecx, 16
+        call lx_sigfor          ; a thread that does not block it runs the handler
         bts qword [rax + P_SIGP], 16
 .sc:    mov [rbx + P_STATUS], r12d
         mov dword [rbx + P_STATE], ENDED
@@ -5061,6 +5091,8 @@ lx_tgkill:                      ; tgkill(program, thread, signal): that one thre
         jle lx_einval
         mov edi, esi
         mov esi, edx
+lx_tkill:                       ; tkill(thread, signal). Bit 31 of the signal tells
+        bts esi, 31             ; lx_kill that one thread is meant
         jmp lx_skill            ; with kill's rule for a program that gave root up
 
 ; lx_killgrp: kill(0 or -group, signal), esi checked. Each program in the group gets
@@ -5126,6 +5158,8 @@ lx_skill:                       ; kill(pid, signal) from a program: one that gav
         jmp lx_kill
 
 lx_kill:                        ; kill(pid, signal): the handler the program set runs at
+        btr esi, 31             ; (from tkill: for that one thread)
+        setc [lx_kthr]
         test esi, esi           ; its next system call; with none, the four below are
         jz lx_zero              ; ignored and any other ends it
         cmp esi, 64
@@ -5181,7 +5215,10 @@ lx_kill:                        ; kill(pid, signal): the handler the program set
         call lx_endgrp
         xor eax, eax
         ret
-.catch: bts [rax + P_SIGP], rcx
+.catch: cmp byte [lx_kthr], 0
+        jne .one
+        call lx_sigfor          ; for the program: a thread that does not block it
+.one:   bts [rax + P_SIGP], rcx
         cmp dword [rax + P_STATE], SLEEP        ; asleep: it wakes, and the wait it
         jne lx_zero                             ; was in ends with EINTR
         mov dword [rax + P_STATE], RUN
@@ -18217,6 +18254,7 @@ lx_cut:         resb 1          ; a program ran through a tick in this round
 lx_cores:       resb 1          ; /dev/cores: 1 = a second core may run programs
 wk_live:        resb 1          ; the second core: 0 not there, 1 it takes threads, 3 it broke
 wk_asked:       resb 1          ; 1 once the quiet brick was asked for it
+lx_kthr: resb 1                 ; lx_kill: 1 = the signal is for one thread
 wk_askt:        resq 1          ; and when, in lx_now's ms
 lx_wksafe:      resb LX_NSYS    ; 1: this call leaves a thread on the second core be
                 alignb 8

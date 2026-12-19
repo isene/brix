@@ -2,7 +2,10 @@
 ; is blocked, with a handler set, and a child ends; ppoll lets SIGCHLD in with the mask
 ; it is given. ppoll must end with EINTR, the handler must have run, SIGCHLD must be
 ; blocked again after, and wait4 must give the child's exit code. It prints "chld: "
-; and one letter a check, y when right and n when not; the right answer is "chld: yyyy".
+; and one letter a check, y when right and n when not; the right answer is "chld: yyyyy".
+; The fifth letter: with SIGCHLD still blocked here, a second thread lets it in, and a
+; second child ends. The handler must run in that thread, as Bun (Claude Code) needs
+; to learn that a command has ended.
 ; Build: nasm -f elf64 chld.asm -o chld.o && ld chld.o -o chld
 default rel
 section .text
@@ -61,6 +64,33 @@ _start:
         jne .no
         cmp dword [status], 0x700
 .no:    call put
+        mov byte [ran], 0
+        mov eax, 56                     ; clone: a thread in this program's memory
+        mov edi, 0x10F00                ; VM, FS, FILES, SIGHAND, THREAD
+        lea rsi, [stack + 4096]
+        xor edx, edx
+        xor r10d, r10d
+        xor r8d, r8d
+        syscall
+        test eax, eax
+        jz thread
+        mov eax, 35                     ; the thread lets SIGCHLD in meanwhile
+        lea rdi, [tenth]
+        xor esi, esi
+        syscall
+        mov eax, 57                     ; the second child ends at once
+        syscall
+        test eax, eax
+        jnz .p2
+        mov eax, 60
+        xor edi, edi
+        syscall
+.p2:    mov eax, 35
+        lea rdi, [half]
+        xor esi, esi
+        syscall
+        cmp byte [ran], 1               ; the handler ran, in the thread
+        call put
         mov byte [r15], 10
         lea rdx, [r15 + 1]
         lea rsi, [msg]
@@ -68,6 +98,23 @@ _start:
         mov eax, 1
         mov edi, 1
         syscall
+        mov eax, 231                    ; exit_group: the thread goes too
+        xor edi, edi
+        syscall
+
+thread: mov eax, 14                     ; rt_sigprocmask(SIG_UNBLOCK, {SIGCHLD}, 0, 8)
+        mov edi, 1
+        lea rsi, [chld]
+        xor edx, edx
+        mov r10d, 8
+        syscall
+        mov r12d, 20                    ; 2 s of short sleeps
+.s:     mov eax, 35
+        lea rdi, [tenth]
+        xor esi, esi
+        syscall
+        dec r12d
+        jnz .s
         mov eax, 60
         xor edi, edi
         syscall
@@ -87,13 +134,16 @@ put:    mov cl, 'y'                     ; the next letter: y when ZF is set
         ret
 
 section .data
-msg:    db "chld: nnnn", 10
+msg:    db "chld: nnnnn", 10
 act:    dq handler, 0x04000000, restorer, 0     ; SA_RESTORER, no signal blocked
 chld:   dq 1 << 16                      ; SIGCHLD
 none:   dq 0
 two:    dq 2, 0                         ; 2 s
+tenth:  dq 0, 100000000
+half:   dq 0, 500000000
 
 section .bss
 ran:    resb 1
 old:    resq 1
 status: resd 1
+stack:  resb 4096

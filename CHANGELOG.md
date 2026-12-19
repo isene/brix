@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.0.271 (2026-12-19)
+
+- A signal sent to a whole program now goes to a thread that lets it in. Before,
+  it always went to the first thread, and waited there for good if that thread
+  blocked it.
+- This is why the end of a background job did not wake Claude Code on SlopOS.
+  Claude Code has no pidfd here, so a thread of its own waits for SIGCHLD. The
+  job's shell stayed a zombie until the next key press.
+- `kill` and a child's end pick the thread; `tkill` and `tgkill` still mean the
+  one thread they name.
+- Test: `chld` has a fifth check, where the first thread blocks SIGCHLD and a
+  second thread must run the handler. Without the fix it prints `yyyyn`.
+- Idle cost: none. The search runs once per signal, and only when the first
+  thread blocks it.
+
 ## 0.0.270 (2026-12-19)
 
 - `twin`, the test of the second core, is now in the desk image too. In 0.0.269

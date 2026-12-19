@@ -536,8 +536,8 @@ type_line "modes"
 seen "modes: yyyyyyyy" && ok "umask, open's mode, chmod and fchmod keep a private file private, a child gets its parent's umask, and lseek on /dev/null says 0" \
     || bad "umask, open's mode, chmod and fchmod keep a private file private, a child gets its parent's umask, and lseek on /dev/null says 0"
 type_line "chld"
-seen "chld: yyyy" && ok "a child's end runs its parent's SIGCHLD handler, let in by ppoll's mask, as sshd needs" \
-    || bad "a child's end runs its parent's SIGCHLD handler, let in by ppoll's mask, as sshd needs"
+seen "chld: yyyyy" && ok "a child's end runs its parent's SIGCHLD handler, let in by ppoll's mask (sshd) or in a thread that does not block it (Claude Code)" \
+    || bad "a child's end runs its parent's SIGCHLD handler, let in by ppoll's mask (sshd) or in a thread that does not block it (Claude Code)"
 type_line "cat /tmp/rc.txt"
 seen "rc ran at boot" && ! lines | grep -qF "[dash has ended]" \
     && ok "SlopOS runs /etc/rc from the boot disk at boot, and it ends quietly" \
