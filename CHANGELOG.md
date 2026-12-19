@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.0.265 (2026-12-19)
+
+- FUSE, second slice: writing. In a folder a program serves, files are now
+  made, written, added to, cut, renamed and deleted, and folders made and
+  removed. `fsync` and `fdatasync` wait until the serving program has written
+  the file out.
+- With fuse2fs on an ext4 disk picture: a 300 KB file copied in reads back the
+  same, and after the writes Linux's own `e2fsck`, run on SlopOS, finds the
+  disk whole. A new mount has the files.
+- The serving program is asked to make or remove only what a lookup allows, as
+  Linux does. fuse2fs marks its disk as broken when asked to make a folder
+  that is there.
+- Not yet: mapping such a file into memory, running a program from one, links,
+  setting a file's times, and stopping the serving program when SlopOS is
+  switched off. SlopOS's `mv` does not copy when a rename is refused.
+- Idle cost: none. `fsync` compares one counter with 0 when no FUSE folder is
+  mounted.
+
 ## 0.0.264 (2026-12-19)
 
 - FUSE, first slice: a Linux program can serve a folder's files. `/dev/fuse`,

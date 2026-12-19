@@ -1692,7 +1692,7 @@ if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
         && mkfs.ext4 -q -F -d "$T/fx" "$T/fuse.img"
     { cat files.list test/files.list
       printf '%s\n' "$F2 => /usr/bin/fuse2fs noldd" /usr/lib/x86_64-linux-gnu/lib{ext2fs.so.2,com_err.so.2,fuse3.so.4,blkid.so.1,uuid.so.1} \
-          "$T/fuse.img => /fuse.img" "$T/fx/big.bin => /big.ref"; } > "$T/fuse.list"
+          "$T/fuse.img => /fuse.img" "$T/fx/big.bin => /big.ref" /usr/sbin/e2fsck; } > "$T/fuse.list"
     tools/mkfiles "$T/fuse.list" "$T/fusefiles.asm" && nasm -f bin "$T/fusefiles.asm" -o "$T/fusefiles" \
         && FILES="$T/fusefiles" boot "$T/bare.efi" 400 && has "slop@"
     type_line "dash -c 'mkdir /mnt; fuse2fs -o ro,fakeroot -f -s /fuse.img /mnt > /tmp/f.log 2>&1 & echo \$! > /tmp/fpid; sleep 1; cat /mnt/hello.txt /mnt/sub/deep.txt | tr \"\\n\" +; echo'"
@@ -1706,10 +1706,23 @@ if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
     has "Read-only file system" && seen "F3 2" && seen "F4 1" && seen "F5from" && seen "F6hello from ext4" \
         && ok "a write into the mounted folder is refused, a read from the middle of a file and a copy out work" \
         || bad "a write into the mounted folder is refused, a read from the middle of a file and a copy out work"
-    type_line "dash -c 'kill \$(cat /tmp/fpid); sleep 1; cat /mnt/hello.txt; echo F7 \$? \$(wc -l < /tmp/f.log); fuse2fs -o ro,fakeroot -f -s /fuse.img /mnt > /dev/null 2>&1 & sleep 1; sed s/^/F8/ /mnt/sub/deep.txt'"
+    type_line "dash -c 'kill \$(cat /tmp/fpid); sleep 1; cat /mnt/hello.txt; echo F7 \$? \$(wc -l < /tmp/f.log); fuse2fs -o ro,fakeroot -f -s /fuse.img /mnt > /dev/null 2>&1 & echo \$! > /tmp/fpid; sleep 1; sed s/^/F8/ /mnt/sub/deep.txt'"
     seen "F7 1 1" && seen "F8deep" \
         && ok "fuse2fs ends in good order at a signal, the folder is empty again, and a second mount works" \
         || bad "fuse2fs ends in good order at a signal, the folder is empty again, and a second mount works"
+    # mounted for writing; Linux's own e2fsck then checks the disk picture, on SlopOS
+    type_line "dash -c 'kill \$(cat /tmp/fpid); sleep 1; fuse2fs -o fakeroot -f -s /fuse.img /mnt > /tmp/f.log 2>&1 & echo \$! > /tmp/fpid; sleep 1; echo hi > /mnt/new; echo W1 \$? \$(cat /mnt/new); mkdir /mnt/d; echo a > /mnt/d/a; echo b >> /mnt/d/a; echo W2 \$(cat /mnt/d/a | tr \"\\n\" +); echo longer > /mnt/t; echo s > /mnt/t; echo W3 \$(cat /mnt/t) \$(stat -c %s /mnt/t)'"
+    seen "W1 0 hi" && seen "W2 a+b+" && seen "W3 s 2" \
+        && ok "a file is made and written in the mounted folder, a second write adds to its end, and a new write cuts it first" \
+        || bad "a file is made and written in the mounted folder, a second write adds to its end, and a new write cuts it first"
+    type_line "dash -c 'cp /big.ref /mnt/big2; cmp /big.ref /mnt/big2 && echo W4 same; mv /mnt/new /mnt/d/moved; echo W5 \$? \$(ls /mnt/d | tr \"\\n\" +); rmdir /mnt/d; echo W6 \$?; rm /mnt/d/a /mnt/d/moved; rmdir /mnt/d; echo W7 \$? \$(ls /mnt | tr \"\\n\" +); mkdir /mnt/sub; echo W8 \$?'"
+    seen "W4 same" && seen "W5 0 a moved+" && seen "W6 1" && seen "W7 0 big.bin big2 hello.txt lost+found/ sub/ t+" && seen "W8 1" \
+        && ok "a 300 KB file copied in reads back the same, a file is renamed into a folder, and files and an empty folder are taken away" \
+        || bad "a 300 KB file copied in reads back the same, a file is renamed into a folder, and files and an empty folder are taken away"
+    type_line "dash -c 'kill \$(cat /tmp/fpid); sleep 1; /usr/sbin/e2fsck -fn /fuse.img > /tmp/e.log 2>&1; echo W9 \$? \$(wc -l < /tmp/f.log); fuse2fs -o ro,fakeroot -f -s /fuse.img /mnt > /dev/null 2>&1 & sleep 1; cmp /big.ref /mnt/big2 && echo W10 same; sed s/^/W11/ /mnt/t'"
+    seen "W9 0 1" && seen "W10 same" && seen "W11s" \
+        && ok "after the writes Linux's e2fsck finds the ext4 disk picture whole, and a new mount has the files" \
+        || bad "after the writes Linux's e2fsck finds the ext4 disk picture whole, and a new mount has the files"
 else
     echo "SKIP the FUSE tests: no fuse2fs in ~/.cache/slop-fuse/x (apt-get download fuse2fs, dpkg-deb -x)"
 fi
