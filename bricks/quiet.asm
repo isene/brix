@@ -88,9 +88,9 @@ QT_IO   equ 0xFFFF810000000000  ; where qt_map shows a register's GiB (PML4 slot
 
 ; What this brick may hear and send, and the interrupt lines it may open (types.inc)
 %ifdef TEST
-quiet_hears equ bit(START) | bit(TICK) | bit(LIGHT) | bit(KEY)
+quiet_hears equ bit(START) | bit(TICK) | bit(LIGHT) | bit(CORE) | bit(KEY)
 %else
-quiet_hears equ bit(START) | bit(TICK) | bit(LIGHT)
+quiet_hears equ bit(START) | bit(TICK) | bit(LIGHT) | bit(CORE)
 %endif
 quiet_sends equ bit(TEXT) | bit(LIGHT)
 quiet_lines equ 0
@@ -118,6 +118,8 @@ quiet:  mov eax, [rdi]
         je qt_start
         cmp eax, LIGHT
         je qt_lset
+        cmp eax, CORE
+        je qt_lend
         ret
 
 qt_start:
@@ -1263,6 +1265,16 @@ qt_cores:
         mov ecx, qt_ap_end - qt_ap
         cld
         rep movsb
+        mov ecx, 4096 - (qt_ap_end - qt_ap)     ; no call waits in the rest of the page
+        xor eax, eax
+        rep stosb
+        push rbx                ; a core that sleeps by MWAIT hears a call; one that
+        mov eax, 1              ; can only halt never does, so none is lent there
+        cpuid
+        pop rbx
+        shr ecx, 3
+        and ecx, 1
+        mov [qt_lends], cl
         mov eax, 0xC4500        ; INIT, to every core but this one
         call qt_ipi
         mov byte [qt_aps], 1
@@ -1327,9 +1339,91 @@ qt_apstep:
         jmp print
 .r:     ret
 
+; qt_lend: CORE, a brick asks for a core. Write its call into the page: the first
+; sleeping core of the right kind takes it and is the brick's from then on. The core
+; starts with this one's CR0, CR4 and EFER, so it has the same paging and SSE rules.
+; On a chip with two kinds of core it is a big one, as this one is.
+qt_lend:
+        cmp byte [qt_lends], 0  ; a page an older quiet filled knows no calls
+        je .r
+        cmp byte [qt_aps], 0    ; the cores still start
+        jne .r
+        mov rax, [rdi + 16]
+        mov rcx, rax
+        shr rcx, 32             ; the 16-bit code loads 32 bits
+        jnz .r
+        mov esi, [qt_app]
+        mov rdx, PHYS
+        add rsi, rdx
+        cmp word [rsi + QC_JOB], 0
+        jne .r                  ; one call at a time
+        push rbx
+        mov [rsi + QC_CR3], eax
+        mov rax, [rdi + 8]
+        mov [rsi + QC_GO], rax
+        mov rax, [rdi + 24]
+        mov [rsi + QC_RSP], rax
+        mov rax, cr4
+        mov [rsi + QC_CR4], eax
+        mov rax, cr0
+        mov [rsi + QC_CR0], eax
+        mov ecx, 0xC0000080
+        rdmsr
+        and eax, ~0x400         ; "long mode runs" is the CPU's own bit
+        mov [rsi + QC_EFER], eax
+        mov qword [rsi + QC_GDT], 0
+        mov rax, 0x00AF9B000000FFFF
+        mov [rsi + QC_GDT + 8], rax     ; 0x08: 64-bit code
+        mov rax, 0x00CF93000000FFFF
+        mov [rsi + QC_GDT + 16], rax    ; 0x10: data
+        mov word [rsi + QC_GDTR], 23
+        mov eax, [qt_app]
+        add eax, QC_GDT
+        mov [rsi + QC_GDTR + 2], eax
+        mov eax, [qt_app]
+        add eax, qt_ap64 - qt_ap
+        mov [rsi + QC_FAR], eax
+        mov word [rsi + QC_FAR + 4], 0x08
+        xor eax, eax
+        cpuid
+        xor edi, edi
+        cmp eax, 0x1A
+        jb .any
+        mov eax, 7
+        xor ecx, ecx
+        cpuid
+        bt edx, 15              ; two kinds of core in this chip
+        jnc .any
+        mov eax, 0x1A           ; the kind this core is: on the laptop the first core
+        xor ecx, ecx            ; is a big one (a virtual machine may call all of its
+        cpuid                   ; cores small, so "big" is not asked for by name)
+        shr eax, 24
+        mov edi, eax
+.any:   mov [rsi + QC_WANT], dil
+        mov word [rsi + QC_JOB], 1      ; the write that wakes them
+        pop rbx
+.r:     ret
+
+; A call for a core, at one place in the page whatever code fills the rest, so a quiet
+; swapped in later finds it:
+QC       equ 0xF00
+QC_JOB   equ QC                 ; dw: 1 while a call waits; the core that takes it zeroes it
+QC_WANT  equ QC + 2             ; db: the kind wanted (CPUID 0x1A: 0x40 big, 0x20 small), 0 any
+QC_CR3   equ QC + 4             ; dd each: the page tables, CR4, EFER and CR0 it starts with
+QC_CR4   equ QC + 8
+QC_EFER  equ QC + 12
+QC_CR0   equ QC + 16
+QC_GO    equ QC + 24            ; dq: where it starts, in 64-bit code
+QC_RSP   equ QC + 32            ; dq: its stack
+QC_GDTR  equ QC + 40            ; dw, dd: three segments, for the way into 64-bit code
+QC_GDT   equ QC + 48
+QC_FAR   equ QC + 72            ; dd, dw: the jump there
+
 ; qt_ap: what each other core runs, in real mode, from the start of its page. MWAIT
 ; with the deepest C-state this core lists (a small core lists others than a big one),
-; interrupts off: nothing wakes it. A core without MWAIT halts.
+; interrupts off: only a write to the call's line wakes it. With no call for its kind
+; it sleeps again; the one that takes a call goes to 64-bit code and is gone from here.
+; A core without MWAIT halts.
         bits 16
 qt_ap:  cli
         mov ax, cs
@@ -1354,7 +1448,22 @@ qt_ap:  cli
         mov ecx, 0x774
         xor edx, edx
         wrmsr
-.mw:    mov eax, 1
+.mw:    xor ebp, ebp            ; bp: the kind of core this is, 0 where all are one kind
+        xor eax, eax
+        cpuid
+        cmp eax, 0x1A
+        jb .one
+        mov eax, 7
+        xor ecx, ecx
+        cpuid
+        bt edx, 15
+        jnc .one
+        mov eax, 0x1A
+        xor ecx, ecx
+        cpuid
+        shr eax, 24
+        mov ebp, eax
+.one:   mov eax, 1
         cpuid
         bt ecx, 3
         jnc .hlt
@@ -1374,21 +1483,53 @@ qt_ap:  cli
         inc ecx
         cmp ecx, 7
         jb .c
-.s:     mov ax, qt_ap_mon - qt_ap
+.s:     mov ax, QC              ; the line MONITOR watches: the call's
         xor ecx, ecx
         xor edx, edx
         monitor
-        mov eax, esi
+        cmp word [QC_JOB], 0
+        jne .call
+.nap:   mov eax, esi
         xor ecx, ecx
         mwait
         jmp .s
+.call:  mov al, [QC_WANT]
+        test al, al
+        jz .take
+        mov bx, bp
+        cmp al, bl
+        jne .nap                ; not for this kind: the taker's write wakes it once more
+.take:  xor ax, ax
+        xchg ax, [QC_JOB]       ; one core gets the 1
+        test ax, ax
+        jz .s
+        mov eax, [QC_CR4]
+        mov cr4, eax
+        mov eax, [QC_CR3]
+        mov cr3, eax
+        mov ecx, 0xC0000080
+        mov eax, [QC_EFER]
+        xor edx, edx
+        wrmsr
+        o32 lgdt [QC_GDTR]
+        mov eax, [QC_CR0]       ; protected mode and paging at once: long mode
+        mov cr0, eax
+        jmp far dword [QC_FAR]
 .hlt:   hlt
         jmp .hlt
-qt_ap_n: dw 0                   ; the cores that got here
-        times 64 - (($ - qt_ap) % 64) db 0
-qt_ap_mon: times 64 db 0        ; the line MONITOR watches: nobody writes it
-qt_ap_end:
         bits 64
+qt_ap64:
+        mov eax, 0x10
+        mov ds, eax
+        mov es, eax
+        mov ss, eax
+        mov rsp, [rel qt_ap + QC_RSP]
+        jmp [rel qt_ap + QC_GO]
+qt_ap_n: dw 0                   ; the cores that got here
+qt_ap_end:
+%if qt_ap_end - qt_ap > QC
+%error "qt_ap runs into the call's place"
+%endif
 
 ; qt_say: say "quiet: BB:SS.F VVVV:DDDD" and then the text at r12, for card r13d in
 ; qt_list. Changes rbx.
@@ -1719,6 +1860,7 @@ section .bss
 qt_n:   resd 1                  ; the cards put to sleep
 qt_aps: resb 1                  ; TICKs since the other cores got INIT, 0 when none or done
 qt_app: resd 1                  ; the page they run in
+qt_lends: resb 1                ; 1: this code filled that page, so a call in it is heard
 qt_wait: resb 1                 ; TICKs until the read-back, 0 once done
 qt_gts: resb 1                  ; Intel GTs that took RC6
 qt_nv:  resb 1                  ; the NVIDIA power-off step (qt_nvstep), 0 when none

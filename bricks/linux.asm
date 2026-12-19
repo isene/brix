@@ -248,7 +248,7 @@ linux_hears equ bit(START) | bit(KEY) | bit(FAULT) | bit(RESUME) | bit(SIZE) | b
         | bit(SCAN) | bit(MOUSE) | bit(DONE) | bit(DRIVE) | bit(ROOM) | bit(SENT) | bit(LINK) \
         | bit(VDONE) | bit(BATTERY) | bit(CLOCK) | bit(LIGHT)
 linux_sends equ bit(TEXT) | bit(RESUME) | bit(DRIVE) | bit(DISK) | bit(SOUND) | bit(LINK) | bit(PICTURE) | bit(POINTER) \
-        | bit(VAULT) | bit(NETS) | bit(LOOK) | bit(VOLUME) | bit(LIGHT)
+        | bit(VAULT) | bit(NETS) | bit(LOOK) | bit(VOLUME) | bit(LIGHT) | bit(CORE)
 linux_lines equ 0
 linux:  mov eax, [rdi]
         lea rcx, [lx_on]
@@ -287,7 +287,14 @@ lx_ctfill:
         mov [lx_ctab + rcx * 8], rdx
         add rsi, 12
         jmp .sy
-.r:     ret
+.r:     lea rsi, [lx_wklist]    ; the calls that leave a thread on the second core be
+.wk:    movzx eax, word [rsi]
+        cmp eax, 0xFFFF
+        je .wr
+        mov byte [lx_wksafe + rax], 1
+        add rsi, 2
+        jmp .wk
+.wr:    ret
 lx_on:  dq lx_start, lx_key, linux.ret, linux.ret, linux.ret, lx_fault, lx_run
         dq lx_size, lx_tick, lx_scan, linux.ret, lx_mouse, lx_done, linux.ret, lx_drive
         dq linux.ret, lx_room, linux.ret, linux.ret, lx_sent, linux.ret, linux.ret, lx_vdone
@@ -972,6 +979,9 @@ lx_start:
         mov eax, 0x600
         xor edx, edx
         wrmsr
+%ifdef CORES_ON
+        mov byte [lx_cores], 1  ; a test build: the second core from the start
+%endif
         mov byte [lx_last], 10  ; the cursor starts at the left edge
         mov byte [lx_dlist], 1  ; the disks bricks found say so now, with DRIVE; this
         mov edi, DRIVE          ; ends the list, and lx_dpick then loads the files from
@@ -1267,9 +1277,13 @@ lx_spawn:
 lx_run: push rbx
         mov byte [lx_rpend], 0
         call lx_fresh
-        cmp byte [lx_shold], 0  ; a save writes again the pieces that changed under it:
+        cmp qword [wk_away], 0
+        je .here
+        call lx_wkpoll          ; a thread the second core gave back runs here again
+.here:  cmp byte [lx_shold], 0  ; a save writes again the pieces that changed under it:
         je .may                 ; no program runs until the disk has the files as they
-        pop rbx                 ; are at one moment (lx_fnext)
+        call lx_wkhome          ; are at one moment (lx_fnext), on no core
+        pop rbx
         ret
 .may:
 %ifdef DESK
@@ -1288,7 +1302,7 @@ lx_run: push rbx
 .i:     cmp dword [rbx + P_STATE], RUN
         jne .in
         mov eax, [rbx + P_FLAGS]
-        and eax, 64 | 32
+        and eax, 64 | 32 | LX_AWAY
         cmp eax, 64
         jne .in
         mov rdi, rbx
@@ -1305,9 +1319,15 @@ lx_run: push rbx
         lea rbx, [lx_procs]
 .p:     cmp dword [rbx + P_STATE], RUN
         jne .n
-        test byte [rbx + P_FLAGS], 32   ; stopped (SIGSTOP): not until SIGCONT
+        mov eax, [rbx + P_FLAGS]
+        test al, 32 | LX_AWAY   ; stopped (SIGSTOP): not until SIGCONT. Or it runs
+        jnz .n                  ; on the second core
+        test eax, LX_CUT        ; the tick cut it off in its own code: the second
+        jz .e                   ; core takes it if another program wants this one
+        call lx_wkgive
+        test eax, eax
         jnz .n
-        mov rdi, rbx
+.e:     mov rdi, rbx
         call lx_enter
 .n:     add rbx, P_SIZE
         cmp rbx, [lx_pend]
@@ -1330,12 +1350,15 @@ lx_kick:                        ; if a program can run, run them again after the
         mov rcx, [lx_pend]
 .f:     cmp dword [rax + P_STATE], RUN
         jne .fn
-        test byte [rax + P_FLAGS], 32   ; a stopped one cannot
-        jz .go
+        test byte [rax + P_FLAGS], 32 | LX_AWAY ; a stopped one cannot, and one on the
+        jz .go                                  ; second core needs nothing here
 .fn:    add rax, P_SIZE
         cmp rax, rcx
         jb .f
-        jmp lx_tneed
+        cmp qword [wk_away], 0  ; this core has nothing left to run: the thread on
+        je lx_tneed             ; the second one comes home, where it also finds its
+        call lx_wkhome          ; system calls, and that core sleeps
+        jmp .go
 .r:     ret
 .go:    mov byte [lx_rpend], 1
         mov eax, 10             ; a program runs: the timer ticks every 10 ms
@@ -1406,6 +1429,7 @@ lx_enter:
         push r15
         mov [lx_host_rsp], rsp
         mov [lx_cur], rdi
+        and dword [rdi + P_FLAGS], ~LX_CUT
         call lx_use
         mov rdi, [lx_cur]
         FPLOAD [rdi + P_FX]
@@ -1497,6 +1521,7 @@ lx_preempt:
         test byte [rsp + 104], 3        ; the CPU's frame: broke into ring 3, a program?
         jz .sys
         inc qword [rcx + P_UT]
+        or dword [rdi + P_FLAGS], LX_CUT
         mov rdi, [rdi + P_KTOP]
         sub rdi, 136
         lea rsi, [rsp]
@@ -1510,6 +1535,473 @@ lx_preempt:
 .r:     ret
 .sys:   inc qword [rcx + P_ST]
         ret
+
+; ---- A second core ---------------------------------------------------------------
+; All of this brick runs on one core: every system call, every fault, every message.
+; A second core (the quiet brick lends it: CORE) runs only a program's own code. It
+; takes a thread the tick cut off in its own code while another program wants this
+; core, and runs it until anything at all happens there: a system call (the core has
+; the syscall instruction off, so it is a fault), a real fault, or the interrupt this
+; core sends to call the thread home. It then saves the thread as the tick would have,
+; with the instruction to run again, and sleeps. The thread goes on here, and a system
+; call is made here, where all the brick's state is. So nothing in the brick is shared
+; between cores but the one word wk_thr, which only this core sets and only that core
+; clears.
+; The thread comes home before anything here may change what it stands on: a call of
+; its own program that is not on the safe list (lx_wklist), an end (lx_end), a stop
+; (lx_halt), freed memory (lx_wipe), a save of the files, and when this core has
+; nothing left to run. That core's memory writes go through PHYS, as the wall may have
+; this brick's pages read-only while another brick runs.
+; Off until a 1 is written to /dev/cores; no core starts before a thread is cut.
+; A linux brick swapped in leaves that core in the old code, which stays.
+LX_AWAY  equ 128                ; P_FLAGS: it runs on the second core now
+LX_CUT   equ 256                ; P_FLAGS: the tick parked it in its own code
+WK_STK   equ 8192               ; that core's own stack, for the moments between threads
+WK_VEC   equ 0xF0               ; the interrupt that calls a thread home
+
+; lx_wkgive: rbx = a thread the tick cut. eax = 1 if the second core took it: it is
+; free, and another program can run here. Alone, the thread stays: this core is as good.
+lx_wkgive:
+        cmp byte [lx_cores], 0
+        je .no
+        cmp byte [wk_live], 1
+        jne .ask
+        cmp qword [wk_away], 0
+        je .free
+        call lx_wkpoll
+        cmp qword [wk_away], 0
+        jne .no
+.free:  lea rax, [lx_procs]
+        mov rcx, [lx_pend]
+.o:     cmp rax, rbx
+        je .on
+        cmp dword [rax + P_STATE], RUN
+        jne .on
+        test byte [rax + P_FLAGS], 32
+        jz .give
+.on:    add rax, P_SIZE
+        cmp rax, rcx
+        jb .o
+.no:    xor eax, eax
+        ret
+.give:  and dword [rbx + P_FLAGS], ~LX_CUT
+        or dword [rbx + P_FLAGS], LX_AWAY
+        mov [wk_away], rbx
+        inc qword [wk_runs]
+        mov [wk_thr], rbx       ; the line that core watches: this wakes it
+        mov eax, 1
+        ret
+.ask:   cmp byte [wk_live], 0
+        jne .no
+        cmp byte [wk_asked], 0
+        jne .no
+        call lx_wkask
+        jmp .no
+
+; lx_wkpoll: the thread on the second core is back if that core says so. Changes rax.
+lx_wkpoll:
+        mov rax, [wk_away]
+        test rax, rax
+        jz .r
+        cmp qword [wk_thr], 0
+        jne .r
+        and dword [rax + P_FLAGS], ~LX_AWAY
+        mov qword [wk_away], 0
+.r:     ret
+
+; lx_wkhome: the thread on the second core comes home, now: an interrupt there, and a
+; wait of some microseconds until that core has saved it. Changes nothing.
+lx_wkhome:
+        cmp qword [wk_away], 0
+        je .r
+        push rax
+        push rcx
+        push rdx
+        cmp qword [wk_thr], 0
+        je .back
+        mov rdx, [apic_at]
+        cmp rdx, 1
+        je .x2
+        mov eax, [wk_apic]
+        shl eax, 24
+        mov [rdx + 0x310], eax
+        mov dword [rdx + 0x300], 0x4000 | WK_VEC
+        jmp .wait
+.x2:    mov ecx, 0x830
+        mov eax, 0x4000 | WK_VEC
+        mov edx, [wk_apic]
+        wrmsr
+.wait:  mov ecx, 100000000      ; some seconds: it answers in microseconds, or broke
+.w:     cmp qword [wk_thr], 0
+        je .back
+        pause
+        dec ecx
+        jnz .w
+        mov byte [wk_live], 3   ; no more threads go there; this one goes on from
+        push rsi                ; where the tick cut it
+        push rdi
+        push r8
+        push r9
+        push r10
+        push r11
+        lea rsi, [wk_deadm]
+        mov edx, wk_deadm_len
+        call print
+        pop r11
+        pop r10
+        pop r9
+        pop r8
+        pop rdi
+        pop rsi
+.back:  mov rax, [wk_away]
+        and dword [rax + P_FLAGS], ~LX_AWAY
+        mov qword [wk_away], 0
+        pop rdx
+        pop rcx
+        pop rax
+.r:     ret
+
+; lx_wkask: ask the quiet brick for a core, once. Its page tables (the first GiB as it
+; lies, for its 16-bit start, and all the base maps high), its own segment table with
+; a task segment (a second core cannot share the first one's), and its interrupt table:
+; every interrupt and fault there lands in wk_trap, on wk_stack.
+lx_wkask:
+        mov byte [wk_asked], 1
+        mov rax, [lx_now]
+        mov [wk_askt], rax
+        push rbx
+        lea rbx, [image]
+        mov rax, PHYS
+        add rax, [img_phys]
+        sub rax, rbx
+        mov [wk_delta], rax
+        mov qword [wk_low], 0x83
+        lea rax, [wk_low]
+        sub rax, rbx
+        add rax, [img_phys]
+        or rax, 3
+        mov [wk_pml4], rax
+        lea rsi, [pml4 + 256 * 8]
+        lea rdi, [wk_pml4 + 256 * 8]
+        mov ecx, 256
+        cld
+        rep movsq
+        lea rax, [wk_pml4]
+        sub rax, rbx
+        add rax, [img_phys]
+        mov [wk_cr3], rax
+        lea rsi, [gdt]
+        lea rdi, [wk_gdt]
+        mov ecx, 7
+        rep movsq
+        lea rax, [wk_tss]
+        add rax, [wk_delta]
+        mov word [wk_gdt + 0x18], 103
+        mov [wk_gdt + 0x1A], ax
+        shr rax, 16
+        mov [wk_gdt + 0x1C], al
+        mov byte [wk_gdt + 0x1D], 0x89
+        mov byte [wk_gdt + 0x1E], 0
+        mov [wk_gdt + 0x1F], ah
+        shr rax, 16
+        mov [wk_gdt + 0x20], eax
+        mov dword [wk_gdt + 0x24], 0
+        mov word [wk_gdtr], 55
+        lea rax, [wk_gdt]
+        add rax, [wk_delta]
+        mov [wk_gdtr + 2], rax
+        lea rax, [wk_stack + WK_STK]
+        add rax, [wk_delta]
+        mov [wk_tss + 36], rax          ; IST1
+        mov word [wk_tss + 102], 104
+        lea rdi, [wk_idt]
+        xor ecx, ecx
+.g:     mov eax, ecx
+        cmp eax, 32
+        jbe .s
+        mov eax, 32
+.s:     shl eax, 4
+        lea rdx, [wk_stubs]
+        add rax, rdx
+        mov [rdi], ax
+        mov word [rdi + 2], CODE_SEL
+        mov word [rdi + 4], 0x8E01      ; an interrupt gate, on stack 1
+        shr rax, 16
+        mov [rdi + 6], ax
+        shr rax, 16
+        mov [rdi + 8], eax
+        mov dword [rdi + 12], 0
+        add rdi, 16
+        inc ecx
+        cmp ecx, 256
+        jb .g
+        mov word [wk_idtr], 4095
+        lea rax, [wk_idt]
+        mov [wk_idtr + 2], rax
+        cmp byte [lx_xsave], 0
+        je .nx
+        xor ecx, ecx
+        xgetbv
+        mov [wk_xcr0], eax
+.nx:    mov edi, CORE
+        xor esi, esi
+        lea rdx, [wk_go]
+        mov rcx, [wk_cr3]
+        lea r8, [wk_stack + WK_STK]
+        add r8, [wk_delta]
+        call send
+        pop rbx
+        ret
+
+; wk_go: the second core starts here, from quiet's 16-bit code: 64-bit, our page
+; tables, wk_stack, interrupts off, and they stay off in all it runs of this brick.
+wk_go:  mov r15, [wk_delta]
+        cmp byte [lx_xsave], 0
+        je .nx
+        xor ecx, ecx
+        mov eax, [wk_xcr0]
+        xor edx, edx
+        xsetbv
+.nx:    lgdt [wk_gdtr]
+        mov eax, 0x10
+        mov ds, eax
+        mov es, eax
+        mov ss, eax
+        xor eax, eax
+        mov fs, eax
+        mov gs, eax
+        push CODE_SEL
+        lea rax, [.cs]
+        push rax
+        retfq
+.cs:    mov eax, 0x18
+        ltr ax
+        lidt [wk_idtr]
+        mov ecx, 0xC0000080     ; no system calls on this core: the instruction is a
+        rdmsr                   ; fault, which brings the thread home to make the call
+        and eax, ~1
+        wrmsr
+        fninit
+        ldmxcsr [lx_mx]
+        mov ecx, 0x1B           ; its local APIC on, for the interrupt that calls home
+        rdmsr
+        bt eax, 10
+        jc .x2
+        and eax, ~0xFFF
+        shl rdx, 32
+        or rax, rdx
+        mov rdx, PHYS
+        add rax, rdx
+        mov dword [rax + 0x80], 0
+        mov dword [rax + 0xF0], 0x1FF
+        mov ecx, [rax + 0x20]
+        shr ecx, 24
+        jmp .id
+.x2:    mov ecx, 0x808
+        xor eax, eax
+        xor edx, edx
+        wrmsr
+        mov ecx, 0x80F
+        mov eax, 0x1FF
+        wrmsr
+        mov ecx, 0x802
+        rdmsr
+        mov ecx, eax
+        mov eax, 1
+.id:    lea rdx, [wk_apicb]
+        mov [rdx + r15], rax    ; 1: by MSR, else where its registers are
+        lea rdx, [wk_apic]
+        mov [rdx + r15], ecx
+        mov eax, 1
+        cpuid
+        bt ecx, 3               ; it sleeps in MWAIT, which a write to wk_thr ends
+        jnc wk_dead
+        mov eax, 5
+        cpuid
+        shr edx, 4              ; as mw_setup: this core's own deepest C-state
+        xor ecx, ecx
+        xor esi, esi
+.c:     mov eax, edx
+        and eax, 15
+        jz .n
+        dec eax
+        mov esi, ecx
+        shl esi, 4
+        or esi, eax
+.n:     shr edx, 4
+        inc ecx
+        cmp ecx, 7
+        jb .c
+        lea rdx, [wk_hint]
+        mov [rdx + r15], esi
+        lea rdx, [wk_live]
+        mov byte [rdx + r15], 1
+wk_idle:
+        mov r15, [wk_delta]
+        lea rsp, [wk_stack + WK_STK]
+        add rsp, r15
+.s:     lea rax, [wk_thr]
+        xor ecx, ecx
+        xor edx, edx
+        monitor
+        mov rdi, [wk_thr]
+        test rdi, rdi
+        jnz .run
+        mov eax, [wk_hint]
+        xor ecx, ecx
+        mwait
+        jmp .s
+.run:   mov rax, [rdi + P_PD]   ; as lx_use, in this core's own table
+        lea rcx, [image]
+        sub rax, rcx
+        add rax, [img_phys]
+        or rax, 7
+        lea rcx, [wk_pml4]
+        mov [rcx + r15], rax
+        mov rax, [wk_cr3]
+        mov cr3, rax
+        mov ecx, 0xC0000100     ; its FS base
+        mov eax, [rdi + P_FS]
+        mov edx, [rdi + P_FS + 4]
+        wrmsr
+        FPLOAD [rdi + P_FX]
+        mov rsp, [rdi + P_RSP]  ; what lx_preempt left (or wk_trap, the same): six
+        pop r15                 ; registers, two ways back, nine registers, the line,
+        pop r14                 ; an error code, the CPU's frame. Reads only.
+        pop r13
+        pop r12
+        pop rbp
+        pop rbx
+        add rsp, 16
+        pop r11
+        pop r10
+        pop r9
+        pop r8
+        pop rdi
+        pop rsi
+        pop rdx
+        pop rcx
+        pop rax
+        add rsp, 16
+        iretq
+
+; wk_dead: that core cannot go on (no MWAIT, or a fault in this code): it halts, and
+; lx_wkhome finds out.
+wk_dead:
+        mov r15, [wk_delta]
+        lea rdx, [wk_live]
+        mov byte [rdx + r15], 3
+.h:     hlt
+        jmp .h
+
+; wk_trap: anything happened on the second core while a thread ran: the number, an
+; error code and the CPU's frame are on wk_stack. Save the thread on its own kernel
+; stack as lx_preempt does, so lx_enter runs it on, and with the same instruction to
+; run again: here it is a system call, or the fault with all that this brick does
+; about one. After a breakpoint (3) the CPU points past it: back by its one byte.
+wk_trap:
+        test byte [rsp + 24], 3
+        jz wk_dead
+        push rax
+        push rdi
+        mov rax, [wk_delta]
+        mov rdi, [wk_thr]
+        mov rdi, [rdi + P_KTOP]
+        add rdi, rax
+        mov [rdi - 192], r15
+        mov [rdi - 184], r14
+        mov [rdi - 176], r13
+        mov [rdi - 168], r12
+        mov [rdi - 160], rbp
+        mov [rdi - 152], rbx
+        lea rax, [lx_wkr1]
+        mov [rdi - 144], rax
+        lea rax, [lx_wkret]
+        mov [rdi - 136], rax
+        mov [rdi - 128], r11
+        mov [rdi - 120], r10
+        mov [rdi - 112], r9
+        mov [rdi - 104], r8
+        mov rax, [rsp]
+        mov [rdi - 96], rax
+        mov [rdi - 88], rsi
+        mov [rdi - 80], rdx
+        mov [rdi - 72], rcx
+        mov rax, [rsp + 8]
+        mov [rdi - 64], rax
+        mov rax, [rsp + 16]
+        mov [rdi - 56], rax
+        mov rcx, [rsp + 32]
+        cmp eax, 3
+        jne .ip
+        dec rcx
+.ip:    mov [rdi - 40], rcx
+        mov rax, [rsp + 24]
+        mov [rdi - 48], rax
+        mov rax, [rsp + 40]
+        mov [rdi - 32], rax
+        mov rax, [rsp + 48]
+        mov [rdi - 24], rax
+        mov rax, [rsp + 56]
+        mov [rdi - 16], rax
+        mov rax, [rsp + 64]
+        mov [rdi - 8], rax
+        mov r15, [wk_delta]
+        mov rbx, [wk_thr]
+        lea r12, [rbx + r15]
+        FPSAVE [r12 + P_FX]
+        mov rax, [rbx + P_KTOP]
+        sub rax, 192
+        mov [r12 + P_RSP], rax
+        cmp qword [rsp + 16], 32
+        jb .ne
+        mov rax, [wk_apicb]     ; an interrupt: tell the APIC it is dealt with
+        cmp rax, 1
+        je .xe
+        mov dword [rax + 0xB0], 0
+        jmp .ne
+.xe:    mov ecx, 0x80B
+        xor eax, eax
+        xor edx, edx
+        wrmsr
+.ne:    lea rax, [wk_thr]
+        mov qword [rax + r15], 0        ; it is home
+        jmp wk_idle
+
+lx_wkr1: ret                    ; how lx_enter runs on what wk_trap saved: back
+lx_wkret:                       ; twice, then the registers and the CPU's frame
+        pop r11
+        pop r10
+        pop r9
+        pop r8
+        pop rdi
+        pop rsi
+        pop rdx
+        pop rcx
+        pop rax
+        add rsp, 16
+        iretq
+
+        align 16
+wk_stubs:                       ; one for each fault, and one for all interrupts
+%assign wkv 0
+%rep 33
+%if wkv = 8 || (wkv >= 10 && wkv <= 14) || wkv = 17 || wkv = 21 || wkv = 29 || wkv = 30
+%else
+        push 0
+%endif
+        push wkv
+        jmp wk_trap
+        align 16
+%assign wkv wkv + 1
+%endrep
+
+wk_deadm: db "linux: the second core does not answer; programs run on the first", 10
+wk_deadm_len equ $ - wk_deadm
+lx_wklist:                      ; calls that change no memory map and end no thread
+        dw 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 15, 17, 18, 19, 20, 23, 24, 35, 39
+        dw 44, 45, 46, 47, 72, 96, 186, 201, 202, 228, 230, 232, 233, 257, 262, 270
+        dw 271, 281, 318, 0xFFFF
 
 lx_sleep:                       ; wait until something happens
         xor eax, eax
@@ -1785,7 +2277,9 @@ lx_syscall:
         push r8
         push r9
         push r10
-        cmp dword [lx_secn], 0  ; a program has seccomp filters: they see the call first
+        cmp qword [wk_away], 0  ; a thread of this program runs on the second core:
+        jne .wk                 ; it comes home before a call that may change its memory
+.wk0:   cmp dword [lx_secn], 0  ; a program has seccomp filters: they see the call first
         jne .sec
 .go:    cmp rax, LX_NSYS
         jae .nosys
@@ -1837,6 +2331,17 @@ lx_syscall:
         o64 sysret              ; back to ring 3
 .sig:   call lx_sigdo
         jmp .ret
+.wk:    cmp rax, LX_NSYS
+        jae .wk0
+        cmp byte [lx_wksafe + rax], 0
+        jne .wk0
+        mov rcx, [lx_cur]
+        mov rcx, [rcx + P_PD]
+        mov r11, [wk_away]
+        cmp rcx, [r11 + P_PD]
+        jne .wk0
+        call lx_wkhome
+        jmp .wk0
 .again: push rax
         mov edi, [rsp + 48]     ; rdi as the call got it
         call lx_fd
@@ -2753,6 +3258,7 @@ lx_drop:
 
 ; lx_wipe: rdi = a program. Hand all its memory back.
 lx_wipe:
+        call lx_wkhome          ; no thread runs on the second core in memory that goes
         mov rsi, [rdi + P_PD]
         lea rax, [lx_procs]     ; another thread still runs in it: it stays
         mov rcx, [lx_pend]
@@ -3158,7 +3664,8 @@ lx_proc:
 
 ; lx_end: rdi = a program that has ended, esi = how (for wait4). Not on its own
 ; stack: its memory goes now.
-lx_end: push rbx
+lx_end: call lx_wkhome          ; not while it runs on the second core
+        push rbx
         push r12
         push r13
         mov rbx, rdi
@@ -4684,6 +5191,7 @@ lx_kill:                        ; kill(pid, signal): the handler the program set
 ; (one that runs now stops at its next wait or tick); edx = 0: they go on.
 ; Changes rax, rcx, rdi.
 lx_halt:
+        call lx_wkhome          ; one on the second core stops now, as at a tick here
         mov ecx, [rax + P_TGID]
         lea rax, [lx_procs]
         mov rdi, [lx_pend]
@@ -10260,6 +10768,7 @@ HW_UNLK  equ 35                 ; /dev/unlock: the passphrase, for the right to 
 HW_LIGHT equ 36                 ; /dev/backlight: the level and full; a write sets the level
 HW_PROBE equ 37                 ; /dev/probe: what each brick's messages took; on, off
 HW_TEMP  equ 38                 ; thermal_zone0/temp: the CPU's heat, read only
+HW_CORES equ 39                 ; /dev/cores: 1 lets a second core run programs; a write sets it
 HW_LOCK  equ 1 << HW_MEM | 1 << HW_MSR | 1 << HW_PORT | 1 << HW_BOOT | 1 << HW_PCI \
         | 1 << HW_BRICK         ; the files that need the right, and HW_NVME
 LX_SWTXT equ 51                 ; what a read of /dev/brick gives: three hex numbers
@@ -10309,6 +10818,8 @@ lx_hwio:
         je .probe
         cmp ecx, HW_TEMP
         je .temp
+        cmp ecx, HW_CORES
+        je .cores
         test rdx, rdx           ; /dev/mem
         jz .zero
         cmp rdx, 0x100000       ; a MiB at most, all in one GiB of a real address
@@ -10703,6 +11214,41 @@ lx_hwio:
 .tno:   pop rdx                 ; a CPU without them (QEMU's): no such device
         pop rsi
         jmp .nodev
+.cores: test r9d, r9d           ; /dev/cores: a write of 1 lets a second core run the
+        jz .cread               ; threads the tick cuts, 0 brings the one there home
+        test rdx, rdx           ; and keeps all on this core. A read: that 0 or 1, the
+        jz .inval               ; second core (0 not started, 1 there, 3 broken), and
+        movzx eax, byte [rsi]   ; how many times a thread went to it
+        sub eax, '0'
+        cmp eax, 1
+        ja .inval
+        mov [lx_cores], al
+        test eax, eax
+        jnz .cask
+        call lx_wkhome
+        jmp .did
+.cask:  cmp byte [wk_live], 0   ; no core yet (quiet lends none while the cores start):
+        jne .did                ; the next thread the tick cuts asks once more, if a
+        mov rax, [lx_now]       ; second has gone by, so a core on its way is not
+        sub rax, [wk_askt]      ; asked for twice
+        cmp rax, 1000
+        jb .did
+        mov byte [wk_asked], 0
+        jmp .did
+.cread: push rsi
+        push rdx
+        lea rdi, [lx_swtxt]
+        movzx eax, byte [lx_cores]
+        call lx_dec
+        mov al, ' '
+        stosb
+        movzx eax, byte [wk_live]
+        call lx_dec
+        mov al, ' '
+        stosb
+        mov eax, [wk_runs]
+        call lx_dec
+        jmp .v4
 .probe: test r9d, r9d           ; /dev/probe: "on" zeroes the counts and starts the timing,
         jz .pread               ; "off" stops it, and the counts stay to be read
         cmp rdx, 2
@@ -17291,6 +17837,7 @@ lx_uname_f:
         LXF EXE, "/bin/edge", "build/edge"      ; a test of epoll's EPOLLET
         LXF EXE, "/bin/naps", "build/naps"      ; a test of short sleeps
         LXF EXE, "/bin/first", "build/first"    ; a test of input first
+        LXF EXE, "/bin/twin", "build/twin"      ; a test of the second core
         LXF EXE, "/bin/modes", "build/modes"    ; a test of umask, chmod and open's mode
         LXF EXE, "/bin/creds", "build/creds"    ; a test of user ids and chroot
         LXF EXE, "/bin/chld", "build/chld"      ; a test of SIGCHLD's handler and ppoll's mask
@@ -17354,6 +17901,7 @@ lx_uname_f:
         LXDEV FT_PROC + HW_UNLK * 256, "/dev/unlock"
         LXDEV FT_PROC + HW_LIGHT * 256, "/dev/backlight"
         LXDEV FT_PROC + HW_PROBE * 256, "/dev/probe"
+        LXDEV FT_PROC + HW_CORES * 256, "/dev/cores"
         LXDEV FT_FUSED, "/dev/fuse"
         LXDEV FT_TTY, "/dev/tty"
         LXDEV FT_PTM, "/dev/ptmx"
@@ -17601,6 +18149,33 @@ lx_mx:          resd 1
 lx_rpend:       resb 1          ; a RESUME is on its way
 lx_inev:        resb 1          ; an input event came since the last round
 lx_cut:         resb 1          ; a program ran through a tick in this round
+lx_cores:       resb 1          ; /dev/cores: 1 = a second core may run programs
+wk_live:        resb 1          ; the second core: 0 not there, 1 it takes threads, 3 it broke
+wk_asked:       resb 1          ; 1 once the quiet brick was asked for it
+wk_askt:        resq 1          ; and when, in lx_now's ms
+lx_wksafe:      resb LX_NSYS    ; 1: this call leaves a thread on the second core be
+                alignb 8
+wk_away:        resq 1          ; the thread that runs there, as this core knows it
+wk_runs:        resq 1          ; how many times one went there
+wk_delta:       resq 1          ; add to an address of ours for the same place in PHYS
+wk_cr3:         resq 1          ; that core's page tables
+wk_apicb:       resq 1          ; its local APIC: 1 by MSR, else its registers
+wk_apic:        resd 1          ; and that APIC's number, for the interrupt
+wk_hint:        resd 1          ; what its MWAIT is told
+wk_xcr0:        resd 1          ; the SSE and AVX state it saves, as this core
+wk_gdtr:        resb 10
+wk_idtr:        resb 10
+                alignb 8
+wk_gdt:         resq 7
+wk_tss:         resb 104
+                alignb 64
+wk_thr:         resq 1          ; the thread that core runs, 0 for none: set here, cleared
+                resb 56         ; there, alone on its line, which that core's MONITOR watches
+                alignb 4096
+wk_pml4:        resb 4096
+wk_low:         resb 4096
+wk_idt:         resb 4096
+wk_stack:       resb WK_STK
 lx_last:        resb 1          ; the last byte written to the console
 lx_e0:          resb 1          ; the last scan code was 0xE0
 lx_crlf:        resb 2

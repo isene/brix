@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.0.269 (2026-12-19)
+
+- A second core can run program code. It is off until `echo 1 > /dev/cores`;
+  `echo 0` brings everything back to the first core.
+- How it works: the quiet brick lends one of the sleeping cores to the linux
+  brick. A program the timer cut off, while another program waits for a turn,
+  goes on there.
+- The second core runs program code only. A system call or a fault there sends
+  the program back, and the first core does that work as before.
+- `cat /dev/cores` prints three numbers: on or off, whether the second core is
+  there, and how many times a program went to it.
+- A CPU with no MWAIT lends no core (a sleeping core could not hear the call),
+  and so does a quiet brick that was started again. Programs then stay on the
+  first core.
+- New test, `twin`: two counting programs come back with every register right,
+  a program is killed while on the second core, and a thread spins there while
+  its program maps and unmaps memory. `SOAK=1 make test` runs the four-core
+  boot with every program allowed onto the second core.
+- Idle cost: none. The first core calls the program home before it sleeps, so
+  the second core sleeps whenever the first one does.
+
 ## 0.0.268 (2026-12-19)
 
 - The pointer stopped for a second after a click in gaze. SlopOS runs all

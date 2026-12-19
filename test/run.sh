@@ -5,11 +5,12 @@ set -u
 cd "$(dirname "$0")/.."
 V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # SlopOS's version, as uname -r says it
 nasm -f bin slopos.asm -o slopos.efi || exit 1
-make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/alarm build/atcalls build/segv build/edge build/naps build/first build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
+make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/alarm build/atcalls build/segv build/edge build/naps build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
 OVMF=/usr/share/OVMF
 T=$(mktemp -d /tmp/slopos-test.XXXX)
 nasm -f bin -dTEST slopos.asm -o "$T/test.efi" || exit 1
-nasm -f bin -dBARE -dTEST slopos.asm -o "$T/bare.efi" || exit 1
+# SOAK=1 make test: every program in the four-core boot may go to the second core
+nasm -f bin -dBARE -dTEST ${SOAK:+-dCORES_ON} slopos.asm -o "$T/bare.efi" || exit 1
 nasm -f bin -dBARE -dTEST -dNOLINE slopos.asm -o "$T/noline.efi" || exit 1
 GLUON=; [ -s build/gluon ] && GLUON=-dGLUON  # make gluon puts it in the desk
 nasm -f bin -dDESK $GLUON slopos.asm -o "$T/desk.efi" || exit 1
@@ -289,7 +290,7 @@ nap=; has "idle: the CPU sleeps by HLT, a light one" && nap=1   # QEMU hides MWA
 HP=$((20000 + RANDOM % 20000))        # this machine's port for port 7 in SlopOS
 HP8=$((HP + 1))                         # and for port 8, where 127.0.0.1 must not answer
 # a sound card whose sound QEMU writes to tone.wav, and cards no brick drives
-CARDS="-smp 4 -device e1000e -device bochs-display -drive if=none,id=nv,format=raw,file=$T/nv.img -device nvme,serial=slop,drive=nv -device ES1370,audiodev=snd" \
+CARDS="${SOAK:+$PM }-smp 4 -device e1000e -device bochs-display -drive if=none,id=nv,format=raw,file=$T/nv.img -device nvme,serial=slop,drive=nv -device ES1370,audiodev=snd" \
 SND="-audiodev wav,id=snd,path=$T/tone.wav -device AC97,audiodev=snd" \
 NET="-nic user,model=virtio-net-pci,guestfwd=tcp:10.0.2.100:80-cmd:cat,hostfwd=tcp:127.0.0.1:$HP-:7,hostfwd=tcp:127.0.0.1:$HP8-:8,hostfwd=udp:127.0.0.1:$HP8-:8" DISK="$T/disk.img" boot "$T/bare.efi"
 has "slop@" && ok "bare, the CHasm shell, starts unchanged" || bad "bare, the CHasm shell, starts unchanged"
@@ -947,8 +948,19 @@ type_line exit
 has "[bare has ended]" && ok "exit ends bare" || bad "exit ends bare"
 # no PIT, so the HPET must tick; no screen checks, since QEMU's screen dumps sometimes go
 # stale with MWAIT on
-CARDS="$PM -machine pc,pit=off" DISK="$T/disk.img" boot "$T/bare.efi"
+CARDS="$PM -smp 2 -machine pc,pit=off" DISK="$T/disk.img" boot "$T/bare.efi"
 has "slop@"
+# a second core: /dev/cores 1 lets it run the program code the tick cut. Two programs that
+# only count come back with every register right, one that never stops is killed there,
+# and a thread spins on it while its program maps and unmaps memory. The sleeping core
+# hears the call through MWAIT; where QEMU has none, quiet lends no core and all still runs
+has "quiet: 1 other cores put to sleep"
+tw="[01] [0-9]+"; [ -n "${PM:-}" ] && tw="1 [1-9][0-9]*"
+type_line "twin"
+seen "TWINTHR ok" && seen "TWINKILL ok" && seen_re "TWIN 1 $tw" \
+    && [ "$(lines | grep -cx "TWINOK")" = 2 ] && ! lines | grep -q "TWINBAD" \
+    && ok "a second core runs program code: two counters come back whole, a kill and a thread's memory calls reach it" \
+    || bad "a second core runs program code: two counters come back whole, a kill and a thread's memory calls reach it"
 type_line "sha256sum /cut.txt"
 seen "$(head -c $((4096 * 650)) $G4 | sha256sum | cut -c1-64)  /cut.txt" \
     && ok "a power cut one piece into a save loses that save alone: a file is as the last whole save left it" \
@@ -1765,7 +1777,7 @@ swap_in() {
     type_line "dd if=/swap/$1 of=/dev/brick bs=256K status=none; dash -c 'echo S$swapn \$?'"
     has "S$swapn 0"
 }
-SR=0x20000                              # room for two linux bricks and sound-c, not three linux bricks
+SR=0x28000                              # room for two linux bricks and sound-c, not three linux bricks
 nasm -f bin -dBARE -dTEST -dSWAP_ROOM=$SR -dSWAPMAP="$T/swap.map" slopos.asm -o "$T/swap.efi" \
     && python3 test/swapblobs.py "$T/swap.map" "$T" $SR > "$T/places" \
     && tools/mkfiles "$T/swap.list" "$T/swapfiles.asm" && nasm -f bin "$T/swapfiles.asm" -o "$T/swapfiles" \

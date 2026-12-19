@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.268-blue)
+![Version](https://img.shields.io/badge/version-0.0.269-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -284,6 +284,12 @@ grow again.
 `cat /dev/probe` then shows, per brick and per message type, how many came
 and how long each took; `echo off > /dev/probe` stops the timing and keeps
 the counts. Off, which is how SlopOS starts, it costs one compare a message.
+
+`echo 1 > /dev/cores` lets a second core run programs: one the timer cut
+off, while another waits for a turn, goes on there. The second core runs
+program code only; a system call or a fault sends the program back to the
+first core. `cat /dev/cores` shows on or off, whether the core is there, and
+how many times a program went to it. `echo 0 > /dev/cores` brings all back.
 
 The volume keys work as on Linux: `wpctl set-volume x 10%+` (or `40%`, `10%-`),
 `wpctl set-mute x toggle` and `wpctl get-volume x` are PipeWire's words for them.
