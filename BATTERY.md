@@ -282,6 +282,9 @@ Back home on 0.0.244 (CPU from its lowest to its highest speed, energy setting 1
 PC10 93 to 95%; the bar showed 2.67 W. On 0.0.247 (programs that wait no longer wake on others'
 bytes): 2.72 and 2.67 W, PC10 96%, 12 to 15 timer wake-ups a second. Same software, home against office: 0.4 W, so the office network
 costs it (its wifi woke the CPU 4 times a second against once at home).
+On 0.0.266 (the touchpad on I2C with its own interrupt line, FUSE in the linux brick), backlight
+0x1C200: 2.67 and 2.65 W, PC10 96%, 13 to 15 timer wake-ups a second. The touchpad brick and
+FUSE cost nothing that shows.
 
 Check: `dmesg` has "wifi: joined" and no "card stopped" line after it, and
 `ping 9.9.9.9` answers after a quiet minute.
