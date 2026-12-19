@@ -1355,9 +1355,10 @@ qt_lend:
         mov esi, [qt_app]
         mov rdx, PHYS
         add rsi, rdx
-        cmp word [rsi + QC_JOB], 0
-        jne .r                  ; one call at a time
+        xor ecx, ecx            ; one call at a time: a call no core took (none of
+        xchg cx, [rsi + QC_JOB] ; that kind sleeps) gives way to this one
         push rbx
+        mov r8d, [rdi + 4]      ; n = 1: a core of any kind
         mov [rsi + QC_CR3], eax
         mov rax, [rdi + 8]
         mov [rsi + QC_GO], rax
@@ -1387,6 +1388,8 @@ qt_lend:
         xor eax, eax
         cpuid
         xor edi, edi
+        test r8d, 1
+        jnz .any
         cmp eax, 0x1A
         jb .any
         mov eax, 7

@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.272-blue)
+![Version](https://img.shields.io/badge/version-0.0.273-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -285,11 +285,12 @@ grow again.
 and how long each took; `echo off > /dev/probe` stops the timing and keeps
 the counts. Off, which is how SlopOS starts, it costs one compare a message.
 
-`echo 1 > /dev/cores` lets a second core run programs: one the timer cut
-off, while another waits for a turn, goes on there. The second core runs
-program code only; a system call or a fault sends the program back to the
-first core. `cat /dev/cores` shows on or off, whether the core is there, and
-how many times a program went to it. `echo 0 > /dev/cores` brings all back.
+`echo 1 > /dev/cores` lets the other cores run programs: one the timer cut
+off, while another waits for a turn, goes on there. Those cores run program
+code only; a system call or a fault sends the program back to the first
+core. A core joins only when a program is cut off with all that joined busy,
+up to 15 of them. `cat /dev/cores` shows on or off, how many cores joined, and
+how many times a program went to one. `echo 0 > /dev/cores` brings all back.
 
 `/proc/N/task/N/children` lists the pids of the programs N started, as on
 Linux. deck reads it, so that an idle Claude Code with a job in the

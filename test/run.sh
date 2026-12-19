@@ -952,19 +952,24 @@ type_line exit
 has "[bare has ended]" && ok "exit ends bare" || bad "exit ends bare"
 # no PIT, so the HPET must tick; no screen checks, since QEMU's screen dumps sometimes go
 # stale with MWAIT on
-CARDS="$PM -smp 2 -machine pc,pit=off" DISK="$T/disk.img" boot "$T/bare.efi"
+CARDS="$PM -smp 4 -machine pc,pit=off" DISK="$T/disk.img" boot "$T/bare.efi"
 has "slop@"
 # a second core: /dev/cores 1 lets it run the program code the tick cut. Two programs that
 # only count come back with every register right, one that never stops is killed there,
 # and a thread spins on it while its program maps and unmaps memory. The sleeping core
 # hears the call through MWAIT; where QEMU has none, quiet lends no core and all still runs
-has "quiet: 1 other cores put to sleep"
-tw="[01] [0-9]+"; [ -n "${PM:-}" ] && tw="1 [1-9][0-9]*"
+seen_re "quiet: [1-3] other cores put to sleep"
+tw="0 [0-9]+"; al=0; [ -n "${PM:-}" ] && tw="[1-3] [1-9][0-9]*" && al=3
 type_line "twin"
 seen "TWINTHR ok" && seen "TWINKILL ok" && seen_re "TWIN 1 $tw" \
     && [ "$(lines | grep -cx "TWINOK")" = 2 ] && ! lines | grep -q "TWINBAD" \
     && ok "a second core runs program code: two counters come back whole, a kill and a thread's memory calls reach it" \
     || bad "a second core runs program code: two counters come back whole, a kill and a thread's memory calls reach it"
+# all cores: six programs that only work make the three sleeping cores join, one by one
+type_line "dash -c 'echo 1 > /dev/cores; for i in 1 2 3 4 5 6; do (while :; do :; done) & p=\"\$p \$!\"; done; sleep 6; read a b c < /dev/cores; kill \$p; echo 0 > /dev/cores; echo \"ALL \$a \$b.\"'"
+seen "ALL 1 $al." \
+    && ok "every sleeping core joins when more programs work than cores run: three more for six programs" \
+    || bad "every sleeping core joins when more programs work than cores run: three more for six programs"
 type_line "sha256sum /cut.txt"
 seen "$(head -c $((4096 * 650)) $G4 | sha256sum | cut -c1-64)  /cut.txt" \
     && ok "a power cut one piece into a save loses that save alone: a file is as the last whole save left it" \

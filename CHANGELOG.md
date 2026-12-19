@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.0.273 (2026-12-19)
+
+- Cores, step two: every sleeping core can join, up to 15 beside the first.
+  0.0.269 had one.
+- A core is asked for only when the timer cuts a program off, another program
+  waits, and all cores that joined are busy. So an idle desktop wakes none.
+- The cores of the first core's kind come first (the laptop's big ones). When
+  none of them answers twice within a second each, a core of any kind is asked
+  for.
+- When the first core has nothing to run, one program comes home from another
+  core, as before.
+- `/dev/cores` now shows how many cores joined, where it showed 0 or 1.
+- The quiet brick: a call for a core that no core took gives way to the next
+  call, and the call may ask for a core of any kind.
+- Test: six programs that only work make all three sleeping cores of a
+  four-core machine join. `twin` passes as before.
+- Still off until `echo 1 > /dev/cores`. Idle cost: none.
+
 ## 0.0.272 (2026-12-19)
 
 - New file `/proc/N/task/N/children`: the pids of the programs N started, as
