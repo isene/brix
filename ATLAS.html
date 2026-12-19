@@ -267,6 +267,7 @@ marker#arrow-legacy path { fill: var(--ink-muted); }
       <button data-view="lego" aria-pressed="false">Proposed bricks</button>
       <button data-view="flows" aria-pressed="false">Flows</button>
       <button data-view="traps" aria-pressed="false">Where Lego bends</button>
+      <button data-view="origin" aria-pressed="false">Where it comes from</button>
     </nav>
     <div class="zoom" aria-label="Zoom">
       <button id="zout" title="Zoom out (−)">−</button>
@@ -638,7 +639,39 @@ const TRAPS = {
   ]
 };
 
-const VIEWS = { system: SYSTEM, linux: LINUX, lego: LEGO, flows: FLOWS, traps: TRAPS };
+const ORIGIN = {
+  nodes: [
+    { id: 'o-asm', kind: 'part', x: 40, y: 40, w: 440, h: 96, kicker: 'from scratch',
+      title: 'Assembly', sub: 'the base, every brick, the CHasm programs',
+      body: `<p>Written from nothing in x86-64 assembly: the base (<code>slopos.asm</code>), every brick in
+        <code>bricks/</code>, and the CHasm programs: bare, show, glass, tile, strip, frame, bolt and the
+        <code>bits-*</code> bar segments.</p><p>Also 30 small tools in <code>/bin</code>: mkdir, kill, env, dd, aplay ...</p>` },
+    { id: 'o-simpler', kind: 'person', x: 520, y: 40, w: 440, h: 96, kicker: 'from scratch',
+      title: 'Simpler', sub: '64 tools in /bin',
+      body: `<p>ls, cat, cp, mv, rm, sort, find, diff, ps, grep, awk and the rest of the everyday tools, written in
+        Simpler (<code>userland/*.smplr</code>). <code>make userland</code> builds them.</p>` },
+    { id: 'o-rust', kind: 'ops', x: 1000, y: 40, w: 440, h: 96, kicker: 'our own',
+      title: 'Rust', sub: 'Fe2O3, gaze, deck',
+      body: `<p>The Fe2O3 programs (scribe, pointer, astro, tock, launch, the configurators), the browser gaze, deck,
+        and the ext4 reader (<code>userland/ext4.rs</code>). They are the same programs that run on Linux.</p>` },
+    { id: 'o-debian', kind: 'web', x: 40, y: 200, w: 440, h: 96, kicker: 'taken unchanged',
+      title: 'Debian and Ubuntu', sub: 'dash, ssh, glibc, WebKit, GStreamer',
+      body: `<p>dash, zenity, ssh, e2fsck and fuse2fs, glibc and its loader, and what gaze needs: WebKit, GTK, Mesa
+        and GStreamer.</p><p>They are copied from the builder's Linux at build time and are not in the repo.</p>` },
+    { id: 'o-else', kind: 'external', x: 520, y: 200, w: 440, h: 96, kicker: 'taken unchanged',
+      title: 'Elsewhere', sub: 'Claude Code, Syncthing, firmware, fonts',
+      body: `<p>Claude Code and Syncthing (their makers' Linux builds), Intel's firmware for wifi, screen and sound,
+        the DejaVu fonts, and Mozilla's list of trusted roots.</p>` },
+    { id: 'o-linux', kind: 'legacy', x: 1000, y: 200, w: 440, h: 96, kicker: 'no code',
+      title: 'The Linux kernel', sub: 'facts only',
+      body: `<p>SlopOS has no code from the Linux kernel. It answers the same system calls, so Linux programs run
+        unchanged.</p><p>Its drivers use facts read from Linux's drivers and Intel's papers: register numbers and
+        the order of steps.</p>` },
+  ],
+  edges: []
+};
+
+const VIEWS = { system: SYSTEM, linux: LINUX, lego: LEGO, flows: FLOWS, traps: TRAPS, origin: ORIGIN };
 const PART_NODE = { 'The base': 'base', linux: 'linux', keyboard: 'devices', screen: 'devices', usb: 'devices',
                     disk: 'devices', sound: 'devices', cavs: 'devices', crypt: 'devices', net: 'devices', shell: 'shell', crash: 'devices' };
 const LEGENDS = {
@@ -648,6 +681,8 @@ const LEGENDS = {
   lego: [['l-web', 'Programs'], ['l-part', 'Brick that exists'], ['l-legacy', 'Proposed brick']],
   flows: [['l-person', 'You'], ['l-web', 'A program'], ['l-part', 'A brick'], ['l-ai', 'The base'], ['l-ops', 'Timer or firmware']],
   traps: [['l-check', 'What you see'], ['l-fix', 'Why'], ['l-verify', 'What to do']],
+  origin: [['l-part', 'Assembly'], ['l-person', 'Simpler'], ['l-ops', 'Our own Rust'], ['l-web', 'Debian and Ubuntu'],
+           ['l-ext', 'Elsewhere'], ['l-legacy', 'The Linux kernel: facts only']],
 };
 const ACTOR_LABEL = { creator: 'You', student: 'You', web: 'Program', part: 'Brick', ai: 'The base',
                       ops: 'Timer or firmware', check: 'What you see', fix: 'Why', verify: 'What to do' };
