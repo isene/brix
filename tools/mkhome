@@ -181,8 +181,17 @@ if [[ -f ~/.striprc ]]; then      # your status bar, with SlopOS's own segment p
     done < ~/.striprc > "$t"
     put "$t" .striprc
 fi
-# frame: SlopOS's own lines win (the pointer's speed, the wallpaper), the rest is yours
-[[ -f ~/.framerc ]] && { merge programs/framerc ~/.framerc > "$t"; put "$t" .framerc; }
+# frame: SlopOS's own lines win (the wallpaper), the rest is yours. Your own pointer
+# speed wins too: the touchpad brick hands frame the same steps as Linux does
+if [[ -f ~/.framerc ]]; then
+    own=$(mktemp)
+    while IFS= read -r l; do
+        [[ $l == sensitivity* ]] && grep -q '^sensitivity' ~/.framerc && continue
+        printf '%s\n' "$l"
+    done < programs/framerc > "$own"
+    merge "$own" ~/.framerc > "$t"; put "$t" .framerc
+    rm -f "$own"
+fi
 if [[ -f ~/.glassrc ]]; then      # your fonts come along
     merge ~/.glassrc programs/glassrc > "$t"
     put "$t" .glassrc

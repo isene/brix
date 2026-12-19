@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.267 (2026-12-19)
+
+- The touchpad's pointer was too fast on the Dell: SlopOS set frame's speed to
+  130, right for the PS/2 steps of before. The touchpad brick hands frame the
+  same steps as Linux, so `tools/mkhome` now keeps the speed in your own
+  `~/.framerc`. Without one, SlopOS's 130 stays.
+- No test: the suite never builds a home from a personal `~/.framerc`.
+- Idle cost: none.
+
 ## 0.0.266 (2026-12-19)
 
 - FUSE: `mmap` of a file in a served folder. The program gets its own copy of
