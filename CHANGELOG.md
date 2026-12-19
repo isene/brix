@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.268 (2026-12-19)
+
+- The pointer stopped for a second after a click in gaze. SlopOS runs all
+  programs on one core, and each busy thread had its 10 ms before the next
+  pointer move was even looked at.
+- Now a round of programs stops when one of them ran through a whole tick. The
+  linux brick then looks at its queue (a move, a key, a timer), and the next
+  round goes on where the last one stopped.
+- The program that reads `/dev/input/event0` (frame) runs first when a key or a
+  move came.
+- New test: with 16 busy programs, a key reaches its reader in 37 ms. Before
+  it took 3,346 ms.
+- Idle cost: none. No program runs when idle, so no round does.
+
 ## 0.0.267 (2026-12-19)
 
 - The touchpad's pointer was too fast on the Dell: SlopOS set frame's speed to

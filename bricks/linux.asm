@@ -76,7 +76,8 @@ P_FLAGS  equ 48                 ; dd: 1 = it ignores SIGCHLD, 2 = a SIGCHLD wait
                                 ; 4 = its parent waits for its execve (CLONE_VFORK),
                                 ; 8 = the desk's first program: it starts again when it ends,
                                 ; 16 = /etc/rc: it ends with no message,
-                                ; 32 = stopped by SIGSTOP until SIGCONT
+                                ; 32 = stopped by SIGSTOP until SIGCONT,
+                                ; 64 = it reads /dev/input/event0: first at an event
 P_PGID   equ 52
 P_FD     equ 56                 ; LX_FDS open files
 P_CLOEX  equ P_FD + LX_FDS * 8  ; a byte per fd: close it on execve
@@ -746,7 +747,8 @@ lx_tslot:
 lx_ttools: dw 0x145, 0x14D, 0x14E, 0x14F, 0x148
 
 ; lx_kev: queue an input event: ax = type, cx = code, edx = value.
-lx_kev: mov r8d, [lx_kev_tail]
+lx_kev: mov byte [lx_inev], 1   ; lx_run: the readers first
+        mov r8d, [lx_kev_tail]
         lea r9d, [r8d + 1]
         and r9d, 127
         cmp r9d, [lx_kev_head]
@@ -1257,7 +1259,11 @@ lx_spawn:
 
 ; ---- Running programs ----
 
-; RESUME: run each program that can run, once, until it waits or yields.
+; RESUME: run each program that can run, once, until it waits or yields. Two things
+; keep the pointer moving while a browser works with twenty threads: who reads the
+; keyboard and pointer runs first when a key or a move came, and a round stops when a
+; program ran through a whole tick, so what waits in the queue (a move, a timer) is
+; seen every 10 ms. The next round goes on where this one stopped.
 lx_run: push rbx
         mov byte [lx_rpend], 0
         call lx_fresh
@@ -1275,6 +1281,27 @@ lx_run: push rbx
         call lx_spawn
 .p0:
 %endif
+        cmp byte [lx_inev], 0   ; a key or a move came: its readers first
+        je .p1
+        mov byte [lx_inev], 0
+        lea rbx, [lx_procs]
+.i:     cmp dword [rbx + P_STATE], RUN
+        jne .in
+        mov eax, [rbx + P_FLAGS]
+        and eax, 64 | 32
+        cmp eax, 64
+        jne .in
+        mov rdi, rbx
+        call lx_enter
+.in:    add rbx, P_SIZE
+        cmp rbx, [lx_pend]
+        jb .i
+.p1:    mov byte [lx_cut], 0
+        lea rbx, [lx_procs]     ; where the last round stopped, else the first
+        add rbx, [lx_rnext]
+        mov qword [lx_rnext], 0
+        cmp rbx, [lx_pend]
+        jb .p
         lea rbx, [lx_procs]
 .p:     cmp dword [rbx + P_STATE], RUN
         jne .n
@@ -1283,10 +1310,14 @@ lx_run: push rbx
         mov rdi, rbx
         call lx_enter
 .n:     add rbx, P_SIZE
-        mov rax, [lx_pend]
-        cmp rbx, rax
-        jb .p
-        pop rbx
+        cmp rbx, [lx_pend]
+        jae .end
+        cmp byte [lx_cut], 0
+        je .p
+        lea rax, [lx_procs]     ; a tick ran out: the queue first, then the rest
+        sub rbx, rax
+        mov [lx_rnext], rbx
+.end:   pop rbx
 lx_kick:                        ; if a program can run, run them again after the queue;
                                 ; if none can, the timer may wait for the next thing due
         cmp byte [lx_rpend], 0
@@ -1474,6 +1505,7 @@ lx_preempt:
         cld
         rep movsq
         mov rsp, rdx
+        mov byte [lx_cut], 1    ; lx_run stops its round here
         call lx_yield
 .r:     ret
 .sys:   inc qword [rcx + P_ST]
@@ -16569,6 +16601,8 @@ lx_kbdread:                     ; whole input events, 24 bytes each
         mov rbx, rax
         mov r12, rsi
         mov r13, rdx
+        mov rcx, [lx_cur]       ; it reads the keyboard and pointer: lx_run lets it
+        or dword [rcx + P_FLAGS], 64    ; run first when an event comes
 .again: mov eax, [lx_kev_tail]
         sub eax, [lx_kev_head]
         and eax, 127            ; events waiting
@@ -17256,6 +17290,7 @@ lx_uname_f:
         LXF EXE, "/bin/segv", "build/segv"      ; a test of a fault's signal
         LXF EXE, "/bin/edge", "build/edge"      ; a test of epoll's EPOLLET
         LXF EXE, "/bin/naps", "build/naps"      ; a test of short sleeps
+        LXF EXE, "/bin/first", "build/first"    ; a test of input first
         LXF EXE, "/bin/modes", "build/modes"    ; a test of umask, chmod and open's mode
         LXF EXE, "/bin/creds", "build/creds"    ; a test of user ids and chroot
         LXF EXE, "/bin/chld", "build/chld"      ; a test of SIGCHLD's handler and ppoll's mask
@@ -17482,6 +17517,7 @@ lx_total:       resq 1          ; how many 2 MiB pieces there were at start
 lx_epoch:       resq 1          ; seconds since 1970 at boot
 lx_cur:         resq 1          ; the program running now, 0 for none
 lx_host_rsp:    resq 1
+lx_rnext:       resq 1          ; lx_run: where a stopped round goes on, from lx_procs
 lx_fsnow:       resq 1          ; the FS base loaded now
 lx_seed:        resq 1          ; getrandom's state
 lx_args_end:    resq 1
@@ -17563,6 +17599,8 @@ lx_cury:        resd 1
 lx_mbtn:        resb 1          ; the mouse buttons held
 lx_mx:          resd 1
 lx_rpend:       resb 1          ; a RESUME is on its way
+lx_inev:        resb 1          ; an input event came since the last round
+lx_cut:         resb 1          ; a program ran through a tick in this round
 lx_last:        resb 1          ; the last byte written to the console
 lx_e0:          resb 1          ; the last scan code was 0xE0
 lx_crlf:        resb 2

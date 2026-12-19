@@ -5,7 +5,7 @@ set -u
 cd "$(dirname "$0")/.."
 V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # SlopOS's version, as uname -r says it
 nasm -f bin slopos.asm -o slopos.efi || exit 1
-make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/alarm build/atcalls build/segv build/edge build/naps build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
+make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/alarm build/atcalls build/segv build/edge build/naps build/first build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
 OVMF=/usr/share/OVMF
 T=$(mktemp -d /tmp/slopos-test.XXXX)
 nasm -f bin -dTEST slopos.asm -o "$T/test.efi" || exit 1
@@ -1193,6 +1193,17 @@ has "EVT " && n=$(lines | grep -m1 -oE 'EVT [0-9]+' | cut -d' ' -f2) && d=$(($(d
     && [ "${d#-}" -le 30 ] \
     && ok "an input event carries the time since 1970, as on Linux, so frame's X event times come from one clock" \
     || bad "an input event carries the time since 1970, as on Linux, so frame's X event times come from one clock"
+# 16 programs work without end; the one that reads the keyboard still gets its key at once
+type_line "first"
+sleep 2
+echo "sendkey shift" >&4
+t0=$(date +%s%N)
+for _ in $(seq 300); do lines | grep -qx "FIRSTGOT" && break; sleep 0.01; done
+ms=$((($(date +%s%N) - t0) / 1000000))
+[ "$ms" -le 200 ] \
+    && ok "with 16 busy programs, the one that reads the keyboard gets a key at once ($ms ms)" \
+    || bad "with 16 busy programs, the one that reads the keyboard gets a key at once ($ms ms)"
+sleep 1
 # Ctrl-F gives the test image's touchpad brick a made-up touchpad and four reports: a
 # finger lands, moves, a second one lands with the button down, and both let go (the
 # console echoes Ctrl-F and its erasing into the first lines, so those are looked for in part)

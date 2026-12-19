@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.267-blue)
+![Version](https://img.shields.io/badge/version-0.0.268-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -213,7 +213,10 @@ answers 136 of them: keys for `read`, `TEXT` for `write`, a terminal for
 `ioctl`, and files for `open`, `stat` and `getdents64`. bare runs until it
 waits for a key; then the loop goes on with other messages. A program that
 runs through a whole timer tick (10 ms) waits its turn too, so a thread
-that spins on a lock lets the thread holding it run.
+that spins on a lock lets the thread holding it run. The brick then looks at
+its queue before the next program runs, and lets the program that reads the
+keyboard and pointer (frame) run first when a key or a move came. So the
+pointer keeps moving while a browser works with twenty threads.
 
 The files are built in: `/bin/bare`, `/bin/show`, the Fe2O3 programs and
 `/README.md`, plus the desktop's programs, settings and font with `make desk`.
