@@ -121,7 +121,9 @@ P_SSZ    equ P_SS + 8           ; dq: and its size, 0 for none
 P_SECF   equ P_SSZ + 8          ; dq: its newest seccomp filter (in lx_secf), 0 for none
 P_CUTS   equ P_SECF + 8         ; dd: the ticks that cut it in its own code since its newest
                                 ; system call (lx_wkgive: many, and a small core suits it)
-P_SIZE   equ (P_CUTS + 8 + 63) / 64 * 64
+P_SYS    equ P_CUTS + 4         ; dd: the system call it made last (/proc/calls)
+P_SYSA   equ P_CUTS + 8         ; dd: and that call's first argument, often an fd
+P_SIZE   equ (P_CUTS + 12 + 63) / 64 * 64
 ; A signal's frame on a program's stack, as Linux lays it out (rt_sigframe): the
 ; restorer's address, the ucontext (its registers at +40, its mask at +296), a siginfo
 SF_UC    equ 8
@@ -2652,6 +2654,8 @@ lx_syscall:
         push r10
         mov rcx, [lx_cur]       ; it asks for something: not one that only works (lx_wkgive)
         mov dword [rcx + P_CUTS], 0
+        mov [rcx + P_SYS], eax  ; for /proc/calls: where a sleeping program sleeps
+        mov [rcx + P_SYSA], edi
         cmp dword [wk_naway], 0 ; a thread of this program runs on another core:
         jne .wk                 ; it comes home before a call that may change its memory
 .wk0:   cmp dword [lx_secn], 0  ; a program has seccomp filters: they see the call first
@@ -11176,6 +11180,7 @@ HW_UNLK  equ 35                 ; /dev/unlock: the passphrase, for the right to 
 HW_LIGHT equ 36                 ; /dev/backlight: the level and full; a write sets the level
 HW_PROBE equ 37                 ; /dev/probe: what each brick's messages took; on, off
 HW_TEMP  equ 38                 ; thermal_zone0/temp: the CPU's heat, read only
+HW_CALLS equ 41                 ; /proc/calls: read as a /proc text (lx_pcalls), never written
 HW_KIDS  equ 40                 ; /proc/N/task/N/children: read as a /proc text, never written
 HW_CORES equ 39                 ; /dev/cores: 1 lets a second core run programs; a write sets it
 HW_LOCK  equ 1 << HW_MEM | 1 << HW_MSR | 1 << HW_PORT | 1 << HW_BOOT | 1 << HW_PCI \
@@ -11230,6 +11235,8 @@ lx_hwio:
         cmp ecx, HW_CORES
         je .cores
         cmp ecx, HW_KIDS
+        je .inval
+        cmp ecx, HW_CALLS
         je .inval
         test rdx, rdx           ; /dev/mem
         jz .zero
@@ -11979,6 +11986,8 @@ lx_bdone:
 lx_procread:
         cmp dword [rax + F_A], HW_KIDS
         je .txt
+        cmp dword [rax + F_A], HW_CALLS
+        je .txt
         cmp dword [rax + F_A], HW_MEM
         jae lx_hwread
 .txt:
@@ -12002,7 +12011,10 @@ lx_procread:
         cmp eax, HW_KIDS       ; its number is past the hardware files': the table's 25th
         jne .tab
         mov eax, 25
-.tab:   lea rcx, [lx_proctab]
+.tab:   cmp eax, HW_CALLS
+        jne .tb2
+        mov eax, 26
+.tb2:   lea rcx, [lx_proctab]
         call [rcx + rax * 8]    ; rdi = the end of the text
         lea rsi, [lx_ptxt]
         sub rdi, rsi            ; its length
@@ -12027,7 +12039,63 @@ lx_proctab: dq lx_pmem, lx_pstat, lx_pload, lx_pup, lx_pps, lx_ppcomm, lx_ppstat
         dq lx_ppstatus, lx_pmodes, lx_pbricks, lx_plog, lx_ppci, lx_presolv, lx_parp
         dq lx_pnl, lx_pbcap, lx_pbstat, lx_pbnow, lx_pbcur, lx_pbvolt, lx_pbac
         dq linux.ret            ; 22, /dev/vault: nothing to read (lx_vwrite)
-        dq lx_ppower, lx_pints, lx_ppkids
+        dq lx_ppower, lx_pints, lx_ppkids, lx_pcalls
+; lx_pcalls: /proc/calls: a line per thread: its pid, its program's pid, R, S or Z, the
+; number of the system call it made last (the one it sleeps in, when S), that call's
+; first argument, the ms until its sleep ends by itself (0: it has no end), and its
+; name. It shows which call a stuck program waits in. As many lines as the text has
+; room for. Its cost: two stores per system call.
+lx_pcalls:
+        push rbx
+        lea rbx, [lx_procs]
+.p:     mov eax, [rbx + P_STATE]
+        test eax, eax
+        jz .n
+        lea rax, [lx_ptxt + 8192 - 80]
+        cmp rdi, rax
+        jae .x
+        mov eax, [rbx + P_PID]
+        call lx_dec
+        mov al, ' '
+        stosb
+        mov eax, [rbx + P_TGID]
+        call lx_dec
+        mov al, ' '
+        stosb
+        mov eax, [rbx + P_STATE]
+        lea rcx, [lx_pst]
+        mov al, [rcx + rax]
+        stosb
+        mov al, ' '
+        stosb
+        mov eax, [rbx + P_SYS]
+        call lx_dec
+        mov al, ' '
+        stosb
+        mov eax, [rbx + P_SYSA]
+        call lx_dec
+        mov al, ' '
+        stosb
+        mov rax, [rbx + P_WAKE]
+        test rax, rax
+        jz .w
+        sub rax, [lx_now]
+        mov ecx, 1
+        cmp rax, rcx
+        cmovl rax, rcx
+.w:     call lx_dec
+        mov al, ' '
+        stosb
+        lea rsi, [rbx + P_NAME]
+        call lx_cat
+        mov al, 10
+        stosb
+.n:     add rbx, P_SIZE
+        mov rax, [lx_pend]
+        cmp rbx, rax
+        jb .p
+.x:     pop rbx
+        ret
 
 ; lx_pints: /proc/interrupts: a line per interrupt line that has fired since boot: its
 ; number, how often, and the bricks that may open it. Line 16 is a card's own message.
@@ -18247,6 +18315,7 @@ lx_uname_f:
         LXF EXE, "/bin/welcome", "build/welcome" ; the first glass says the version, then bare
         LXF EXE, "/bin/yes", "build/yes"
         LXF EXE, "/bin/twin", "build/twin"      ; a test of the second core (/dev/cores)
+        LXDEV FT_PROC + HW_CALLS * 256, "/proc/calls"
         LXF EXE, "/bin/xargs", "build/xargs"
         LXF EXE, "/bin/dd", "build/dd"
         LXF EXE, "/bin/timeout", "build/timeout"

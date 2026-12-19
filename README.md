@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.275-blue)
+![Version](https://img.shields.io/badge/version-0.0.276-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -298,6 +298,11 @@ of the other sort than the first. `echo 0 > /dev/cores` brings all back.
 `/proc/N/task/N/children` lists the pids of the programs N started, as on
 Linux. deck reads it, so that an idle Claude Code with a job in the
 background is left awake until the job ends.
+
+`cat /proc/calls` lists every thread: its pid, its program's pid, R, S or Z,
+the number of the system call it made last, that call's first argument, the
+ms until its sleep ends by itself (0 for no end), and its name. It shows
+where a program is stuck.
 
 The volume keys work as on Linux: `wpctl set-volume x 10%+` (or `40%`, `10%-`),
 `wpctl set-mute x toggle` and `wpctl get-volume x` are PipeWire's words for them.

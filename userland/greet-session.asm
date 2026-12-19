@@ -106,10 +106,14 @@ e11: db "GIGACAGE_ENABLED=no", 0
 e12: db "LIBGL_ALWAYS_SOFTWARE=1", 0
 e13: db "XCURSOR_PATH=/usr/share/chasm/xcursors", 0   ; frame's hand over a link
 e14: db "WEBKIT_DISABLE_COMPOSITING_MODE=1", 0   ; WebKit paints straight to the window: no GL on one core
+e15: db "LS_COLORS=di=01;34:ln=01;36:ex=01;32:pi=33:so=01;35:bd=01;33:cd=01;33:or=01;31:"   ; pointer and ls colour
+     db "*.tar=01;31:*.gz=01;31:*.tgz=01;31:*.xz=01;31:*.zst=01;31:*.bz2=01;31:*.zip=01;31:*.7z=01;31:*.deb=01;31:"  ; files by
+     db "*.png=01;35:*.jpg=01;35:*.jpeg=01;35:*.gif=01;35:*.svg=01;35:*.webp=01;35:*.mp4=01;35:*.mkv=01;35:*.webm=01;35:"  ; this
+     db "*.mp3=00;36:*.ogg=00;36:*.wav=00;36:*.flac=00;36", 0
 align 8
 argv_frame: dq a_frame, a_display, 0
 argv_tile:  dq a_tile, 0
-envp:       dq e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, 0
+envp:       dq e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, 0
 ignore:     dq 1, 0, 0, 0                   ; SIG_IGN, no flags, no mask
 
 section .bss

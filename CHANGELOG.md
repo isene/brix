@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.276 (2026-12-20)
+
+- New: the desktop's programs get `LS_COLORS`, so pointer and `ls` colour
+  folders, links, programs, archives, pictures, video and sound. Before,
+  pointer showed every file grey.
+- New: `/proc/calls` is back, with one more column. It lists every thread:
+  its pid, its program's pid, R, S or Z, the system call it made last, that
+  call's first argument, the ms left of its sleep, and its name.
+  - It is there to find why a video in gaze stops after about 50 s, and
+    goes again once that is found.
+  - Its cost: two stores per system call, none while idle.
+
 ## 0.0.275 (2026-12-19)
 
 - Fix: with 0.0.274's choice of core on, the laptop's desktop lagged, keys

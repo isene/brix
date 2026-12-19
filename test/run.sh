@@ -499,6 +499,9 @@ seen "FC DejaVu Sans" && ok "a page's sans-serif text gets DejaVu Sans, so a tex
 grep -aq 'PATH=/bin:/usr/bin:/home/slop/bin' build/greet-session && grep -aq 'PATH=/bin:/usr/bin:/home/slop/bin' "$T/desk.efi" \
     && ok "the desk's PATH has ~/bin, so gaze typed in a glass starts, as on Linux" \
     || bad "the desk's PATH has ~/bin, so gaze typed in a glass starts, as on Linux"
+grep -aq 'LS_COLORS=di=01;34' build/greet-session && grep -aq 'LS_COLORS=di=01;34' "$T/desk.efi" \
+    && ok "the desktop's programs get LS_COLORS, so pointer and ls colour files by their sort" \
+    || bad "the desktop's programs get LS_COLORS, so pointer and ls colour files by their sort"
 grep -aq 'WEBKIT_DISABLE_COMPOSITING_MODE=1' build/greet-session && grep -aq 'WEBKIT_DISABLE_COMPOSITING_MODE=1' "$T/desk.efi" \
     && ok "WebKit paints a page straight to its window, with no GL on one core, so it draws fast" \
     || bad "WebKit paints a page straight to its window, with no GL on one core, so it draws fast"
@@ -565,6 +568,10 @@ type_line "dash -c 'sleep 5 & read a b < /proc/\$\$/task/\$\$/children; echo \"K
 seen_re "KD ([0-9]+) \\1 \\." && seen "KW1" \
     && ok "/proc/N/task/N/children lists the programs N started, as deck asks before it stops an idle Claude, and takes no write" \
     || bad "/proc/N/task/N/children lists the programs N started, as deck asks before it stops an idle Claude, and takes no write"
+type_line "dash -c 'sleep 5 & cat /proc/calls; echo x > /proc/calls; echo CL\$?'"
+seen_re "[0-9]+ [0-9]+ S 230 [0-9]+ [0-9]+ sleep" && seen_re "[0-9]+ [0-9]+ S 61 [0-9]+ 0 dash" && seen "CL1" \
+    && ok "/proc/calls names the system call each thread sleeps in, with its first argument, and takes no write" \
+    || bad "/proc/calls names the system call each thread sleeps in, with its first argument, and takes no write"
 type_line "dash -c 'grep -c tsc /proc/power; watts 1; echo WT\$?'"
 has "watts: this CPU counts no power" && seen "WT0" && seen "this core slept, by depth:" \
     && ok "/proc/power lists the CPU's counters and leaves out those it does not have, and watts reads it" \
