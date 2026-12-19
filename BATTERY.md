@@ -286,6 +286,12 @@ On 0.0.266 (the touchpad on I2C with its own interrupt line, FUSE in the linux b
 0x1C200, keyboard light on its middle level: 2.67 and 2.65 W, PC10 96%, 13 to 15 timer wake-ups a second. The touchpad brick and
 FUSE cost nothing that shows.
 
+A fair comparison, 19 December 2026, on 0.0.268: the same spot (a wifi relay that wakes the card
+4 times a second), screen at 60% (0x1C200), keyboard light off, no browser, 75 s quiet and then
+the battery read each second for 5 minutes. SlopOS: 3.02 W (2.87 to 3.62), PC10 94%, 16 timer
+wake-ups a second on its one core. Linux: 3.01 W, 225 timer wake-ups a second over 16 cores.
+A tie. Single low readings off the bar (2.55 W) were moments, not the average.
+
 Check: `dmesg` has "wifi: joined" and no "card stopped" line after it, and
 `ping 9.9.9.9` answers after a quiet minute.
 
