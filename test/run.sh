@@ -561,10 +561,10 @@ seen "2 sent, 2 answered" && seen "1 sent, 1 answered" && seen "no answer from 1
     && has "rtt min/avg/max/mdev = N/N/N/N ms" && seen_re "BP *[0-9]+.*" \
     && ok "ping gets an answer from this machine and from the gateway, says so when none comes, and wants an address in numbers; the bar's bits-ping reads it" \
     || bad "ping gets an answer from this machine and from the gateway, says so when none comes, and wants an address in numbers"
-type_line "dash -c 'sleep 5 & cat /proc/calls; echo x > /proc/calls; echo CL\$?'"
-seen_re "[0-9]+ [0-9]+ S 230 [0-9]+ sleep" && seen_re "[0-9]+ [0-9]+ S 61 0 dash" && seen "CL1" \
-    && ok "/proc/calls names the system call each program sleeps in and how long its sleep has left, and takes no write" \
-    || bad "/proc/calls names the system call each program sleeps in and how long its sleep has left, and takes no write"
+type_line "dash -c 'sleep 5 & read a b < /proc/\$\$/task/\$\$/children; echo \"KD \$a \$! \$b.\"; echo x > /proc/\$\$/task/1/children; echo KW\$?'"
+seen_re "KD ([0-9]+) \\1 \\." && seen "KW1" \
+    && ok "/proc/N/task/N/children lists the programs N started, as deck asks before it stops an idle Claude, and takes no write" \
+    || bad "/proc/N/task/N/children lists the programs N started, as deck asks before it stops an idle Claude, and takes no write"
 type_line "dash -c 'grep -c tsc /proc/power; watts 1; echo WT\$?'"
 has "watts: this CPU counts no power" && seen "WT0" && seen "this core slept, by depth:" \
     && ok "/proc/power lists the CPU's counters and leaves out those it does not have, and watts reads it" \

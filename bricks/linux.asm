@@ -119,8 +119,7 @@ P_IMG    equ P_SIGO + 8         ; dq: where its program's own file (and ld.so) e
 P_SS     equ P_IMG + 8          ; dq: the stack its handlers run on (sigaltstack)
 P_SSZ    equ P_SS + 8           ; dq: and its size, 0 for none
 P_SECF   equ P_SSZ + 8          ; dq: its newest seccomp filter (in lx_secf), 0 for none
-P_SYS    equ P_SECF + 8         ; dd: the system call it made last (/proc/calls)
-P_SIZE   equ (P_SYS + 4 + 63) / 64 * 64
+P_SIZE   equ (P_SECF + 8 + 63) / 64 * 64
 ; A signal's frame on a program's stack, as Linux lays it out (rt_sigframe): the
 ; restorer's address, the ucontext (its registers at +40, its mask at +296), a siginfo
 SF_UC    equ 8
@@ -2282,8 +2281,7 @@ lx_syscall:
         jne .wk                 ; it comes home before a call that may change its memory
 .wk0:   cmp dword [lx_secn], 0  ; a program has seccomp filters: they see the call first
         jne .sec
-.go:    mov rcx, [lx_cur]
-        mov [rcx + P_SYS], eax  ; for /proc/calls: where a sleeping program sleeps
+.go:
         cmp rax, LX_NSYS
         jae .nosys
         movzx ecx, byte [lx_cmask + rax]
@@ -10808,7 +10806,7 @@ HW_UNLK  equ 35                 ; /dev/unlock: the passphrase, for the right to 
 HW_LIGHT equ 36                 ; /dev/backlight: the level and full; a write sets the level
 HW_PROBE equ 37                 ; /dev/probe: what each brick's messages took; on, off
 HW_TEMP  equ 38                 ; thermal_zone0/temp: the CPU's heat, read only
-HW_CALLS equ 40                 ; /proc/calls: read as a /proc text (lx_pcalls), never written
+HW_KIDS  equ 40                 ; /proc/N/task/N/children: read as a /proc text, never written
 HW_CORES equ 39                 ; /dev/cores: 1 lets a second core run programs; a write sets it
 HW_LOCK  equ 1 << HW_MEM | 1 << HW_MSR | 1 << HW_PORT | 1 << HW_BOOT | 1 << HW_PCI \
         | 1 << HW_BRICK         ; the files that need the right, and HW_NVME
@@ -10861,7 +10859,7 @@ lx_hwio:
         je .temp
         cmp ecx, HW_CORES
         je .cores
-        cmp ecx, HW_CALLS
+        cmp ecx, HW_KIDS
         je .inval
         test rdx, rdx           ; /dev/mem
         jz .zero
@@ -11600,7 +11598,7 @@ lx_bdone:
 ; /proc/meminfo, stat, loadavg and uptime: written afresh at each read, then read
 ; like a file. What the cpu and mem segments of the desktop's bar read.
 lx_procread:
-        cmp dword [rax + F_A], HW_CALLS
+        cmp dword [rax + F_A], HW_KIDS
         je .txt
         cmp dword [rax + F_A], HW_MEM
         jae lx_hwread
@@ -11622,7 +11620,7 @@ lx_procread:
         call lx_batnew
 .now:   lea rdi, [lx_ptxt]
         mov eax, [rbx + F_A]
-        cmp eax, HW_CALLS       ; its number is past the hardware files': the table's 25th
+        cmp eax, HW_KIDS       ; its number is past the hardware files': the table's 25th
         jne .tab
         mov eax, 25
 .tab:   lea rcx, [lx_proctab]
@@ -11650,7 +11648,7 @@ lx_proctab: dq lx_pmem, lx_pstat, lx_pload, lx_pup, lx_pps, lx_ppcomm, lx_ppstat
         dq lx_ppstatus, lx_pmodes, lx_pbricks, lx_plog, lx_ppci, lx_presolv, lx_parp
         dq lx_pnl, lx_pbcap, lx_pbstat, lx_pbnow, lx_pbcur, lx_pbvolt, lx_pbac
         dq linux.ret            ; 22, /dev/vault: nothing to read (lx_vwrite)
-        dq lx_ppower, lx_pints, lx_pcalls
+        dq lx_ppower, lx_pints, lx_ppkids
 
 ; lx_pints: /proc/interrupts: a line per interrupt line that has fired since boot: its
 ; number, how often, and the bricks that may open it. Line 16 is a card's own message.
@@ -12111,7 +12109,26 @@ lx_presolv:                     ; /etc/resolv.conf: the name server DHCP gave
 lx_ppfind:
         call lx_ppnum
         jne .no
-        xor edx, edx            ; which: 0 comm, 1 stat, 2 cmdline, 3 status
+        cmp dword [rsi], "task" ; task/T/children, T any number
+        jne .nt
+        cmp byte [rsi + 4], '/'
+        jne .no
+        add rsi, 5
+.td:    movzx eax, byte [rsi]
+        inc rsi
+        sub eax, '0'
+        cmp eax, 9
+        jbe .td
+        cmp eax, '/' - '0'
+        jne .no
+        mov rax, "children"
+        cmp [rsi], rax
+        jne .no
+        cmp byte [rsi + 8], 0
+        jne .no
+        mov edx, 4
+        jmp .ok
+.nt:    xor edx, edx            ; which: 0 comm, 1 stat, 2 cmdline, 3 status
         cmp dword [rsi], "comm"
         je .four
         inc edx
@@ -12168,7 +12185,7 @@ lx_ppnum:
         inc rsi
         cmp eax, eax            ; ZF = 1
 .r:     ret
-lx_ppes: dq lx_ppe5, lx_ppe6, lx_ppe7, lx_ppe8
+lx_ppes: dq lx_ppe5, lx_ppe6, lx_ppe7, lx_ppe8, lx_ppe9
 
 lx_ppget:                       ; rax = the slot of the program the open file rbx
         push rdi                ; names, or 0 once it has gone
@@ -12673,56 +12690,33 @@ lx_pps:                         ; /proc/ps: a line per program (not per thread):
         ret
 lx_pst: db "?RSZ"
 
-; lx_pcalls: /proc/calls: a line per thread: its pid, its program's pid, R, S or Z, the
-; number of the system call it made last (the one it sleeps in, when S), the ms until
-; its sleep ends by itself (0: it has no end), and its name. It answers "which call
-; does a program that was never woken wait in?". As many lines as the text has room for.
-lx_pcalls:
+; /proc/N/task/T/children: the pids of the programs N started, a space after each,
+; zombies too. deck reads it to see whether Claude Code runs a command of its own;
+; without it deck stopped an idle Claude with a job in the background, and the job's
+; end woke nobody. Every T of a program shows the same list.
+lx_ppkids:
         push rbx
+        push r12
+        mov r12d, [rbx + F_B]   ; N
         lea rbx, [lx_procs]
-.p:     mov eax, [rbx + P_STATE]
-        test eax, eax
-        jz .n
-        lea rax, [lx_ptxt + 8192 - 64]
-        cmp rdi, rax
-        jae .x
+.p:     cmp dword [rbx + P_STATE], 0
+        je .n
+        cmp [rbx + P_PPID], r12d
+        jne .n
         mov eax, [rbx + P_PID]
+        cmp eax, [rbx + P_TGID]
+        jne .n                  ; a thread of a child
+        lea rcx, [lx_ptxt + 8192 - 64]
+        cmp rdi, rcx
+        jae .x
         call lx_dec
         mov al, ' '
-        stosb
-        mov eax, [rbx + P_TGID]
-        call lx_dec
-        mov al, ' '
-        stosb
-        mov eax, [rbx + P_STATE]
-        lea rcx, [lx_pst]
-        mov al, [rcx + rax]
-        stosb
-        mov al, ' '
-        stosb
-        mov eax, [rbx + P_SYS]
-        call lx_dec
-        mov al, ' '
-        stosb
-        mov rax, [rbx + P_WAKE]
-        test rax, rax
-        jz .w
-        sub rax, [lx_now]
-        mov ecx, 1
-        cmp rax, rcx
-        cmovl rax, rcx
-.w:     call lx_dec
-        mov al, ' '
-        stosb
-        lea rsi, [rbx + P_NAME]
-        call lx_cat
-        mov al, 10
         stosb
 .n:     add rbx, P_SIZE
-        mov rax, [lx_pend]
-        cmp rbx, rax
+        cmp rbx, [lx_pend]
         jb .p
-.x:     pop rbx
+.x:     pop r12
+        pop rbx
         ret
 
 lx_dec2:                        ; write eax hundredths at rdi as 1.23
@@ -17801,6 +17795,7 @@ lx_ppe5: LXDEV FT_PROC + 5 * 256, "/proc/N/comm"        ; what lx_ppfind finds; 
 lx_ppe6: LXDEV FT_PROC + 6 * 256, "/proc/N/stat"        ; the list, so never listed
 lx_ppe7: LXDEV FT_PROC + 7 * 256, "/proc/N/cmdline"
 lx_ppe8: LXDEV FT_PROC + 8 * 256, "/proc/N/status"
+lx_ppe9: LXDEV FT_PROC + HW_KIDS * 256, "/proc/N/task/N/children"
 lx_files:
         LXF DIR, "/"
         LXF DIR, "/bin"
@@ -18027,7 +18022,6 @@ lx_uname_f:
         LXDEV FT_PROC + 12 * 256, "/proc/pci"
         LXDEV FT_PROC + 23 * 256, "/proc/power"
         LXDEV FT_PROC + 24 * 256, "/proc/interrupts"
-        LXDEV FT_PROC + HW_CALLS * 256, "/proc/calls"
         LXF DIR, "/proc/net"
         LXDEV FT_PROC + 14 * 256, "/proc/net/arp"
         LXF DIR, "/sys"                 ; the one screen, which astro sizes the wallpaper to

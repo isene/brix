@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.0.272 (2026-12-19)
+
+- New file `/proc/N/task/N/children`: the pids of the programs N started, as
+  on Linux.
+- This is the real cause of the lost wake-up after a long background job. deck
+  stops an idle Claude Code with SIGSTOP to save power, unless Claude Code runs
+  a command of its own. It reads that from this file, which SlopOS did not
+  have. So Claude Code was stopped while the job ran, and its end woke nobody.
+- deck waits 60 s before it stops Claude Code, so a job shorter than that
+  worked.
+- deck 0.1.94 reads the file of the first thread when it cannot list the
+  `task` folder, which SlopOS cannot do.
+- `/proc/calls` and its store per system call are gone. It showed all of
+  Claude Code's threads ready to run and never running, which led here.
+- Test: a shell reads its own children file and finds its `sleep`; a write is
+  refused.
+- Idle cost: one store less per system call.
+
 ## 0.0.271 (2026-12-19)
 
 - A signal sent to a whole program now goes to a thread that lets it in. Before,
