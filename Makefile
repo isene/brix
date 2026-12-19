@@ -118,7 +118,7 @@ bare: slopos-bare.efi build/vars.fd build/files $(DISK)
 	cp build/files build/bare/files
 	$(QEMU) -nographic
 
-slopos-desk.efi: slopos.asm types.inc bricks.inc bricks/*.asm font.inc programs/* README.md $(ASMTOOLS) build/greet-session build/greet-auth build/slop-greet $(wildcard build/gluon)
+slopos-desk.efi: slopos.asm types.inc bricks.inc bricks/*.asm font.inc programs/* README.md $(ASMTOOLS) build/twin build/greet-session build/greet-auth build/slop-greet $(wildcard build/gluon)
 	@mkdir -p build
 	nasm -f bin -dDESK $(if $(wildcard build/gluon),-dGLUON) slopos.asm -o $@
 	@$(FITS)

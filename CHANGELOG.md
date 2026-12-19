@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.270 (2026-12-19)
+
+- `twin`, the test of the second core, is now in the desk image too. In 0.0.269
+  it was only in the test image, so the laptop had no `/bin/twin`.
+- New file `/proc/calls`: a line per thread with its pid, its program's pid,
+  R, S or Z, the number of the system call it made last, the ms until its
+  sleep ends by itself (0 for no end), and its name.
+- Why: on the laptop a background job that runs for minutes does not wake
+  Claude Code when it ends, and a short one does. Seven plain ways of being
+  woken after 70 s all work in QEMU. This file shows which call Claude Code
+  sleeps in when the wake-up is lost.
+- New test: a sleeping `sleep` shows call 230 and its ms, and a write is refused.
+- Idle cost: none. A running program pays one store per system call.
+
 ## 0.0.269 (2026-12-19)
 
 - A second core can run program code. It is off until `echo 1 > /dev/cores`;
