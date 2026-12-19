@@ -1692,7 +1692,7 @@ if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
         && mkfs.ext4 -q -F -d "$T/fx" "$T/fuse.img"
     { cat files.list test/files.list
       printf '%s\n' "$F2 => /usr/bin/fuse2fs noldd" /usr/lib/x86_64-linux-gnu/lib{ext2fs.so.2,com_err.so.2,fuse3.so.4,blkid.so.1,uuid.so.1} \
-          "$T/fuse.img => /fuse.img" "$T/fx/big.bin => /big.ref" /usr/sbin/e2fsck; } > "$T/fuse.list"
+          "$T/fuse.img => /fuse.img" "$T/fx/big.bin => /big.ref" /usr/sbin/e2fsck $(command -v sqlite3); } > "$T/fuse.list"
     tools/mkfiles "$T/fuse.list" "$T/fusefiles.asm" && nasm -f bin "$T/fusefiles.asm" -o "$T/fusefiles" \
         && FILES="$T/fusefiles" boot "$T/bare.efi" 400 && has "slop@"
     type_line "dash -c 'mkdir /mnt; fuse2fs -o ro,fakeroot -f -s /fuse.img /mnt > /tmp/f.log 2>&1 & echo \$! > /tmp/fpid; sleep 1; cat /mnt/hello.txt /mnt/sub/deep.txt | tr \"\\n\" +; echo'"
@@ -1719,6 +1719,11 @@ if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
     seen "W4 same" && seen "W5 0 a moved+" && seen "W6 1" && seen "W7 0 big.bin big2 hello.txt lost+found/ sub/ t+" && seen "W8 1" \
         && ok "a 300 KB file copied in reads back the same, a file is renamed into a folder, and files and an empty folder are taken away" \
         || bad "a 300 KB file copied in reads back the same, a file is renamed into a folder, and files and an empty folder are taken away"
+    if command -v sqlite3 > /dev/null; then     # kastrup's sort of database: SQLite with a write-ahead log
+        type_line "dash -c 'sqlite3 /mnt/x.db \"pragma journal_mode=wal; create table t(a); insert into t values(42); insert into t values(58);\" > /dev/null; sqlite3 /mnt/x.db \"insert into t select a+1 from t; select count(*), sum(a) from t; pragma integrity_check;\" | tr \"\\n\" +; echo'"
+        seen "4|202+ok+" && ok "SQLite keeps a database with a write-ahead log in the mounted folder, and a second run finds and checks it" \
+            || bad "SQLite keeps a database with a write-ahead log in the mounted folder, and a second run finds and checks it"
+    fi
     type_line "dash -c 'kill \$(cat /tmp/fpid); sleep 1; /usr/sbin/e2fsck -fn /fuse.img > /tmp/e.log 2>&1; echo W9 \$? \$(wc -l < /tmp/f.log); fuse2fs -o ro,fakeroot -f -s /fuse.img /mnt > /dev/null 2>&1 & sleep 1; cmp /big.ref /mnt/big2 && echo W10 same; sed s/^/W11/ /mnt/t'"
     seen "W9 0 1" && seen "W10 same" && seen "W11s" \
         && ok "after the writes Linux's e2fsck finds the ext4 disk picture whole, and a new mount has the files" \

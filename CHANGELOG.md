@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.266 (2026-12-19)
+
+- FUSE: `mmap` of a file in a served folder. The program gets its own copy of
+  the bytes, as it does of SlopOS's own files.
+- With that, SQLite keeps a database with a write-ahead log on an ext4 disk
+  served by fuse2fs: a test makes one, fills it, opens it again and runs
+  SQLite's own check. This is the sort of database kastrup has.
+- Idle cost: none.
+
 ## 0.0.265 (2026-12-19)
 
 - FUSE, second slice: writing. In a folder a program serves, files are now

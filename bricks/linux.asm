@@ -2796,6 +2796,8 @@ lx_mmap:                        ; mmap(addr, n, prot, flags, fd, offset)
         je .dumb
         cmp dword [rax + F_TYPE], FT_MEM
         je lx_shmap
+        cmp dword [rax + F_TYPE], FT_FUSE
+        je fuse_map
         cmp dword [rax + F_TYPE], FT_FILE
         jne lx_einval
         test r10d, 1            ; MAP_SHARED that may run code: EPERM, as on a disk mounted
@@ -8610,8 +8612,8 @@ lx_fread:                       ; a built-in file: rax = it, rsi = buf, rdx = n
 ; The answer lands in the connection's own buffer, and the asker copies it out once
 ; it runs again, since only the running program's memory is mapped.
 ; Files are opened, made, read, written, cut, renamed and taken away there, and folders
-; made and listed. mmap gets EINVAL, and execve finds no file there. Links inside are
-; not followed, and none is made.
+; made and listed. mmap gives a program its own copy of a file's bytes. execve finds
+; no file there. Links inside are not followed, and none is made.
 LX_FUSES   equ 2                ; connections at once
 LX_FPATHS  equ 32               ; open FUSE folders that keep their path, for openat
 FUSE_CH    equ 62               ; the channel number all of this sleeps and wakes on
@@ -10006,6 +10008,34 @@ fuse_chmod:
 .out:   pop r12
         pop rbx
         ret
+
+; fuse_map: mmap of a FUSE program's file, as lx_mmap has it: rax = the file, rsi =
+; the length, edx = what the memory may do, r10d = the flags, r9 = from where. The
+; program gets its own copy of those bytes, as it does of the brick's own files; what
+; it writes there stays in its memory. SQLite's -shm file lives well with that while
+; one program has the database open.
+fuse_map:
+        cmp dword [rax + F_FDIR], 0
+        jne lx_einval
+        test r10d, 1
+        jz .cp
+        test edx, 4
+        jnz lx_eperm
+.cp:    push rax
+        push rsi
+        push r9
+        call lx_take
+        pop r10
+        pop rdx
+        pop rcx
+        cmp rax, -4096
+        ja .r
+        push rax
+        mov rsi, rax
+        mov rax, rcx
+        call fuse_rd            ; a file that ends sooner leaves the rest zero
+        pop rax
+.r:     ret
 
 ; fuse_size: rax = a FUSE program's open file. rax = its size now, or the error.
 fuse_size:
