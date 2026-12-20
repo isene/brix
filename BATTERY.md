@@ -292,6 +292,11 @@ the battery read each second for 5 minutes. SlopOS: 3.02 W (2.87 to 3.62), PC10 
 wake-ups a second on its one core. Linux: 3.01 W, 225 timer wake-ups a second over 16 cores.
 A tie. Single low readings off the bar (2.55 W) were moments, not the average.
 
+With the browser open, 20 December 2026, on 0.0.282: another spot (signal -40 dBm), screen at
+60%, keyboard light off, gaze open on a page that stands still. SlopOS: 2.62 W over 2 minutes
+(lowest 2.55), PC10 96%, 16 timer wake-ups a second. Linux: 3.12 W over 5 minutes (2.77 to
+4.36), 326 interrupts a second. SlopOS drew 0.5 W less. One reading each, 25 minutes apart.
+
 Check: `dmesg` has "wifi: joined" and no "card stopped" line after it, and
 `ping 9.9.9.9` answers after a quiet minute.
 
