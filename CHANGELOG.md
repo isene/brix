@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.0.287 (2026-12-21)
+
+- A gpu brick: the graphics driver's first step inside SlopOS.
+  - A write to `/dev/gpu` gives the Dell's render engine one context. A ring
+    and a batch store three numbers, and the log says whether they landed.
+  - New against the lab program: the pages are RAM, and the batch lies in
+    an address space of its own, as a program's batches will.
+  - The brick wakes the chip only for the run. Until `/dev/gpu` is written
+    it reads the chip's PCI id and nothing more.
+- The base has room for 63 message types, up from 32, which were all taken.
+- Fixed: lines shown early at boot were marked with type 31, which later
+  became `CORE`. The quiet brick could read such a line as a call for a core.
+  The mark is now type 63, which no brick may hear or send.
+- Test: a write to `/dev/gpu` in QEMU reaches the brick (type 32), which
+  says it finds no chip. The run itself needs the Dell.
+- Idle cost: one compare per timer tick in the gpu brick.
+
 ## 0.0.286 (2026-12-20)
 
 - The card reader's port keeps its link again; the USB controller's idle bit

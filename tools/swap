@@ -150,7 +150,8 @@ swap_head:
         dq BUILD_STAMP
         dd {name}_no, {keep}
         dq swap_head, {name}, swap_mem_end, {name}_mem
-        dd {name}_hears, {name}_sends, {name}_lines, 0
+        dq {name}_hears, {name}_sends
+        dd {name}_lines, 0
         times {SW_HEAD} - ($ - swap_head) db 0
 section .bss
 {name}_mem:

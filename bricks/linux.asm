@@ -252,7 +252,8 @@ linux_hears equ bit(START) | bit(KEY) | bit(FAULT) | bit(RESUME) | bit(SIZE) | b
         | bit(SCAN) | bit(MOUSE) | bit(DONE) | bit(DRIVE) | bit(ROOM) | bit(SENT) | bit(LINK) \
         | bit(VDONE) | bit(BATTERY) | bit(CLOCK) | bit(LIGHT)
 linux_sends equ bit(TEXT) | bit(RESUME) | bit(DRIVE) | bit(DISK) | bit(SOUND) | bit(LINK) | bit(PICTURE) | bit(POINTER) \
-        | bit(VAULT) | bit(NETS) | bit(LOOK) | bit(VOLUME) | bit(LIGHT) | bit(CORE)
+        | bit(VAULT) | bit(NETS) | bit(LOOK) | bit(VOLUME) | bit(LIGHT) | bit(CORE) \
+        | bit(GPU)
 linux_lines equ 0
 linux:  mov eax, [rdi]
         lea rcx, [lx_on]
@@ -11585,6 +11586,7 @@ HW_KIDS  equ 40                 ; /proc/N/task/N/children: read as a /proc text,
 HW_STORE equ 42                 ; /dev/store: the store on the laptop's own disk, an ext4 file
                                 ; system that Linux mounts too. Root reads and writes it
 HW_STICK equ 43                 ; /dev/stick: a USB stick, whole, for reading only
+HW_GPU   equ 44                 ; /dev/gpu: a write asks the gpu brick to try the chip
 HW_CORES equ 39                 ; /dev/cores: 1 lets a second core run programs; a write sets it
 HW_LOCK  equ 1 << HW_MEM | 1 << HW_MSR | 1 << HW_PORT | 1 << HW_BOOT | 1 << HW_PCI \
         | 1 << HW_BRICK         ; the files that need the right, and HW_NVME
@@ -11641,6 +11643,8 @@ lx_hwio:
         je .temp
         cmp ecx, HW_CORES
         je .cores
+        cmp ecx, HW_GPU
+        je .gpu
         cmp ecx, HW_KIDS
         je .inval
         cmp ecx, HW_CALLS
@@ -12039,6 +12043,16 @@ lx_hwio:
 .tno:   pop rdx                 ; a CPU without them (QEMU's): no such device
         pop rsi
         jmp .nodev
+.gpu:   test r9d, r9d           ; /dev/gpu: a write asks the gpu brick to try the chip,
+        jz .inval               ; which says in the log how it went
+        test rdx, rdx
+        jz .inval
+        push rdx
+        mov edi, GPU
+        mov esi, 1
+        call send
+        pop rdx
+        jmp .did
 .cores: test r9d, r9d           ; /dev/cores: a write of 1 lets a second core run the
         jz .cread               ; threads the tick cuts, 0 brings the one there home
         test rdx, rdx           ; and keeps all on this core. A read: that 0 or 1, the
@@ -12100,7 +12114,7 @@ lx_hwio:
 .pon:   mov byte [pr_on], 0
         push rdx
         lea rdi, [pr_brick]
-        mov ecx, 5 * 32
+        mov ecx, 3 * 32 + 2 * 40
         xor eax, eax
         cld
         rep stosq
@@ -12660,9 +12674,9 @@ lx_pints:
         lea rsi, [brick_names]
         xor edx, edx
 .b:     mov eax, edx
-        shl eax, 4
+        shl eax, 5
         lea rcx, [manifests]
-        mov eax, [rcx + rax + 8]
+        mov eax, [rcx + rax + 16]
         movzx ecx, byte [rsi]
         inc rsi
         bt eax, ebx
@@ -15849,7 +15863,7 @@ lx_probetxt:
         mov al, 10
         stosb
 .tn:    inc ebx
-        cmp ebx, 32
+        cmp ebx, 40
         jb .t
         pop r13
         pop r12
@@ -15899,7 +15913,8 @@ lx_pb_ticks: db " ticks", 0
 lx_kinds:    db "START   KEY     TEXT    CLEAR   IRQ     FAULT   RESUME  SIZE    "
              db "TICK    SCAN    PICTURE MOUSE   DONE    DISK    DRIVE   SOUND   "
              db "ROOM    FRAME   WIRE    SENT    POINTER VAULT   VDONE   NETS    "
-             db "SWAP    BATTERY LOOK    CLOCK   VOLUME  LIGHT   LINK    SHOWN   "
+             db "SWAP    BATTERY LOOK    CLOCK   VOLUME  LIGHT   LINK    CORE    "
+             db "GPU     ?       ?       ?       ?       ?       ?       ?       "
 
 ; lx_plog: /proc/log: what the base and the bricks printed, the last KLOG bytes, oldest
 ; first, without the CRs.
@@ -19018,6 +19033,7 @@ lx_uname_f:
         LXDEV FT_PROC + HW_LIGHT * 256, "/dev/backlight"
         LXDEV FT_PROC + HW_PROBE * 256, "/dev/probe"
         LXDEV FT_PROC + HW_CORES * 256, "/dev/cores"
+        LXDEV FT_PROC + HW_GPU * 256, "/dev/gpu"
         LXDEV FT_FUSED, "/dev/fuse"
         LXDEV FT_TTY, "/dev/tty"
         LXDEV FT_PTM, "/dev/ptmx"

@@ -443,10 +443,10 @@ bus_loop:
 .next:  cmp byte [unplugged + rbx], 0
         jne .skip
         mov eax, ebx
-        shl eax, 4
-        mov eax, [manifests + rax]      ; the types it hears
+        shl eax, 5
+        mov rax, [manifests + rax]      ; the types it hears
         mov ecx, [msg]
-        bt eax, ecx
+        bt rax, rcx
         jnc .skip
         mov [current], ebx
         mov dword [wd_ticks], 0
@@ -476,7 +476,9 @@ bus_loop:
 ; and the ticks. The linux brick turns this on and off, and shows it, in /dev/probe.
 probe_call:
         mov eax, [msg]
-        and eax, 31
+        mov ecx, 39             ; pr_kind has room for 40 types
+        cmp eax, ecx
+        cmova eax, ecx
         mov [pr_type], eax
         rdtsc
         shl rdx, 32
@@ -514,8 +516,8 @@ probe_call:
 ; brick_call: hand the message at rdi to brick ebx, in ring 0 or in ring 3.
 brick_call:
         mov eax, ebx
-        shl eax, 4
-        test byte [manifests + rax + 12], RING3
+        shl eax, 5
+        test byte [manifests + rax + 20], RING3
         jnz r3_call
         jmp [bricks + rbx * 8]
 
@@ -771,8 +773,8 @@ r3_setup:
         xor r8d, r8d
         lea rdi, [pt_high]
 .brick: mov eax, r8d
-        shl eax, 4
-        test byte [manifests + rax + 12], RING3
+        shl eax, 5
+        test byte [manifests + rax + 20], RING3
         jz .next
         mov eax, r8d
         shl eax, 4
@@ -805,7 +807,7 @@ brick_code:                     ; where each brick's code starts and ends
 ; seconds and then showed them all at once. This hands the TEXT messages in the queue to
 ; the bricks that have started and hear them, now, and marks them as shown. Then it draws
 ; one toy brick along the screen's bottom for each brick started so far.
-BUS_SHOWN equ 31                ; a message type no brick hears
+BUS_SHOWN equ 63                ; a message type no brick hears, or may send
 boot_show:
         push rbx
         push r12
@@ -832,9 +834,9 @@ boot_show:
 .next:  cmp byte [unplugged + rbx], 0
         jne .skip
         mov eax, ebx
-        shl eax, 4
-        mov eax, [manifests + rax]
-        bt eax, TEXT
+        shl eax, 5
+        mov rax, [manifests + rax]
+        bt rax, TEXT
         jnc .skip
         mov [current], ebx
         mov dword [wd_ticks], 0
@@ -934,13 +936,13 @@ swap_apply:
         mov rax, [rsi + 32]
         mov [bricks + rbx * 8], rax
         mov eax, ebx
-        shl eax, 4
-        mov ecx, [rsi + 56]
-        mov [manifests + rax], ecx
-        mov ecx, [rsi + 60]
-        mov [manifests + rax + 4], ecx
-        mov ecx, [rsi + 64]
-        mov [manifests + rax + 8], ecx
+        shl eax, 5
+        mov rcx, [rsi + 56]
+        mov [manifests + rax], rcx
+        mov rcx, [rsi + 64]
+        mov [manifests + rax + 8], rcx
+        mov ecx, [rsi + 72]
+        mov [manifests + rax + 16], ecx
         mov rax, cr0
         bts rax, 16
         mov cr0, rax
@@ -1266,8 +1268,8 @@ wall:   cmp ebx, [wall_open]
         push r8
         push r9
         mov eax, ebx            ; open this brick's pages: writable, and to ring 3 for
-        shl eax, 4              ; a brick that runs there
-        mov edx, [manifests + rax + 12]
+        shl eax, 5              ; a brick that runs there
+        mov edx, [manifests + rax + 20]
         and edx, RING3
         lea edx, [rdx * 2 + 2]
         mov eax, ebx
@@ -1377,8 +1379,8 @@ b_brick_swap:
         jmp .inval
 .brick:
         mov r8d, eax            ; a brick in ring 3 is not swapped yet: its code would
-        shl r8d, 4              ; need its pages opened to ring 3
-        test byte [manifests + r8 + 12], RING3
+        shl r8d, 5              ; need its pages opened to ring 3
+        test byte [manifests + r8 + 20], RING3
         jnz .inval
 .at:    mov rdi, [swap_at]
         test rdi, rdi
@@ -1534,11 +1536,11 @@ b_send: cmp edi, TEXT
 .ty:    mov eax, [current]
         test eax, eax
         js post                 ; the base sends what it needs to
-        cmp edi, 32
+        cmp edi, 63             ; 63 is the base's own (BUS_SHOWN)
         jae .no
-        shl eax, 4
-        mov eax, [manifests + rax + 4]
-        bt eax, edi
+        shl eax, 5
+        mov rax, [manifests + rax + 8]
+        bt rax, rdi
         jc post
 .no:    xor eax, eax            ; 0: a message
         jmp refuse
@@ -1640,8 +1642,8 @@ b_irq_on:
         js .on
         cmp edi, 16
         jae .no
-        shl eax, 4
-        mov eax, [manifests + rax + 8]
+        shl eax, 5
+        mov eax, [manifests + rax + 16]
         bt eax, edi
         jc .on
 .no:    mov eax, 1              ; 1: an interrupt line
@@ -1665,8 +1667,8 @@ b_msi_on:
         mov eax, [current]
         test eax, eax
         js .on
-        shl eax, 4
-        mov eax, [manifests + rax + 8]
+        shl eax, 5
+        mov eax, [manifests + rax + 16]
         bt eax, 16
         jc .on
         mov edi, 16
@@ -2445,8 +2447,8 @@ fault:  cmp qword [rsp], 18     ; a machine check: the CPU itself found a fault
         lea rsp, [stack_top]
         mov ebx, eax
         xor r8d, r8d                    ; c = 1 if it is started again
-        shl eax, 4
-        test byte [manifests + rax + 12], RESTART
+        shl eax, 5
+        test byte [manifests + rax + 20], RESTART
         jz .post
         cmp byte [restarts + rbx], 3    ; three times at most, so a brick that always
         jae .post                       ; breaks stays out
@@ -2822,7 +2824,8 @@ bricks:                         ; every brick's handler, in bricks.inc order
 
 manifests:                      ; each brick's manifest: the types it hears, the types it
 %macro BRICK 1-2 0              ; sends, the interrupt lines it may open, and RESTART if
-        dd %1_hears, %1_sends, %1_lines, %2     ; bricks.inc says so
+        dq %1_hears, %1_sends                   ; bricks.inc says so
+        dd %1_lines, %2, 0, 0
 %endmacro
 %include "bricks.inc"
 %unmacro BRICK 1-2 0
@@ -3009,7 +3012,7 @@ pr_type:        resd 1          ; the type of the message it times now
                 resd 1
 pr_t:           resq 1          ; and when that brick was called (TSC)
 pr_brick:       resq 3 * 32     ; per brick: messages, TSC ticks, the most one took
-pr_kind:        resq 2 * 32     ; per message type: messages, TSC ticks
+pr_kind:        resq 2 * 40     ; per message type: messages, TSC ticks
 %if NBRICKS > 32
   %error "pr_brick has room for 32 bricks"
 %endif

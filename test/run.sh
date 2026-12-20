@@ -959,6 +959,12 @@ has "linux: test: the power goes now, one piece into a save"
 [ "$(python3 -c 'import struct, sys; print(struct.unpack_from("<I", open(sys.argv[1], "rb").read(512), 20)[0])' "$T/disk.img")" = 1 ] \
     && ok "before a save's first piece goes, the first sector says a save to the spare region began" \
     || bad "before a save's first piece goes, the first sector says a save to the spare region began"
+# the graphics brick: QEMU has no such chip, and the brick says so when it is asked.
+# The message is type 32, past the 32 types the base once had room for
+type_line "echo 1 > /dev/gpu"
+has "gpu: no Intel graphics chip this brick knows" \
+    && ok "a write to /dev/gpu reaches the gpu brick, which finds no chip of its own in QEMU" \
+    || bad "a write to /dev/gpu reaches the gpu brick, which finds no chip of its own in QEMU"
 type_line exit
 has "[bare has ended]" && ok "exit ends bare" || bad "exit ends bare"
 # big and small cores: a test image calls cores 0 and 1 big and the rest small. A program
