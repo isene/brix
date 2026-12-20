@@ -421,9 +421,8 @@ the sleep depth.
 
 ## Open
 
-1. C10 where C8 is now: about 0.3 W. It needs the firmware loaded before self
-   refresh goes on, and that mix locked the Dell up once by hand. Find out why
-   first (0.0.195 names a machine check on the screen).
+1. Done in 0.0.208: the chip reaches C10 (95 to 97% of the time on 0.0.286).
+   See "The very deepest sleep (PC10)".
 2. The USB stick's link asleep between saves: 1.4 W. See the stick's section for
    what the usb brick needs first. The other way is to run from the laptop's own
    disk, so no stick is plugged in.
