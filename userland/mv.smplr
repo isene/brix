@@ -1,6 +1,8 @@
-// mv: give a file a new name or place. mv a b dir moves them into dir.
+// mv: give a file a new name or place. mv a b dir moves them into dir. A move to
+// another disk (a folder a program serves) is a copy, and then the old one goes.
 reads "/", "./", "../"
 writes "/", "./", "../"
+runs "mv", "cp", "rm"
 uses "opts"
 
 // bare is path without the "/" it may end in.
@@ -14,7 +16,21 @@ bare(p : Str) : Str {
 
 example bare("d//") == "d"
 
+// move renames from to to. A rename that fails stops a program, so a second mv tries
+// it and prints "ok"; when it cannot, cp says why, or copies.
+move(programs : Programs, from : Str, to : Str) !IO {
+  if programs.try("mv", ["--rename", from, to]) == "" {
+    programs.run("cp", ["-a", from, to])
+    programs.run("rm", ["-r", from])
+  }
+}
+
 main(sys) {
+  if sys.args.length == 3 && sys.args.at(0) == "--rename" {
+    sys.files.rename(sys.args.at(1), sys.args.at(2))
+    sys.screen.print("ok")
+    return
+  }
   o = opts.parse(sys.args, "f|force i n v", "")
   if o.bad != "" || o.rest.length < 2 {
     fail("usage: mv from ... to")
@@ -27,9 +43,9 @@ main(sys) {
   for f in o.rest.slice(0, o.rest.length - 1) {
     if into {
       parts = bare(f).split("/")
-      sys.files.rename(f, bare(to) + "/" + parts.at(parts.length - 1))
+      move(sys.programs, f, bare(to) + "/" + parts.at(parts.length - 1))
     } else {
-      sys.files.rename(f, to)
+      move(sys.programs, f, to)
     }
   }
 }

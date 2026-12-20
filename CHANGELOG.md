@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.278 (2026-12-20)
+
+- New: three things a mail store in a mounted folder needs.
+  - A program can set a file's times there (`utimensat`, by path or by
+    open file). `cp -a` and `tar` keep a file's times with it.
+  - `poweroff` and `reboot` unmount every mounted folder first, and wait
+    until the program that serves it has ended. fuse2fs writes its last
+    blocks only after its folder is unmounted, so they are no longer lost.
+  - `mv` copies and removes when the file goes to another disk, where a
+    rename cannot work.
+- New: `tools/mkplace --store` makes a store file and its map.
+- Its cost: none while idle. Power-off waits at most 10 s for a folder.
+
 ## 0.0.277 (2026-12-20)
 
 - Fix: a program ran out of addresses when it mapped and unmapped memory

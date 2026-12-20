@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""mkplace FILE [GIB] [--map OUT]: make FILE a files' place for SlopOS on a Linux disk,
-and write the map that tells SlopOS's nvme brick where the file's sectors are.
+"""mkplace FILE [GIB] [--map OUT] [--store]: make FILE a files' place for SlopOS on a
+Linux disk, and write the map that tells SlopOS's nvme brick where the file's sectors are.
 
 SlopOS has no partition of its own this way: it keeps its files inside one big file
 on a Linux ext4 disk. FILE is made GIB big (50 if not said, 9 at least) and written
@@ -16,6 +16,11 @@ write over whatever Linux put in those blocks next. `sudo chattr +i FILE` stops 
 
 The start of FILE is a files' place as tools/mkcrypt and tools/slopsync know it, so
 both work on FILE as they do on a stick's second partition. No root is needed.
+
+With --store FILE is a store instead: a file both systems keep mail and messages in,
+1 GiB at least (8 if not said). It gets the same mark and no files' place inside; make
+an ext4 file system in all of it but the last 4 KiB (the line this prints says how).
+Its map is build/slopstore, or OUT; copy it to the boot disk as \\slopstore.
 """
 import fcntl
 import os
@@ -50,17 +55,22 @@ def pieces(fd, size):
 
 def main():
     a = sys.argv[1:]
-    out = "build/slopmap"
+    store = "--store" in a
+    if store:
+        a.remove("--store")
+    out = "build/slopstore" if store else "build/slopmap"
+    least = 1 if store else 9
     if "--map" in a:
         k = a.index("--map")
         out = a[k + 1]
         del a[k : k + 2]
     if not 1 <= len(a) <= 2:
         sys.exit(__doc__)
-    path, gib = a[0], int(a[1]) if len(a) == 2 else 50
+    path, gib = a[0], int(a[1]) if len(a) == 2 else (8 if store else 50)
     if not os.path.exists(path):
-        if gib < 9:
-            sys.exit("mkplace: 9 GiB at least: the files are kept twice, 4 GiB each")
+        if gib < least:
+            sys.exit("mkplace: 1 GiB at least for a store" if store else
+                     "mkplace: 9 GiB at least: the files are kept twice, 4 GiB each")
         free = os.statvfs(os.path.dirname(os.path.abspath(path)))
         if free.f_bavail * free.f_frsize < (gib + 20) << 30:
             sys.exit("mkplace: that would leave less than 20 GiB free on the disk")
@@ -70,15 +80,16 @@ def main():
                 f.write(zeros)
                 if k % 640 == 639:
                     print(f"mkplace: {k // 64 + 1} of {gib} GiB written", flush=True)
-            f.seek(0)
-            f.write(b"SLOPDISK")  # an empty files' place, in the clear
+            if not store:
+                f.seek(0)
+                f.write(b"SLOPDISK")  # an empty files' place, in the clear
             f.seek(-MARK, os.SEEK_END)
             f.write(b"SLOPFILE" + os.urandom(32))
             f.flush()
             os.fsync(f.fileno())
     with open(path, "rb") as f:
         size = f.seek(0, os.SEEK_END)
-        if size % MARK or size < 9 << 30:
+        if size % MARK or size < least << 30:
             sys.exit("mkplace: the file is no files' place (too small, or not whole blocks)")
         f.seek(size - MARK)
         mark = f.read(40)
@@ -107,6 +118,8 @@ def main():
         for first, n in merged:
             m.write(struct.pack("<QQ", first, n))
     print(f"mkplace: {path}: {size >> 30} GiB in {len(merged)} pieces; the map is {out}")
+    if store:
+        print(f"mkplace: for a new store: mkfs.ext4 -O ^has_journal {path} {size // 4096 - 1}")
 
 
 main()

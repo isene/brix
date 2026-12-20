@@ -5,7 +5,7 @@ set -u
 cd "$(dirname "$0")/.."
 V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # SlopOS's version, as uname -r says it
 nasm -f bin slopos.asm -o slopos.efi || exit 1
-make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/holes build/alarm build/atcalls build/segv build/edge build/naps build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
+make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
 OVMF=/usr/share/OVMF
 T=$(mktemp -d /tmp/slopos-test.XXXX)
 nasm -f bin -dTEST slopos.asm -o "$T/test.efi" || exit 1
@@ -1776,10 +1776,21 @@ if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
         seen "4|202+ok+" && ok "SQLite keeps a database with a write-ahead log in the mounted folder, and a second run finds and checks it" \
             || bad "SQLite keeps a database with a write-ahead log in the mounted folder, and a second run finds and checks it"
     fi
-    type_line "dash -c 'kill \$(cat /tmp/fpid); sleep 1; /usr/sbin/e2fsck -fn /fuse.img > /tmp/e.log 2>&1; echo W9 \$? \$(wc -l < /tmp/f.log); fuse2fs -o ro,fakeroot -f -s /fuse.img /mnt > /dev/null 2>&1 & sleep 1; cmp /big.ref /mnt/big2 && echo W10 same; sed s/^/W11/ /mnt/t'"
+    type_line "dash -c 'utime /mnt/t; stat -c \"U1 %Y\" /mnt/t; utime /mnt/t fd; stat -c \"U2 %Y\" /mnt/t; utime /mnt/none; echo own > /tmp/own; mv /tmp/own /mnt/in; echo M1 \$? \$(cat /mnt/in); mv /mnt/in /tmp/back; echo M2 \$? \$(cat /tmp/back) \$(ls /mnt/in 2>&1 | wc -l)'"
+    seen "UTIME 00" && seen "U1 1234567890" && seen "U2 1111111111" && seen "UTIME 02" \
+        && ok "utimensat sets the times of a file in the mounted folder, by path and by open file" \
+        || bad "utimensat sets the times of a file in the mounted folder, by path and by open file"
+    seen "M1 0 own" && seen "M2 0 own 1" \
+        && ok "mv moves a file into the mounted folder and out again, by copying" \
+        || bad "mv moves a file into the mounted folder and out again, by copying"
+    type_line "dash -c 'kill \$(cat /tmp/fpid); sleep 1; /usr/sbin/e2fsck -fn /fuse.img > /tmp/e.log 2>&1; echo W9 \$? \$(wc -l < /tmp/f.log); fuse2fs -o ro,fakeroot -f -s /fuse.img /mnt > /dev/null 2>&1 & echo \$! > /tmp/fpid; sleep 1; cmp /big.ref /mnt/big2 && echo W10 same; sed s/^/W11/ /mnt/t'"
     seen "W9 0 1" && seen "W10 same" && seen "W11s" \
         && ok "after the writes Linux's e2fsck finds the ext4 disk picture whole, and a new mount has the files" \
         || bad "after the writes Linux's e2fsck finds the ext4 disk picture whole, and a new mount has the files"
+    type_line "dash -c 'kill \$(cat /tmp/fpid); sleep 1; (fuse2fs -o fakeroot -f -s /fuse.img /mnt > /dev/null 2>&1; echo FUSE-ENDED \$?) & sleep 1; echo z > /mnt/z; echo Z \$?; poweroff'"
+    seen "Z 0" && seen "FUSE-ENDED 0" \
+        && ok "poweroff unmounts the folder first and waits until fuse2fs has ended in good order" \
+        || bad "poweroff unmounts the folder first and waits until fuse2fs has ended in good order"
 else
     echo "SKIP the FUSE tests: no fuse2fs in ~/.cache/slop-fuse/x (apt-get download fuse2fs, dpkg-deb -x)"
 fi

@@ -4322,7 +4322,11 @@ lx_end: call lx_wkhome          ; not while it runs on the second core
         cmp dword [lx_fusen], 0
         je .nofu
         call fuse_gone          ; a question it had out with a FUSE program
-.nofu:  mov rdi, rbx
+.nofu:  mov eax, [lx_fuses + FC_SRV]
+        or eax, [lx_fuses + FC_SIZE + FC_SRV]   ; LX_FUSES is 2
+        jz .nosrv
+        call fuse_left          ; a program that served a folder has ended
+.nosrv: mov rdi, rbx
         call lx_wipe
         mov rdi, [rbx + P_SECF] ; its seccomp filters
         mov qword [rbx + P_SECF], 0
@@ -5199,6 +5203,7 @@ lx_reboot:
         jz lx_zero
         jmp lx_einval
 .go:    push rax
+        call fuse_stop          ; programs that serve folders write their last and end
         call lx_sync            ; a disk that fails meanwhile takes no more anyway
 .b:     cmp byte [lx_fbusy], 0  ; a timed save may have begun since: the power goes
         je .off                 ; between two saves, never inside one
@@ -8374,8 +8379,8 @@ lx_utimeat:                     ; rdi = a path, rsi = struct timespec[2] or 0 fo
         pop rsi
         test rax, rax
         jz lx_enoent
-        cmp rax, lx_fent        ; a FUSE program's file keeps the times that program
-        je lx_zero              ; gave it
+        cmp rax, lx_fent        ; a FUSE program's file: that program sets them
+        je fuse_utime
 lx_utimes:                      ; rax = a file's entry: its time of change from rsi
         mov rcx, rax
         test rsi, rsi
@@ -8407,11 +8412,17 @@ lx_utimensat:                   ; utimensat(folder, path, times, flags)
 .fd:    call lx_fd
         test rax, rax
         jz lx_ebadf
+        mov rsi, rdx
+        cmp dword [rax + F_TYPE], FT_FUSE
+        je .fu
         cmp dword [rax + F_TYPE], FT_FILE
         jne lx_zero
-        mov rsi, rdx
         mov rax, [rax + F_A]
         jmp lx_utimes
+.fu:    mov rcx, [rax + F_B]
+        mov edx, [rax + F_FGEN]
+        mov rax, [rax + F_A]
+        jmp fuse_times
 .r:     ret
 
 ; lx_stamp: file entry rcx changed now. lx_stampat: its time of change is rax, seconds
@@ -9830,6 +9841,7 @@ FC_RELH    equ 40               ; dd: closes not yet told: the first,
 FC_RELT    equ 44               ; dd: and one past the last
 FC_PATH    equ 48               ; 208 bytes: the folder it is mounted on
 FC_MAXW    equ 256              ; dd: the most the serving program takes in one write
+FC_SRV     equ 260              ; dd: the pid of the program that mounted it, 0 once it ended
 FC_REL     equ 264              ; 64 closes: dq the handle, dq the node (bit 63: a folder)
 FC_REQ     equ FC_REL + 64 * 16 ; the question
 FC_REP     equ FC_REQ + FUSE_MAXW + 4096        ; the answer
@@ -9961,6 +9973,9 @@ lx_mount:                       ; mount(source, folder, type, flags, options): o
         mov qword [rbx + FC_UNIQ], 2
         mov dword [rbx + FC_REQN], 56
         mov dword [rbx + FC_STATE], 2
+        mov rax, [lx_cur]
+        mov eax, [rax + P_TGID]
+        mov [rbx + FC_SRV], eax
         inc dword [lx_fusen]
         mov eax, FUSE_CH
         call lx_wakek
@@ -10134,6 +10149,63 @@ fuse_gone:
 .n:     add rax, FC_SIZE
         dec ecx
         jnz .c
+        ret
+
+; fuse_left: rbx = a program whose first thread ended. If it served a folder, it has
+; written all it had by now, and a power-off need not wait for it any more.
+fuse_left:
+        mov edx, [rbx + P_PID]
+        cmp edx, [rbx + P_TGID]
+        jne .r
+        lea rax, [lx_fuses]
+        mov ecx, LX_FUSES
+.c:     cmp [rax + FC_SRV], edx
+        jne .n
+        mov dword [rax + FC_SRV], 0
+.n:     add rax, FC_SIZE
+        dec ecx
+        jnz .c
+.r:     ret
+
+; fuse_stop: before the power goes. Every folder a program serves is unmounted, and
+; the wait is for those programs to end: fuse2fs writes its last blocks after it
+; has closed /dev/fuse. At most 10 s, since a hung one must not keep the machine on.
+fuse_stop:
+        push rbx
+        lea rax, [lx_fuses]
+        mov ecx, LX_FUSES
+.c:     mov edx, [rax + FC_STATE]
+        sub edx, 2
+        cmp edx, 1
+        ja .n
+        mov dword [rax + FC_STATE], 4
+        dec dword [lx_fusen]
+.n:     add rax, FC_SIZE
+        dec ecx
+        jnz .c
+        mov eax, FUSE_CH
+        call lx_wakek
+        mov ebx, 1000
+.w:     lea rax, [lx_fuses]
+        mov ecx, LX_FUSES
+        xor edx, edx
+.s:     or edx, [rax + FC_SRV]
+        add rax, FC_SIZE
+        dec ecx
+        jnz .s
+        test edx, edx
+        jz .e
+        mov rax, [lx_now]
+        add rax, 10
+        call lx_nap
+        dec ebx
+        jnz .w
+.e:     cmp ebx, 1000
+        je .r                   ; none served
+        mov rax, [lx_now]       ; a shell that waited for one can still say so
+        add rax, 50
+        call lx_nap
+.r:     pop rbx
         ret
 
 ; The serving program reads the next question: rax = its /dev/fuse, rsi = buf, rdx = n.
@@ -11202,6 +11274,83 @@ fuse_chmod:
         xor eax, eax
 .end:   call fuse_end
 .out:   pop r12
+        pop rbx
+        ret
+
+; fuse_utime: the times of a FUSE program's file (lx_fent): rsi = struct timespec[2],
+; first when it was last read and then when last changed, or 0 for now.
+; fuse_times: the same with rax = the node, rcx = its connection, edx = FC_GEN then.
+fuse_utime:
+        mov rax, [lx_fnode]
+        mov rcx, [lx_fconn]
+        mov edx, [lx_fgen]
+fuse_times:
+        push rbx
+        push r12
+        push r13
+        sub rsp, 32
+        mov r13, rax
+        mov r12, rcx
+        xor eax, eax
+        mov [rsp], rax
+        mov [rsp + 8], rax
+        mov [rsp + 16], rax
+        mov [rsp + 24], rax
+        mov ebx, 0x1B0          ; both, and both now
+        test rsi, rsi
+        jz .go
+        mov rax, [rsi]
+        mov [rsp], rax
+        mov rax, [rsi + 8]
+        mov [rsp + 8], rax
+        mov rax, [rsi + 16]
+        mov [rsp + 16], rax
+        mov rax, [rsi + 24]
+        mov [rsp + 24], rax
+        xor ebx, ebx
+        mov rax, [rsp + 8]
+        cmp rax, 0x3FFFFFFE     ; UTIME_OMIT: this one stays
+        je .m
+        or ebx, 0x10
+        cmp rax, 0x3FFFFFFF     ; UTIME_NOW
+        jne .m
+        or ebx, 0x80
+.m:     mov rax, [rsp + 24]
+        cmp rax, 0x3FFFFFFE
+        je .go
+        or ebx, 0x20
+        cmp rax, 0x3FFFFFFF
+        jne .go
+        or ebx, 0x100
+.go:    xor eax, eax
+        test ebx, ebx
+        jz .out
+        call fuse_begin
+        jc .out
+        mov edi, 4              ; SETATTR
+        mov rsi, r13
+        mov edx, 128
+        call fuse_hdr
+        mov rdx, rdi
+        mov ecx, 11
+        xor eax, eax
+        rep stosq
+        mov [rdx], ebx
+        mov rax, [rsp]
+        mov [rdx + 32], rax
+        mov rax, [rsp + 16]
+        mov [rdx + 40], rax
+        mov eax, [rsp + 8]
+        mov [rdx + 56], eax
+        mov eax, [rsp + 24]
+        mov [rdx + 60], eax
+        call fuse_send
+        js .end
+        xor eax, eax
+.end:   call fuse_end
+.out:   add rsp, 32
+        pop r13
+        pop r12
         pop rbx
         ret
 
@@ -18621,6 +18770,7 @@ lx_uname_f:
         LXF EXE, "/bin/poll", "build/poll"      ; a test of poll on a /proc file
         LXF EXE, "/bin/excl", "build/excl"      ; a test of open with O_EXCL
         LXF EXE, "/bin/holes", "build/holes"    ; a test of mmap after munmap (ho_add)
+        LXF EXE, "/bin/utime", "build/utime"    ; a test of setting a file's times
         LXF EXE, "/bin/alarm", "build/alarm"    ; a test of alarm and setitimer
         LXF EXE, "/bin/atcalls", "build/atcalls"        ; a test of the *at calls
         LXF EXE, "/bin/segv", "build/segv"      ; a test of a fault's signal
