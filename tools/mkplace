@@ -21,6 +21,14 @@ With --store FILE is a store instead: a file both systems keep mail and messages
 1 GiB at least (8 if not said). It gets the same mark and no files' place inside; make
 an ext4 file system in all of it but the last 4 KiB (the line this prints says how).
 Its map is build/slopstore, or OUT; copy it to the boot disk as \\slopstore.
+
+--heal first writes zeros to every part of FILE that Linux reads as zeros but has no
+written block for: a hole, or a block set aside and not written. mkfs.ext4 and a mount
+by a loop device leave such parts, since they zero and free blocks through the file.
+Zeros are what Linux read there, so nothing in FILE changes; a filled hole gets a new
+block, so the map changes. Only heal a FILE that nothing has open: not mounted.
+Take the old map off the boot disk before FILE is mounted on Linux, and put the new
+one there after the unmount and the heal. Then SlopOS never writes by a stale map.
 """
 import fcntl
 import os
@@ -53,11 +61,42 @@ def pieces(fd, size):
     return out
 
 
+def heal(fd, size):
+    """Write zeros where FILE has a hole or a block not written. Returns the bytes."""
+    todo, at = [], 0
+    while at < size:
+        n = 512
+        buf = bytearray(struct.pack("<QQIIII", at, size - at, 1, 0, n, 0) + bytes(56 * n))
+        fcntl.ioctl(fd, FIEMAP, buf)
+        got = struct.unpack_from("<I", buf, 20)[0]
+        if got == 0:
+            todo.append((at, size - at))
+            break
+        for k in range(got):
+            logical, _, length, _, _, flags = struct.unpack_from("<QQQQQI", buf, 32 + 56 * k)
+            if logical > at:
+                todo.append((at, logical - at))
+            if flags & 0x0800:
+                todo.append((logical, length))
+            at = logical + length
+    zeros, done = bytes(16 << 20), 0
+    for at, n in todo:
+        n = min(n, size - at)
+        while n > 0:
+            k = os.pwrite(fd, zeros[: min(n, len(zeros))], at)
+            at, n, done = at + k, n - k, done + k
+    os.fsync(fd)
+    return done
+
+
 def main():
     a = sys.argv[1:]
     store = "--store" in a
     if store:
         a.remove("--store")
+    mend = "--heal" in a
+    if mend:
+        a.remove("--heal")
     out = "build/slopstore" if store else "build/slopmap"
     least = 1 if store else 9
     if "--map" in a:
@@ -87,6 +126,11 @@ def main():
             f.write(b"SLOPFILE" + os.urandom(32))
             f.flush()
             os.fsync(f.fileno())
+    if mend:
+        fd = os.open(path, os.O_RDWR)
+        got = heal(fd, os.fstat(fd).st_size)
+        os.close(fd)
+        print(f"mkplace: healed {got >> 20} MiB that had no written block")
     with open(path, "rb") as f:
         size = f.seek(0, os.SEEK_END)
         if size % MARK or size < least << 30:
@@ -119,7 +163,7 @@ def main():
             m.write(struct.pack("<QQ", first, n))
     print(f"mkplace: {path}: {size >> 30} GiB in {len(merged)} pieces; the map is {out}")
     if store:
-        print(f"mkplace: for a new store: mkfs.ext4 -O ^has_journal {path} {size // 4096 - 1}")
+        print(f"mkplace: for a new store: mkfs.ext4 -E nodiscard {path} {size // 4096 - 1}, then --heal")
 
 
 main()

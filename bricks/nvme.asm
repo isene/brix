@@ -11,11 +11,24 @@
 ; has the map's mark, and offers the file's sectors as disk DK_NVSAVE with DRIVE. Only
 ; there does it write, and each write is checked against the map: no other sector of the
 ; disk is ever written. After a write it tells the disk to make it last (flush).
+;
+; A store on that disk: a second such file, named by \slopstore in the same way, is
+; offered as disk DK_STORE. It is in the clear and has an ext4 file system that Linux
+; mounts too, so mail and messages are the same on both systems. The same checks: the
+; mark, and every write inside the map's pieces.
 NV_STEP equ 65536               ; the most one command reads
 NV_WAIT equ 1000                ; TICKs to wait for the disk before giving up (10 s)
 NV_MMIO equ 0xFFFF828000000000  ; where the disk's registers show
 NV_EXTS equ 4096                ; the most pieces the files' place may be in
 NV_MARK equ 8                   ; the place's last sectors: its mark, never read or written as files
+M_EXTS  equ 0                   ; a map. dd: its pieces (0 for no map)
+M_OK    equ 4                   ; db: the file was found where the map says
+M_DK    equ 8                   ; dd: the disk it is offered as
+M_VSIZE equ 16                  ; dq: its sectors, less the mark's,
+M_GUARD equ 24                  ; dq: where on the disk its mark is,
+M_MID   equ 32                  ; 32 bytes: and what the mark must read
+M_MAP   equ 64                  ; the pieces: dq first sector on the disk, dq sectors
+M_SIZE  equ M_MAP + NV_EXTS * 16
 
 ; What this brick may hear and send, and the interrupt lines it may open (types.inc)
 nvme_hears equ bit(START) | bit(DISK) | bit(TICK)
@@ -84,9 +97,22 @@ nv_start:
 .r:     ret
 ; A map of a files' place: wake the disk now and look at the place's mark, so the linux
 ; brick hears of it before it picks where the files are (about half a second, waited out).
-.place: call nv_mapin
+; Then the same for a store's map.
+.place: lea rbx, [nv_m1]
+        mov dword [rbx + M_DK], DK_NVSAVE
+        mov rsi, [map_at]
+        mov rcx, [map_n]
+        call nv_mapin
+        jc .store
+        call .look
+.store: lea rbx, [nv_m2]
+        mov dword [rbx + M_DK], DK_STORE
+        mov rsi, [store_at]
+        mov rcx, [store_n]
+        call nv_mapin
         jc .r
-        mov rax, [nv_guard]
+.look:  mov [nv_cur], rbx
+        mov rax, [rbx + M_GUARD]
         mov [nv_lba], rax
         lea rax, [nv_id]
         call phys
@@ -95,7 +121,12 @@ nv_start:
         mov word [nv_virt], 0   ; the whole disk's sectors, read
         mov byte [nv_boot], 1
         mov byte [nv_busy], 1
+        cmp byte [nv_up], 0
+        jne .up
         call nv_wake
+        jmp .wait
+.up:    mov r12, [nv_regs]      ; the look before this one woke the disk
+        call nv_io
 .wait:  cmp byte [nv_busy], 0
         je .r
         mov ecx, 10000          ; 10 ms: port 0x80 takes about a microsecond to answer
@@ -116,9 +147,13 @@ nv_ask: mov eax, [rdi + 4]
         xor edx, edx            ; dl = 1 for the files' place, dh = 1 for a write
         cmp ecx, DK_NVME
         je .ours
+        lea r9, [nv_m1]
         cmp ecx, DK_NVSAVE
+        je .map
+        lea r9, [nv_m2]
+        cmp ecx, DK_STORE
         jne nvme.r
-        cmp byte [nv_mapped], 0 ; no place of ours: the disk brick's second disk, if any
+.map:   cmp byte [r9 + M_OK], 0 ; no place of ours: the disk brick's second disk, if any
         je nvme.r
         inc edx
         test al, 1
@@ -141,8 +176,9 @@ nv_ask: mov eax, [rdi + 4]
         shr eax, 9              ; the files' place: all of the request inside it
         add rax, r8
         jc .no
-        cmp rax, [nv_vsize]
+        cmp rax, [r9 + M_VSIZE]
         ja .no
+        mov [nv_cur], r9
 .take:  mov [nv_lba], r8
         mov rax, [rdi + 16]
         mov [nv_mem], rax
@@ -179,19 +215,20 @@ nv_say: mov byte [nv_busy], 0
 ; The mark and the map must agree, and every piece must be on the disk.
 nv_booted:
         mov byte [nv_boot], 0
+        mov rbx, [nv_cur]
         test esi, esi
         jnz .bad
         mov rax, 'SLOPFILE'
         cmp [nv_id], rax
         jne .bad
         lea rsi, [nv_id + 8]
-        lea rdi, [nv_mid]
+        lea rdi, [rbx + M_MID]
         mov ecx, 32
         cld
         repe cmpsb
         jne .bad
-        lea rsi, [nv_map]
-        mov ecx, [nv_exts]
+        lea rsi, [rbx + M_MAP]
+        mov ecx, [rbx + M_EXTS]
 .ext:   mov rax, [rsi]
         add rax, [rsi + 8]
         jc .bad
@@ -200,25 +237,32 @@ nv_booted:
         add rsi, 16
         dec ecx
         jnz .ext
-        mov byte [nv_mapped], 1
+        mov byte [rbx + M_OK], 1
         lea rsi, [nv_tplace]
         mov edx, nv_tplace_len
-        call print
+        cmp dword [rbx + M_DK], DK_STORE
+        jne .say
+        lea rsi, [nv_tstore]
+        mov edx, nv_tstore_len
+.say:   call print
         mov edi, DRIVE
-        mov esi, DK_NVSAVE
-        mov rdx, [nv_vsize]
+        mov esi, [rbx + M_DK]
+        mov rdx, [rbx + M_VSIZE]
         mov r8d, [current]
         jmp send
 .bad:   lea rsi, [nv_tbad]
         mov edx, nv_tbad_len
+        cmp dword [rbx + M_DK], DK_STORE
+        jne print
+        lea rsi, [nv_tsbad]
+        mov edx, nv_tsbad_len
         jmp print
 
-; nv_mapin: copy \slopmap, if the boot disk had one and it is whole: "SLOPMAP1", the
-; mark's 32 bytes, dq pieces, then for each piece dq its first sector on the disk and dq
-; its sectors. CF if there is no good map.
+; nv_mapin: copy a map file (rcx bytes at rsi, as the base loaded \slopmap or
+; \slopstore) into the map at rbx, if it is whole: "SLOPMAP1", the mark's 32 bytes, dq
+; pieces, then for each piece dq its first sector on the disk and dq its sectors. CF if
+; there is no good map.
 nv_mapin:
-        mov rsi, [map_at]
-        mov rcx, [map_n]
         cmp rcx, 48 + 16
         jb .no
         mov rax, PHYS
@@ -236,14 +280,14 @@ nv_mapin:
         add rax, 48
         cmp rax, rcx
         ja .no
-        mov [nv_exts], edx
+        mov [rbx + M_EXTS], edx
         add rsi, 8
-        lea rdi, [nv_mid]
+        lea rdi, [rbx + M_MID]
         mov ecx, 4
         cld
         rep movsq
         add rsi, 8
-        lea rdi, [nv_map]
+        lea rdi, [rbx + M_MAP]
         xor r8d, r8d            ; the place's sectors
 .ext:   mov rax, [rsi]
         mov rcx, [rsi + 8]
@@ -263,21 +307,22 @@ nv_mapin:
         jb .no
         add rax, rcx
         sub rax, NV_MARK
-        mov [nv_guard], rax
+        mov [rbx + M_GUARD], rax
         sub r8, NV_MARK
         jbe .no
-        mov [nv_vsize], r8
+        mov [rbx + M_VSIZE], r8
         clc
         ret
-.no:    mov dword [nv_exts], 0
+.no:    mov dword [rbx + M_EXTS], 0
         stc
         ret
 
 ; nv_where: sector rax of the files' place: rax = that sector on the disk, rcx = the
 ; sectors from there to the end of its piece. CF if the place has no such sector.
 nv_where:
-        lea rsi, [nv_map]
-        mov edx, [nv_exts]
+        mov rsi, [nv_cur]
+        mov edx, [rsi + M_EXTS]
+        add rsi, M_MAP
 .n:     test edx, edx
         jz .out
         mov rcx, [rsi + 8]
@@ -603,6 +648,10 @@ nv_tplace:      db "nvme: the files' place on that disk is there, and only it is
 nv_tplace_len   equ $ - nv_tplace
 nv_tbad:        db "nvme: the files' place is not where the map says, so the disk is left alone", 10
 nv_tbad_len     equ $ - nv_tbad
+nv_tstore:      db "nvme: the store on that disk is there, and only it and the files' place are written", 10
+nv_tstore_len   equ $ - nv_tstore
+nv_tsbad:       db "nvme: the store is not where its map says, so it is left alone", 10
+nv_tsbad_len    equ $ - nv_tsbad
 
 section .bss
 nv_regs:        resq 1          ; the controller's registers
@@ -612,11 +661,8 @@ nv_mem:         resq 1          ; the memory (physical),
 nv_size:        resq 1          ; the disk's sectors
 nv_cmd:         resq 8          ; a command
 nv_left:        resd 1          ; and the bytes still to read or write
-nv_drv:         resd 1          ; which disk it asked for: DK_NVME or DK_NVSAVE
-nv_exts:        resd 1          ; the files' place: its pieces (0 for no map),
-nv_vsize:       resq 1          ; its sectors, less the mark's,
-nv_guard:       resq 1          ; where on the disk its mark is,
-nv_mid:         resb 32         ; and what the mark must read
+nv_drv:         resd 1          ; which disk it asked for: DK_NVME, DK_NVSAVE or DK_STORE
+nv_cur:         resq 1          ; the map of the request that runs: nv_m1 or nv_m2
 nv_dev:         resd 1          ; where the disk is: bus * 32 + slot,
 nv_port:        resd 1          ; and the port on bus 0 that leads there, -1 for none
 nv_n:           resd 1          ; TICKs the wait still runs
@@ -630,7 +676,6 @@ nv_busy:        resb 1          ; a request runs
 nv_virt:        resb 1          ; it is for the files' place,
 nv_wr:          resb 1          ; and it writes (the byte right after nv_virt)
 nv_boot:        resb 1          ; it is the look at the place's mark at START
-nv_mapped:      resb 1          ; the files' place was found where the map says
                 alignb 4096
 nv_pdpt:        resq 512        ; the page table that shows the disk's registers
 nv_q:
@@ -641,5 +686,6 @@ nv_icq:         resb 4096       ; and answers
 nv_qend:
 nv_prp:         resb 4096       ; a read's list of pages
 nv_id:          resb 4096       ; what the disk says about itself, then the place's mark
-nv_map:         resb NV_EXTS * 16       ; the place's pieces: first sector on the disk, sectors
+nv_m1:          resb M_SIZE     ; the files' place's map,
+nv_m2:          resb M_SIZE     ; and the store's
 section .text

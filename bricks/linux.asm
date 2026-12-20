@@ -8649,7 +8649,14 @@ lx_lseek:                       ; lseek(fd, offset, whence)
         cmp edx, 1              ; a hardware file: its place is an address
         jb .set
         je .cur
-        jmp lx_einval
+        cmp dword [rax + F_A], HW_STORE
+        jne lx_einval
+        cmp edx, 2              ; the store has an end
+        jne lx_einval
+        mov rcx, [lx_stsize]
+        shl rcx, 9
+        add rsi, rcx
+        jmp .set
 .null:  cmp dword [rax + F_TYPE], FT_NULL
         je lx_zero              ; /dev/null stays at 0, as on Linux
         mov rax, -29            ; ESPIPE
@@ -11575,6 +11582,8 @@ HW_PROBE equ 37                 ; /dev/probe: what each brick's messages took; o
 HW_TEMP  equ 38                 ; thermal_zone0/temp: the CPU's heat, read only
 HW_CALLS equ 41                 ; /proc/calls: read as a /proc text (lx_pcalls), never written
 HW_KIDS  equ 40                 ; /proc/N/task/N/children: read as a /proc text, never written
+HW_STORE equ 42                 ; /dev/store: the store on the laptop's own disk, an ext4 file
+                                ; system that Linux mounts too. Root reads and writes it
 HW_CORES equ 39                 ; /dev/cores: 1 lets a second core run programs; a write sets it
 HW_LOCK  equ 1 << HW_MEM | 1 << HW_MSR | 1 << HW_PORT | 1 << HW_BOOT | 1 << HW_PCI \
         | 1 << HW_BRICK         ; the files that need the right, and HW_NVME
@@ -11603,6 +11612,8 @@ lx_hwio:
         je .boot
         cmp ecx, HW_NVME
         je .nvme
+        cmp ecx, HW_STORE
+        je .store
         cmp ecx, HW_PORT
         je .port
         cmp ecx, HW_MSR
@@ -12117,6 +12128,8 @@ lx_hwio:
         jnz .r
         call lx_nvio
         jmp .took
+.store: call lx_stio
+        jmp .took
 .boot:  call lx_bootio          ; rax = the bytes, or an error
 .took:  test rax, rax
         js .r
@@ -12336,6 +12349,121 @@ lx_nvio:
         ret
 .fail:  mov rax, -5             ; EIO
         jmp .out
+
+; lx_stio: /dev/store, the store on the laptop's own disk through the nvme brick, which
+; lets no sector outside the store's own file be written. Any place and length, as on a
+; Linux disk: part of a sector is read, changed and written. rsi = the
+; program's buffer, rdx = bytes, r8 = the place in the store, r9d = 1 to write. The call
+; waits for the disk, and for a save of the files that runs: rax = the bytes.
+lx_stio:
+        mov rax, [lx_cur]
+        cmp dword [rax + P_UID], 0
+        jne lx_eperm
+        mov rcx, [lx_stsize]
+        test rcx, rcx
+        jz lx_enodev
+        shl rcx, 9              ; the store's bytes
+        sub rcx, r8
+        jbe lx_zero             ; at its end, or past it
+        cmp rdx, rcx
+        cmova rdx, rcx
+        test rdx, rdx
+        jz lx_zero
+        push rbx
+        push rbp
+        push r12
+        push r13
+        push r14
+        push r15
+        mov r12, rsi
+        mov r13, rdx
+        mov r14, r8
+        mov r15d, r9d
+        xor ebx, ebx            ; the bytes done
+.next:  cmp byte [lx_fbusy], 0
+        je .go
+        mov rax, [lx_now]       ; a save has the disk: look again in 5 ms
+        add rax, 5
+        call lx_nap
+        jmp .next
+.go:    mov byte [lx_fbusy], 1  ; no save starts meanwhile
+        mov eax, r14d
+        and eax, 511
+        mov [lx_stoff], eax     ; where in its first sector this step starts
+        mov ebp, LX_BOOTB
+        sub ebp, eax
+        cmp r13, rbp
+        cmovb rbp, r13          ; this step's bytes
+        lea ecx, [rax + rbp + 511]
+        and ecx, -512
+        mov [lx_stspan], ecx    ; and the whole sectors they lie in
+        test r15d, r15d
+        jz .rd
+        or eax, ebp
+        test eax, 511
+        jz .fill
+        xor esi, esi            ; a write of part of a sector: read the sectors first
+        call .disk
+        jnz .fail
+.fill:  mov rsi, r12
+        lea rdi, [lx_bbk]
+        mov eax, [lx_stoff]
+        add rdi, rax
+        mov rcx, rbp
+        cld
+        rep movsb
+        mov esi, 1
+        call .disk
+        jnz .fail
+        jmp .did
+.rd:    xor esi, esi
+        call .disk
+        jnz .fail
+        lea rsi, [lx_bbk]
+        mov eax, [lx_stoff]
+        add rsi, rax
+        mov rdi, r12
+        mov rcx, rbp
+        cld
+        rep movsb
+.did:   mov byte [lx_fbusy], 0
+        add r12, rbp
+        add r14, rbp
+        add rbx, rbp
+        sub r13, rbp
+        jnz .next
+        mov rax, rbx
+.out:   pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbp
+        pop rbx
+        ret
+.fail:  mov byte [lx_fbusy], 0
+        mov rax, -5             ; EIO
+        jmp .out
+; esi = 1 to write: this step's sectors between lx_bbk and the disk. ZF if it went well.
+.disk:  push rsi
+        lea rax, [lx_bbk]
+        call phys
+        mov rcx, rax            ; b = the memory, the disk's until DONE
+        pop rsi
+        mov rdx, r14
+        shr rdx, 9              ; a = the first sector
+        mov r8d, [lx_stspan]
+        mov byte [lx_bgot], 0
+        or esi, DK_STORE * 2
+        mov edi, DISK
+        call send
+        test eax, eax
+        jnz .dr
+.dw:    cmp byte [lx_bgot], 0
+        jne .dg
+        call lx_sleep
+        jmp .dw
+.dg:    cmp dword [lx_bst], 0
+.dr:    ret
 
 ; lx_bask: ask the files' disk itself, past the crypt brick, and wait: eax = 0 to read,
 ; 1 to write; rdx = the sector on the disk, r8 = bytes, lx_bbk the memory. ZF = 1 if
@@ -15226,7 +15354,12 @@ lx_getsockopt:                  ; getsockopt(fd, level, name, val, len): zeros, 
 ; lx_drive: a disk brick has a disk (n = which, a = its sectors): noted, until this
 ; brick's own DRIVE with n = 0 says the list is whole. A disk found later is not used.
 lx_drive:
-        cmp byte [lx_dlist], 0
+        cmp dword [rdi + 4], DK_STORE   ; the store: /dev/store, never the files' disk
+        jne .files
+        mov rax, [rdi + 8]
+        mov [lx_stsize], rax
+        ret
+.files: cmp byte [lx_dlist], 0
         je lx_dback
         mov ecx, [rdi + 4]
         test ecx, ecx
@@ -15328,9 +15461,11 @@ lx_dask:
 ; lx_done: a disk did what it was asked (n = 0 if it went well, a = which disk). A
 ; failure nobody waited for means the disk went (a stick pulled out): no more saves.
 lx_done:
-        cmp dword [rdi + 8], DK_NVME    ; the laptop's own disk: /dev/nvme waits
+        cmp dword [rdi + 8], DK_NVME    ; the laptop's own disk: /dev/nvme waits,
+        je .own
+        cmp dword [rdi + 8], DK_STORE   ; or /dev/store
         jne .files
-        mov eax, [rdi + 4]
+.own:   mov eax, [rdi + 4]
         jmp lx_bdone
 .files: cmp byte [lx_braw], 0   ; /dev/boot asked the disk itself
         jne .go
@@ -17873,7 +18008,17 @@ lx_ioctl:                       ; ioctl(fd, request, arg)
         je lx_evdev
         cmp ecx, FT_DSP
         je lx_dspctl
-        mov rax, -25            ; ENOTTY
+        cmp ecx, FT_PROC
+        jne .notty
+        cmp dword [rax + F_A], HW_STORE
+        jne .notty
+        cmp esi, 0x80081272     ; BLKGETSIZE64: the store's bytes
+        jne .notty
+        mov rcx, [lx_stsize]
+        shl rcx, 9
+        mov [rdx], rcx
+        jmp lx_zero
+.notty: mov rax, -25            ; ENOTTY
         ret
 .far:   cmp esi, 0x641E         ; DRM SET_MASTER and DROP_MASTER take no argument
         je .near
@@ -18836,6 +18981,7 @@ lx_uname_f:
         LXDEV FT_PROC + HW_WIFI * 256, "/dev/wifi"
         LXDEV FT_PROC + HW_TICK * 256, "/dev/tick"
         LXDEV FT_PROC + HW_NVME * 256, "/dev/nvme"
+        LXDEV FT_PROC + HW_STORE * 256, "/dev/store"
         LXDEV FT_PROC + HW_VOL * 256, "/dev/volume"
         LXDEV FT_PROC + HW_UNLK * 256, "/dev/unlock"
         LXDEV FT_PROC + HW_LIGHT * 256, "/dev/backlight"
@@ -19145,6 +19291,9 @@ lx_bp1n:        resq 1          ; and its sectors, 0 until the partition table i
 lx_bst:         resd 1          ; what the disk said to /dev/boot: 0 if it went well
 lx_braw:        resb 1          ; /dev/boot waits for a DONE, past the crypt brick
 lx_swtxt:       resb 64         ; what a read of /dev/brick gives
+lx_stsize:      resq 1          ; the store's sectors, 0 while there is none
+lx_stoff:       resd 1          ; /dev/store: where a step starts in its first sector
+lx_stspan:      resd 1          ; and the bytes of the whole sectors it lies in
 lx_bgot:        resb 1          ; and it came
         alignb 4096
 lx_hwpdpt:      resq 512        ; /dev/mem's window (lx_hwmap): one entry used

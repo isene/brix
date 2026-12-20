@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.0.279 (2026-12-20)
+
+- New: the store, a file on the laptop's Linux disk that both systems
+  can keep mail and messages in, with an ext4 file system inside.
+  - A second map on the boot disk, `\slopstore`, names the file's
+    sectors. The nvme brick checks the store's mark, as it does for the
+    files' place, and writes only inside the two.
+  - Root reads and writes it as `/dev/store`, at any place and length.
+    `fuse2fs -o fakeroot -f -s /dev/store /mnt` mounts it.
+  - A map whose mark is not on the disk gives no store.
+- New: `tools/mkplace --heal` writes zeros where the file has a hole or
+  a block Linux set aside and never wrote. mkfs.ext4 and a loop mount
+  leave such parts, and SlopOS must never write by a map of them.
+- Its cost: none while idle, and nothing at all with no `\slopstore`.
+
 ## 0.0.278 (2026-12-20)
 
 - New: three things a mail store in a mounted folder needs.

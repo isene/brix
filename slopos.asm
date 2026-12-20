@@ -2628,6 +2628,10 @@ files_load:
         lea r13, [map_at]
         lea r14, [map_n]
         call file_load
+        lea r12, [store_name]
+        lea r13, [store_at]
+        lea r14, [store_n]
+        call file_load
         pop r14
         pop r13
         pop r12
@@ -2711,6 +2715,8 @@ files_name:
         dw __utf16__('\files'), 0
 map_name:
         dw __utf16__('\slopmap'), 0
+store_name:
+        dw __utf16__('\slopstore'), 0
 gop_guid:
         dd 0x9042a9de
         dw 0x23dc, 0x4a38
@@ -2901,6 +2907,8 @@ files_at:       resq 1          ; \files from the boot disk: its physical addres
 files_n:        resq 1          ; and size, 0 if there was none
 map_at:         resq 1          ; \slopmap from the boot disk, the same way: where the
 map_n:          resq 1          ; nvme brick's files' place is on the laptop's own disk
+store_at:       resq 1          ; \slopstore: where that disk's store is, the file both
+store_n:        resq 1          ; Linux and SlopOS keep mail and messages in
 fl_p:           resq 1
 fl_root:        resq 1
 fl_file:        resq 1

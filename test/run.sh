@@ -24,6 +24,7 @@ boot() {
     cp "$1" "$T/esp/EFI/BOOT/BOOTX64.EFI"
     [ -n "${NOFILES:-}" ] || cp "${FILES:-build/testfiles}" "$T/esp/files"
     [ -z "${MAP:-}" ] || cp "$MAP" "$T/esp/slopmap"
+    [ -z "${STORE:-}" ] || cp "$STORE" "$T/esp/slopstore"
     cp $OVMF/OVMF_VARS_4M.fd "$T/vars.fd"
     mkfifo "$T/s.in" "$T/s.out" "$T/m.in" "$T/m.out"
     # An IDE disk made one boot in three stall in the firmware; virtio does not.
@@ -1791,6 +1792,40 @@ if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
     seen "Z 0" && seen "FUSE-ENDED 0" \
         && ok "poweroff unmounts the folder first and waits until fuse2fs has ended in good order" \
         || bad "poweroff unmounts the folder first and waits until fuse2fs has ended in good order"
+    # the store: an ext4 file system in a file on another system's disk, which both systems
+    # use. Here an NVMe disk has it in two pieces that a second map on the boot disk names
+    # (test/nvstore.py), with a guard sector on each side of every piece. SlopOS must mount
+    # it from /dev/store, write files that Linux's e2fsck finds whole, and write nowhere
+    # else; with a map whose mark is not on the disk it must leave the disk alone.
+    kill $Q 2>/dev/null
+    wait $Q 2>/dev/null
+    mkdir -p "$T/sx/sub" && printf 'hello-store\n' > "$T/sx/hello.txt" && printf 'deep\n' > "$T/sx/sub/deep.txt" \
+        && truncate -s 16M "$T/store.fs" && mkfs.ext4 -q -F -d "$T/sx" "$T/store.fs" \
+        && truncate -s 4G "$T/nvst.img" && python3 -I test/nvstore.py make "$T"
+    sg0=$(python3 -I test/nvstore.py guards "$T" | sha256sum)
+    NVT="-nic user,model=virtio-net-pci -drive if=none,id=nvs,format=raw,file=$T/nvst.img -device nvme,serial=slop,drive=nvs"
+    NET=" " CARDS="$NVT" STORE="$T/store.map" FILES="$T/fusefiles" boot "$T/bare.efi" 400
+    has "nvme: the store on that disk is there, and only it and the files' place are written" && has "slop@" \
+        && type_line "dash -c 'mkdir -p /mnt; (fuse2fs -o fakeroot -f -s /dev/store /mnt > /dev/null 2>&1; echo STORE-ENDED \$?) & sleep 2; cat /mnt/hello.txt /mnt/sub/deep.txt | tr \"\\n\" +; echo; echo from-slop > /mnt/new.txt; seq 20000 > /mnt/seq.txt; echo S1 \$(cksum < /mnt/seq.txt); poweroff'" \
+        && seen "hello-store+deep+" && seen "S1 3231941463 108894" && seen "STORE-ENDED 0" && sleep 2
+    kill $Q 2>/dev/null
+    wait $Q 2>/dev/null
+    python3 -I test/nvstore.py take "$T"
+    e2fsck -fn "$T/store.out" > /dev/null 2>&1 && [ "$(debugfs -R 'cat /new.txt' "$T/store.out" 2>/dev/null)" = from-slop ] \
+        && [ "$(debugfs -R 'cat /seq.txt' "$T/store.out" 2>/dev/null | cksum)" = "3231941463 108894" ] \
+        && [ "$sg0" = "$(python3 -I test/nvstore.py guards "$T" | sha256sum)" ] && seen "STORE-ENDED 0" \
+        && ok "the store on an NVMe disk mounts from /dev/store, Linux finds what SlopOS wrote and the file system whole, and no sector beside a piece is written" \
+        || bad "the store on an NVMe disk mounts from /dev/store, Linux finds what SlopOS wrote and the file system whole, and no sector beside a piece is written"
+    sall=$(sha256sum < "$T/nvst.img")
+    NET=" " CARDS="$NVT" STORE="$T/storebad.map" FILES="$T/fusefiles" boot "$T/bare.efi" 400
+    has "nvme: the store is not where its map says, so it is left alone" && has "slop@" \
+        && type_line "dash -c 'echo x > /dev/store; echo S2 \$?; sync'" && seen "S2 1" && sleep 2
+    kill $Q 2>/dev/null
+    wait $Q 2>/dev/null
+    [ "$sall" = "$(sha256sum < "$T/nvst.img")" ] && seen "S2 1" \
+        && ok "a store map whose mark is not on the disk gives no /dev/store, and the whole disk is left alone" \
+        || bad "a store map whose mark is not on the disk gives no /dev/store, and the whole disk is left alone"
+    rm -f "$T/nvst.img"
 else
     echo "SKIP the FUSE tests: no fuse2fs in ~/.cache/slop-fuse/x (apt-get download fuse2fs, dpkg-deb -x)"
 fi
