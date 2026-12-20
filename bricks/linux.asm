@@ -3814,7 +3814,7 @@ lx_take:
 .no:    mov rax, -12            ; ENOMEM
         ret
 
-; ---- Holes: room a program gave back with munmap, for mmap to hand out again ----
+; Holes: room a program gave back with munmap, for mmap to hand out again.
 ; mmap hands out room upward from P_BRK. Without this list only the top room came back,
 ; so a program that maps and unmaps for hours (a browser playing video) ran out of its
 ; 64 GiB of addresses. Each program that owns memory has HO_N holes: start and end, a
