@@ -36,7 +36,7 @@ Each line is one step, with the version that brought it.
 | 0.0.192 | The screen asks for the memory speed it needs | 5.9 W became 5.3 W |
 | 0.0.194 | The panel shows a still picture itself (self refresh) | 5.6 W became 4.6 W |
 | 0.0.222 | The wifi radio sleeps between a network's beacons | 3.20 W became 2.90 W |
-| 0.0.285 | The second USB controller's idle bit (and the card reader's link off, dropped in 0.0.286) | chip 2.23 W became 2.06 W |
+| 0.0.285 | The second USB controller's idle bit | chip 2.23 W became 2.02 to 2.08 W; battery 2.65 W became 2.67 W |
 
 ### Watermarks (0.0.168)
 
@@ -374,9 +374,9 @@ until the deep sleep worked. Geir asked for them on 2026-12-20.
   brick sets it while the card is still awake and halted, then lets it sleep.
 - **Card reader's port (00:1c.0).** Its part of the chip switches off once the
   port's Link Disable bit is set (Link Control, bit 4). The reader is gone
-  until a restart. 0.0.285 did it at start, and the battery read 0.1 W more
-  while the chip read 0.2 W less: the reader is reset when its link goes off
-  and may then stay awake. 0.0.286 leaves the link on, to compare.
+  until a restart. 0.0.285 did it at start. 0.0.286 left it out and the chip
+  read the same (2.02 W against 2.00 to 2.08 W), so the step saves nothing
+  measurable and stays out.
 
 ## Found by hand, not in code yet
 
