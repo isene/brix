@@ -99,7 +99,7 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | quiet | 1,903 | cards no brick drives: asleep from the start; RC6 for Intel graphics (0x7Dxx); NVIDIA power cut (D3cold) on one laptop's firmware; started again if it breaks |
 | dell | 600 | a Dell's embedded controller: the battery (`LOOK` asks, `BATTERY` answers), the lid, and the backlight while it is closed |
 | ish | 523 | Intel's sensor hub: greets it as Linux does, so the Dell's touch row follows the light; answers "is the system awake?" |
-| wifi | 3,617 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); then a network card to tcpip, as net is |
+| wifi | 3,635 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); then a network card to tcpip, as net is |
 | disk | 219 | QEMU's virtio disk: `DISK` asks, `DONE` answers |
 | sound | 191 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back, `VOLUME` says how loud |
 | cavs | 1,558 | Intel's Arrow Lake sound chip and its four amplifiers: loads their firmware, then plays what `SOUND` lends; asleep when nothing plays |
@@ -112,7 +112,7 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 | hostile | 62 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
 
-The base and the bricks come to 42,496 lines of assembly. The linux brick is
+The base and the bricks come to 42,514 lines of assembly. The linux brick is
 46% of them.
 
 ### A key press, step by step
