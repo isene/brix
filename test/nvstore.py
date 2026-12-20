@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # nvstore.py make FOLDER: lay FOLDER/store.fs (an ext4 file system of 16 MiB) into
-# FOLDER/nvst.img (4 GiB, sparse) as a store in two pieces, with its mark after it and a
+# FOLDER/nvst.img (sparse, there already) as a store in two pieces, with its mark after it and a
 # guard sector on each side of every piece. Writes two maps: store.map names the pieces
 # and the mark, storebad.map the pieces with a mark that is not there.
 # nvstore.py take FOLDER: read the pieces back into FOLDER/store.out, for e2fsck.
@@ -10,8 +10,8 @@ import sys
 
 what, t = sys.argv[1], sys.argv[2]
 # (first sector, sectors): 16 MiB and the mark's 8 sectors in all
-pieces = [(5000000, 20000), (6000000, 12776)]
-guards = (0, 1, 4999999, 5020000, 5999999, 6012776)
+pieces = [(1000000, 20000), (1500000, 12776)]
+guards = (0, 1, 999999, 1020000, 1499999, 1512776)
 ident = bytes(range(97, 129))
 size = 16 << 20
 
