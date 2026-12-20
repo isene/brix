@@ -322,8 +322,8 @@ Files come from three places, searched in this order:
 | Origin | Parts |
 |---|---|
 | Written from scratch in assembly | The base (`slopos.asm`), every brick in `bricks/`, the CHasm programs (bare, show, glass, tile, strip, frame, bolt, the `bits-*` bar segments) and 30 small tools in `/bin` (mkdir, kill, env, dd, aplay ...) |
-| Written in Simpler | 64 tools in `/bin`: ls, cat, cp, mv, rm, sort, find, diff, ps, grep, awk ... (`userland/*.smplr`) |
-| Written in Rust, our own | The Fe2O3 programs (scribe, pointer, astro, tock, launch, the configurators), gaze, deck, and the ext4 reader (`userland/ext4.rs`) |
+| Written in Simpler | 66 tools in `/bin`: ls, cat, cp, mv, rm, sort, find, diff, ps, grep, awk ..., and the readers of FAT sticks and Linux disks, `fat` and `ext4` (`userland/*.smplr`) |
+| Written in Rust, our own | The Fe2O3 programs (scribe, pointer, astro, tock, launch, the configurators), gaze and deck |
 | Taken unchanged from Debian or Ubuntu | dash, zenity, ssh, e2fsck and fuse2fs, glibc and its loader, and what gaze needs: WebKit, GTK, Mesa and GStreamer. They are copied from the builder's Linux at build time and are not in the repo |
 | Taken unchanged from elsewhere | Claude Code and Syncthing (their makers' Linux builds), Intel's firmware for wifi, screen and sound, the DejaVu fonts, Mozilla's list of trusted roots |
 | From the Linux kernel | No code. SlopOS answers the same system calls, and its drivers use facts read from Linux's drivers and Intel's papers: register numbers and the order of steps |

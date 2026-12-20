@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.281 (2026-12-20)
+
+- Changed: `fat` and `ext4` are written in Simpler now, as the other
+  tools in `/bin` are. SlopOS's own tools have no Rust left.
+  - Simpler got `sys.files.readBytesAt(path, from, n)`, which reads a
+    part of a file. A program can now read a 32 GB stick or a Linux
+    disk without holding it in memory.
+  - Both tools give the same answers as before. `fat` reads the file
+    table 8 KiB at a time, where it read each cluster's number alone.
+  - The Rust sources stay in `userland/` until they are removed by hand.
+- Its cost: none while idle.
+
 ## 0.0.280 (2026-12-20)
 
 - New: a FAT USB stick can be read.

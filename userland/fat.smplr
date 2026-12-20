@@ -1,0 +1,474 @@
+// fat: read the files of a FAT disk (a USB stick, a camera card), without writing to it.
+//
+//   fat ls /DCIM             the names in a folder (ls alone: the top folder)
+//   fat cat /notes.txt       a file, to the screen or a pipe
+//   fat get /DCIM here       copy a file or a whole folder to here
+//
+// The disk is /dev/stick (the usb brick), or the file named after -d. The first
+// partition that holds FAT is read, or the whole disk if it has no partitions; -p N
+// picks partition N. FAT12, FAT16 and FAT32 with long names are read; exFAT is not.
+reads "/", "./", "../"
+writes "/", "./", "../"
+runs "mkdir"
+uses "opts"
+
+// Where the parts of the file system are. Places are in bytes; fat, data and root count
+// from start, where the partition begins. wbuf is the part of the FAT read last.
+Disk = type {
+  path : Str
+  start : Int
+  bps : Int
+  cbytes : Int
+  fat : Int
+  fatlen : Int
+  data : Int
+  root : Int
+  rootn : Int
+  bits : Int
+  clusters : Int
+  whas : Bool
+  wat : Int
+  wbuf : Bytes
+}
+
+// One name in a folder. The top folder is the entry with no name.
+Entry = type { name : Str, dir : Bool, first : Int, size : Int }
+
+none() : List[Int] {
+  xs : List[Int] = []
+  xs
+}
+
+// raw is n bytes of the disk from place at. A short answer is asked for again a few
+// times, since a disk that is busy gives nothing for a moment.
+raw(files : Files, clock : Clock, path : Str, at : Int, n : Int) : Bytes !IO {
+  b = files.readBytesAt(path, at, n)
+  tries = 0
+  while b.length < n && tries < 20 {
+    clock.sleep(10)
+    b = files.readBytesAt(path, at, n)
+    tries = tries + 1
+  }
+  if b.length < n {
+    fail("fat: the disk cannot be read there (is a stick plugged in?)")
+  }
+  b
+}
+
+// isFat: does a FAT file system start with these 512 bytes?
+isFat(b : Bytes) : Bool {
+  bps = b.intAt(11, 2)
+  size = bps == 512 || bps == 1024 || bps == 2048 || bps == 4096
+  jump = b.at(0) == 235 || b.at(0) == 233
+  mark = b.at(510) == 85 && b.at(511) == 170
+  other = b.textAt(3, 5) == "EXFAT" || b.textAt(3, 4) == "NTFS"
+  mark && jump && size && b.at(13) != 0 && b.at(16) != 0 && !other
+}
+
+// starts: where each partition starts, in bytes: from the GPT if there is one, else
+// from the four entries of the first sector.
+starts(files : Files, clock : Clock, path : Str) : List[Int] !IO {
+  b = raw(files, clock, path, 0, 1024)
+  out = none()
+  if b.textAt(512, 8) == "EFI PART" {
+    at = b.intAt(584, 8)
+    n = b.intAt(592, 4)
+    size = b.intAt(596, 4)
+    if size < 128 || size > 4096 || n > 128 || at < 1 {
+      fail("fat: the disk's list of partitions makes no sense")
+    }
+    t = raw(files, clock, path, at * 512, n * size)
+    for k in 0..n {
+      used = false
+      for i in 0..16 {
+        if t.at(k * size + i) != 0 {
+          used = true
+        }
+      }
+      if used {
+        out.push(t.intAt(k * size + 32, 8) * 512)
+      }
+    }
+  } else if b.at(510) == 85 && b.at(511) == 170 {
+    for k in 0..4 {
+      e = 446 + 16 * k
+      if b.at(e + 4) != 0 && b.intAt(e + 12, 4) != 0 {
+        out.push(b.intAt(e + 8, 4) * 512)
+      }
+    }
+  }
+  out
+}
+
+openDisk(files : Files, clock : Clock, path : Str, part : Int) : Disk !IO {
+  if !files.exists(path) {
+    fail("fat: cannot open " + path)
+  }
+  list = starts(files, clock, path)
+  start = 0 - 1
+  if part > 0 {
+    if part > list.length {
+      fail("fat: the disk has no such partition")
+    }
+    start = list.at(part - 1)
+  } else if isFat(raw(files, clock, path, 0, 512)) {
+    start = 0
+  } else {
+    for s in list {
+      if start < 0 && isFat(raw(files, clock, path, s, 512)) {
+        start = s
+      }
+    }
+    if start < 0 {
+      fail("fat: no FAT file system on the disk (exFAT and NTFS are not read)")
+    }
+  }
+  b = raw(files, clock, path, start, 512)
+  if !isFat(b) {
+    fail("fat: that partition holds no FAT file system")
+  }
+  bps = b.intAt(11, 2)
+  cbytes = b.at(13) * bps
+  reserved = b.intAt(14, 2)
+  rootn = b.intAt(17, 2)
+  fatsz = b.intAt(22, 2)
+  if fatsz == 0 {
+    fatsz = b.intAt(36, 4)
+  }
+  total = b.intAt(19, 2)
+  if total == 0 {
+    total = b.intAt(32, 4)
+  }
+  rootbytes = (rootn * 32 + bps - 1) / bps * bps
+  rootat = (reserved + b.at(16) * fatsz) * bps
+  data = rootat + rootbytes
+  if total * bps <= data {
+    fail("fat: the FAT file system's numbers make no sense")
+  }
+  clusters = (total * bps - data) / cbytes
+  // by the rules the number of clusters says which FAT it is; a disk with no top
+  // folder of its own and no 16-bit FAT size is FAT32 however small it is
+  bits = 32
+  if rootn == 0 && b.intAt(22, 2) == 0 {
+    bits = 32
+  } else if clusters < 4085 {
+    bits = 12
+  } else if clusters < 65525 {
+    bits = 16
+  }
+  root = rootat
+  if bits == 32 {
+    root = b.intAt(44, 4)
+  }
+  Disk(path = path, start = start, bps = bps, cbytes = cbytes, fat = reserved * bps, fatlen = fatsz * bps, data = data, root = root, rootn = rootn, bits = bits, clusters = clusters, whas = false, wat = 0, wbuf = b)
+}
+
+// fatInt: the number in n bytes of the FAT from place off. The FAT is read 8 KiB at a
+// time and that part is kept, so a long file costs few reads.
+fatInt(d : Disk, files : Files, clock : Clock, off : Int, n : Int) : Int !IO {
+  if off + n > d.fatlen {
+    fail("fat: a cluster number points past the end of the FAT")
+  }
+  if !d.whas || off < d.wat || off + n > d.wat + d.wbuf.length {
+    base = off / 4096 * 4096
+    len = 8192
+    if base + len > d.fatlen {
+      len = d.fatlen - base
+    }
+    d.wbuf = raw(files, clock, d.path, d.start + d.fat + base, len)
+    d.wat = base
+    d.whas = true
+  }
+  d.wbuf.intAt(off - d.wat, n)
+}
+
+// next: the cluster after cluster c in its chain, or -1 at the chain's end.
+next(d : Disk, files : Files, clock : Clock, c : Int) : Int !IO {
+  v = 0
+  end = 268435448
+  if d.bits == 12 {
+    w = fatInt(d, files, clock, c * 3 / 2, 2)
+    v = w.bitAnd(4095)
+    if c % 2 == 1 {
+      v = w.shr(4)
+    }
+    end = 4088
+  } else if d.bits == 16 {
+    v = fatInt(d, files, clock, c * 2, 2)
+    end = 65528
+  } else {
+    v = fatInt(d, files, clock, c * 4, 4).bitAnd(268435455)
+  }
+  if v < 2 || v >= end || v >= d.clusters + 2 {
+    v = 0 - 1
+  }
+  v
+}
+
+// chain: the clusters of a file or folder, from its first one.
+chain(d : Disk, files : Files, clock : Clock, first : Int) : List[Int] !IO {
+  out = none()
+  c = first
+  while c >= 2 && c < d.clusters + 2 {
+    out.push(c)
+    if out.length > d.clusters {
+      fail("fat: a file's chain of clusters goes in a circle")
+    }
+    c = next(d, files, clock, c)
+  }
+  out
+}
+
+cluster(d : Disk, files : Files, clock : Clock, c : Int) : Bytes !IO {
+  raw(files, clock, d.path, d.start + d.data + (c - 2) * d.cbytes, d.cbytes)
+}
+
+// trimEnd is text without the spaces at its end.
+trimEnd(s : Str) : Str {
+  n = s.length
+  while n > 0 && s.at(n - 1) == " " {
+    n = n - 1
+  }
+  s.slice(0, n)
+}
+
+example trimEnd("ab  ") == "ab"
+example trimEnd(" a b") == " a b"
+
+// plain is n bytes from place at as text: a byte that is no ASCII letter becomes "_".
+plain(b : Bytes, at : Int, n : Int) : Str {
+  out = ""
+  for i in 0..n {
+    c = b.at(at + i)
+    if c < 128 && c >= 32 {
+      out = out + c.char
+    } else {
+      out = out + "_"
+    }
+  }
+  trimEnd(out).lower
+}
+
+// short: an 8.3 name as it is shown: lower case, a dot before the ending.
+short(b : Bytes, at : Int) : Str {
+  base = plain(b, at, 8)
+  ext = plain(b, at + 8, 3)
+  if ext != "" {
+    base = base + "." + ext
+  }
+  base
+}
+
+// wide is a long name from its 16-bit numbers, up to the first 0. Two numbers that
+// make one character together (an emoji) are joined.
+wide(us : List[Int]) : Str {
+  out = ""
+  i = 0
+  while i < us.length && us.at(i) != 0 {
+    u = us.at(i)
+    if u >= 55296 && u < 56320 && i + 1 < us.length && us.at(i + 1) >= 56320 && us.at(i + 1) < 57344 {
+      u = 65536 + (u - 55296) * 1024 + (us.at(i + 1) - 56320)
+      i = i + 1
+    } else if u >= 55296 && u < 57344 {
+      u = 65533
+    }
+    out = out + u.char
+    i = i + 1
+  }
+  out
+}
+
+example wide([97, 98, 0, 65535]) == "ab"
+example wide([55357, 56832]) == 128512.char
+
+// list: the names in a folder. first = 0 is the top folder.
+list(d : Disk, files : Files, clock : Clock, first : Int) : List[Entry] !IO {
+  out : List[Entry] = []
+  places = none()
+  size = d.cbytes
+  if first == 0 && d.bits != 32 {
+    places.push(d.start + d.root)
+    size = d.rootn * 32
+    if size < d.bps {
+      size = d.bps
+    }
+  } else {
+    from = first
+    if first == 0 {
+      from = d.root
+    }
+    for c in chain(d, files, clock, from) {
+      places.push(d.start + d.data + (c - 2) * d.cbytes)
+    }
+    if places.length * size > 67108864 {
+      fail("fat: a folder is larger than 64 MiB")
+    }
+  }
+  long = none()
+  done = false
+  for place in places {
+    if !done {
+      b = raw(files, clock, d.path, place, size)
+      k = 0
+      while k + 32 <= b.length && !done {
+        head = b.at(k)
+        attr = b.at(k + 11)
+        if head == 0 {
+          done = true
+        } else if head == 229 {
+          long = none()
+        } else if attr == 15 {
+          // a piece of a long name: they come last piece first
+          piece = none()
+          for at in [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30] {
+            piece.push(b.intAt(k + at, 2))
+          }
+          if head.bitAnd(64) == 0 {
+            for u in long {
+              piece.push(u)
+            }
+          }
+          long = piece
+        } else if attr.bitAnd(8) != 0 {
+          long = none()
+        } else {
+          name = short(b, k)
+          if long.length > 0 {
+            name = wide(long)
+          }
+          long = none()
+          if name != "." && name != ".." && name != "" && !name.contains("/") {
+            hi = 0
+            if d.bits == 32 {
+              hi = b.intAt(k + 20, 2).shl(16)
+            }
+            out.push(Entry(name = name, dir = attr.bitAnd(16) != 0, first = hi.bitOr(b.intAt(k + 26, 2)), size = b.intAt(k + 28, 4)))
+          }
+        }
+        k = k + 32
+      }
+    }
+  }
+  out
+}
+
+// find: the entry at a path. The top folder is the entry with no name.
+find(d : Disk, files : Files, clock : Clock, path : Str) : Entry !IO {
+  at = Entry(name = "", dir = true, first = 0, size = 0)
+  for part in path.split("/") {
+    if part != "" {
+      if !at.dir {
+        fail("fat: " + path + ": not a folder on the way")
+      }
+      want = part.lower
+      found = false
+      for e in list(d, files, clock, at.first) {
+        if !found && e.name.lower == want {
+          at = e
+          found = true
+        }
+      }
+      if !found {
+        fail("fat: " + path + ": no such file or folder")
+      }
+    }
+  }
+  at
+}
+
+// copy adds the bytes of a file to the end of the file to.
+copy(d : Disk, files : Files, clock : Clock, e : Entry, to : Str) !IO {
+  left = e.size
+  for c in chain(d, files, clock, e.first) {
+    if left > 0 {
+      b = cluster(d, files, clock, c)
+      if left < b.length {
+        b = b.slice(0, left)
+      }
+      files.appendBytes(to, b)
+      left = left - b.length
+    }
+  }
+  if left != 0 {
+    fail("fat: " + e.name + ": the file is cut short on the disk")
+  }
+}
+
+// get copies a file, or a folder and all in it, to the path to.
+get(d : Disk, files : Files, clock : Clock, programs : Programs, e : Entry, to : Str) !IO {
+  if e.dir {
+    programs.run("mkdir", ["-p", to])
+    for k in list(d, files, clock, e.first) {
+      get(d, files, clock, programs, k, to + "/" + k.name)
+    }
+  } else {
+    files.writeBytes(to, none())
+    copy(d, files, clock, e, to)
+  }
+}
+
+// line is one line of ls: the size in 10 places, then the name.
+line(size : Str, name : Str) : Str {
+  size.padLeft(10) + "  " + name
+}
+
+example line("12", "a.txt") == "        12  a.txt"
+
+main(sys) {
+  o = opts.parse(sys.args, "", "d p")
+  what = ""
+  if o.bad == "" && o.rest.length > 0 {
+    what = o.rest.at(0)
+  }
+  path = "/"
+  if o.rest.length > 1 {
+    path = o.rest.at(1)
+  }
+  part = opts.get(o, "p", "0")
+  if !part.isInt {
+    fail("fat: -p wants a number")
+  }
+  n = o.rest.length
+  if !(what == "ls" || (what == "cat" && n == 2) || (what == "get" && n >= 2)) {
+    sys.screen.error("fat ls [FOLDER] | fat cat FILE | fat get FILE-OR-FOLDER [TO]   (-d DISK, -p PARTITION)")
+    exit(2)
+  }
+  d = openDisk(sys.files, sys.clock, opts.get(o, "d", "/dev/stick"), part.toInt)
+  e = find(d, sys.files, sys.clock, path)
+  if what == "ls" {
+    if !e.dir {
+      sys.screen.print(line(e.size.toStr, e.name))
+    } else {
+      all = list(d, sys.files, sys.clock, e.first)
+      keys : List[Str] = []
+      for i in 0..all.length {
+        keys.push(all.at(i).name.lower + 1.char + i.toStr)
+      }
+      for key in keys.sort {
+        k = all.at(key.split(1.char).at(1).toInt)
+        if k.dir {
+          sys.screen.print(line("", k.name + "/"))
+        } else {
+          sys.screen.print(line(k.size.toStr, k.name))
+        }
+      }
+    }
+  } else if what == "cat" {
+    if e.dir {
+      fail("fat: " + path + ": a folder (ls lists it)")
+    }
+    copy(d, sys.files, sys.clock, e, "/dev/fd/1")
+  } else {
+    if e.name == "" {
+      e.name = "stick"
+    }
+    to = e.name
+    if n > 2 {
+      to = o.rest.at(2)
+    }
+    if sys.files.exists(to + "/") {
+      to = to + "/" + e.name
+    }
+    get(d, sys.files, sys.clock, sys.programs, e, to)
+  }
+}

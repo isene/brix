@@ -1,0 +1,442 @@
+// ext4: read the files of a Linux disk, without mounting it and without writing to it.
+//
+//   ext4 ls /home            the names in a folder
+//   ext4 cat /etc/hostname   a file, to the screen or a pipe
+//   ext4 get /home/x here    copy a file or a whole folder to here
+//
+// The disk is /dev/nvme (the nvme brick), or the file named after -d. The first
+// partition that holds ext4 is read; -p N picks partition N. Nothing is ever written
+// to the disk, and the journal is not replayed: after an unclean Linux shutdown the
+// newest changes may be missing, and ext4 says so.
+reads "/", "./", "../"
+writes "/", "./", "../"
+runs "mkdir"
+uses "opts"
+
+// What ext4 says about itself. start is where the partition begins, in bytes.
+// zeros is 64 KiB of zeros, for the parts of a file that were never written.
+Disk = type {
+  path : Str
+  start : Int
+  bs : Int
+  ipg : Int
+  isize : Int
+  dsize : Int
+  first : Int
+  zeros : List[Int]
+}
+
+// A file or folder as the disk has it: block is its 60 bytes of block map.
+Inode = type { mode : Int, size : Int, flags : Int, block : Bytes }
+
+// len blocks of a file from its block number block are on the disk from block disk.
+// disk = 0 is a part that was never written: it reads as zeros.
+Span = type { block : Int, len : Int, disk : Int }
+
+// n bytes of a file, on the disk from byte at. at = -1 is n zeros.
+Piece = type { at : Int, n : Int }
+
+// One name in a folder. kind: 1 file, 2 folder, 7 link.
+Name = type { name : Str, ino : Int, kind : Int }
+
+Count = type { files : Int, bytes : Int }
+
+least(a : Int, b : Int) : Int {
+  r = a
+  if b < a {
+    r = b
+  }
+  r
+}
+
+example least(3, 2) == 2
+
+// raw is n bytes of the disk from place at. The disk gives whole sectors only, 64 KiB
+// at most, and nothing while a save has it: then the same bytes are asked for again.
+raw(files : Files, clock : Clock, path : Str, at : Int, n : Int) : Bytes !IO {
+  from = at / 512 * 512
+  skip = at - from
+  want = (skip + n + 511) / 512 * 512
+  if want > 65536 {
+    fail("ext4: a part of the disk is larger than one read")
+  }
+  b = files.readBytesAt(path, from, want)
+  tries = 0
+  while b.length < want && tries < 500 {
+    clock.sleep(10)
+    b = files.readBytesAt(path, from, want)
+    tries = tries + 1
+  }
+  if b.length < want {
+    fail("ext4: the disk cannot be read there")
+  }
+  if skip != 0 || n != want {
+    b = b.slice(skip, skip + n)
+  }
+  b
+}
+
+read(d : Disk, files : Files, clock : Clock, at : Int, n : Int) : Bytes !IO {
+  raw(files, clock, d.path, d.start + at, n)
+}
+
+inode(d : Disk, files : Files, clock : Clock, n : Int) : Inode !IO {
+  group = (n - 1) / d.ipg
+  g = read(d, files, clock, (d.first + 1) * d.bs + group * d.dsize, d.dsize)
+  table = g.intAt(8, 4)
+  if d.dsize >= 64 {
+    table = table.bitOr(g.intAt(40, 4).shl(32))
+  }
+  i = read(d, files, clock, table * d.bs + (n - 1) % d.ipg * d.isize, 128)
+  Inode(mode = i.intAt(0, 2), size = i.intAt(4, 4).bitOr(i.intAt(108, 4).shl(32)), flags = i.intAt(32, 4), block = i.slice(40, 100))
+}
+
+// spans adds where the file's blocks are to out, in the file's order. node is the block
+// map in the inode, or a block of the map's tree.
+spans(d : Disk, files : Files, clock : Clock, node : Bytes, out : List[Span]) !IO {
+  if node.intAt(0, 2) != 62218 {
+    fail("ext4: a file's block map is broken")
+  }
+  count = node.intAt(2, 2)
+  depth = node.intAt(6, 2)
+  if 12 + count * 12 > node.length {
+    fail("ext4: a file's block map is broken")
+  }
+  for k in 0..count {
+    e = 12 + k * 12
+    if depth == 0 {
+      len = node.intAt(e + 4, 2)
+      disk = node.intAt(e + 8, 4).bitOr(node.intAt(e + 6, 2).shl(32))
+      if len > 32768 {
+        out.push(Span(block = node.intAt(e, 4), len = len - 32768, disk = 0))
+      } else {
+        out.push(Span(block = node.intAt(e, 4), len = len, disk = disk))
+      }
+    } else {
+      below = node.intAt(e + 4, 4).bitOr(node.intAt(e + 8, 2).shl(32))
+      spans(d, files, clock, read(d, files, clock, below * d.bs, d.bs), out)
+    }
+  }
+}
+
+// hole adds zeros to out from byte done of the file up to byte to, and gives to.
+hole(out : List[Piece], done : Int, to : Int) : Int {
+  at = done
+  while at < to {
+    n = least(to - at, 65536)
+    out.push(Piece(at = 0 - 1, n = n))
+    at = at + n
+  }
+  at
+}
+
+// inside: is the file's content in its inode? True for a small file that ext4 keeps
+// there, and for a short link's text.
+inside(i : Inode) : Bool {
+  kept = i.flags.bitAnd(268435456) != 0
+  if !kept && i.flags.bitAnd(524288) == 0 {
+    if i.mode.shr(12) == 10 && i.size < 60 {
+      kept = true
+    } else {
+      fail("ext4: this file is stored the old ext2 way, which ext4 does not read")
+    }
+  }
+  kept
+}
+
+// pieces: the whole file as pieces of 64 KiB at most, in order.
+pieces(d : Disk, files : Files, clock : Clock, i : Inode) : List[Piece] !IO {
+  out : List[Piece] = []
+  all : List[Span] = []
+  spans(d, files, clock, i.block, all)
+  done = 0
+  for s in all {
+    done = hole(out, done, least(s.block * d.bs, i.size))
+    at = s.disk * d.bs
+    left = s.len * d.bs
+    while left > 0 && done < i.size {
+      n = least(least(left, i.size - done), 65536)
+      if s.disk == 0 {
+        out.push(Piece(at = 0 - 1, n = n))
+      } else {
+        out.push(Piece(at = at, n = n))
+      }
+      at = at + n
+      left = left - n
+      done = done + n
+    }
+  }
+  hole(out, done, i.size)
+  out
+}
+
+// send adds the file's bytes to the end of the file to.
+send(d : Disk, files : Files, clock : Clock, i : Inode, to : Str) !IO {
+  if inside(i) {
+    files.appendBytes(to, i.block.slice(0, least(i.size, 60)))
+  } else {
+    for p in pieces(d, files, clock, i) {
+      if p.at >= 0 {
+        files.appendBytes(to, read(d, files, clock, p.at, p.n))
+      } else if p.n == 65536 {
+        files.appendBytes(to, d.zeros)
+      } else {
+        files.appendBytes(to, d.zeros.slice(0, p.n))
+      }
+    }
+  }
+}
+
+// entries adds the names in b, a part of a folder, to out.
+entries(b : Bytes, out : List[Name]) {
+  at = 0
+  while at + 8 <= b.length {
+    ino = b.intAt(at, 4)
+    rec = b.intAt(at + 4, 2)
+    len = b.at(at + 6)
+    if rec < 8 {
+      at = b.length
+    } else {
+      if ino != 0 && len > 0 && at + 8 + len <= b.length && b.at(at + 7) != 222 {
+        name = b.textAt(at + 8, len)
+        if name != "." && name != ".." {
+          out.push(Name(name = name, ino = ino, kind = b.at(at + 7)))
+        }
+      }
+      at = at + rec
+    }
+  }
+}
+
+// names: what a folder holds, sorted by name.
+names(d : Disk, files : Files, clock : Clock, i : Inode) : List[Name] !IO {
+  all : List[Name] = []
+  if inside(i) {
+    entries(i.block.slice(0, least(i.size, 60)), all)
+  } else {
+    for p in pieces(d, files, clock, i) {
+      if p.at >= 0 {
+        entries(read(d, files, clock, p.at, p.n), all)
+      }
+    }
+  }
+  keys : List[Str] = []
+  for k in 0..all.length {
+    keys.push(all.at(k).name + 1.char + k.toStr)
+  }
+  out : List[Name] = []
+  for key in keys.sort {
+    out.push(all.at(key.split(1.char).at(1).toInt))
+  }
+  out
+}
+
+// linkText: where a link points.
+linkText(d : Disk, files : Files, clock : Clock, i : Inode) : Str !IO {
+  text = ""
+  if inside(i) {
+    text = i.block.textAt(0, least(i.size, 60))
+  } else {
+    for p in pieces(d, files, clock, i) {
+      if p.at >= 0 {
+        text = text + read(d, files, clock, p.at, p.n).textAt(0, p.n)
+      }
+    }
+  }
+  text
+}
+
+// backwards adds the parts of a path to parts, the last part first, so that the
+// first part is taken off the end first.
+backwards(parts : List[Str], path : Str) {
+  ps = path.split("/")
+  k = ps.length - 1
+  while k >= 0 {
+    parts.push(ps.at(k))
+    k = k - 1
+  }
+}
+
+// find: the inode a path names. Links are followed, 20 at most.
+find(d : Disk, files : Files, clock : Clock, path : Str) : Int !IO {
+  trail = [2]
+  parts : List[Str] = []
+  backwards(parts, path)
+  links = 0
+  while parts.length > 0 {
+    part = parts.remove(parts.length - 1)
+    if part == ".." {
+      if trail.length > 1 {
+        trail.remove(trail.length - 1)
+      }
+    } else if part != "" && part != "." {
+      dir = inode(d, files, clock, trail.at(trail.length - 1))
+      if dir.mode.shr(12) != 4 {
+        fail("ext4: " + path + ": a part of that path is no folder")
+      }
+      ino = 0
+      for e in names(d, files, clock, dir) {
+        if e.name == part {
+          ino = e.ino
+        }
+      }
+      if ino == 0 {
+        fail("ext4: " + path + ": no such file or folder")
+      }
+      i = inode(d, files, clock, ino)
+      if i.mode.shr(12) != 10 {
+        trail.push(ino)
+      } else {
+        links = links + 1
+        if links > 20 {
+          fail("ext4: " + path + ": too many links in a row")
+        }
+        target = linkText(d, files, clock, i)
+        if target.startsWith("/") {
+          trail = [2]
+        }
+        backwards(parts, target)
+      }
+    }
+  }
+  trail.at(trail.length - 1)
+}
+
+// get: copy a file or a folder with all in it to the path to. Links are skipped.
+get(d : Disk, files : Files, clock : Clock, programs : Programs, ino : Int, to : Str, count : Count) !IO {
+  i = inode(d, files, clock, ino)
+  kind = i.mode.shr(12)
+  if kind == 4 {
+    programs.run("mkdir", ["-p", to])
+    for e in names(d, files, clock, i) {
+      get(d, files, clock, programs, e.ino, to + "/" + e.name, count)
+    }
+  } else if kind == 8 {
+    none : List[Int] = []
+    files.writeBytes(to, none)
+    send(d, files, clock, i, to)
+    count.files = count.files + 1
+    count.bytes = count.bytes + i.size
+  }
+}
+
+// openDisk: find the partition and read what ext4 says about itself.
+openDisk(files : Files, clock : Clock, path : Str, pick : Int, out : Screen) : Disk !IO {
+  if !files.exists(path) {
+    fail("ext4: " + path + " cannot be opened")
+  }
+  starts = [0]
+  head = raw(files, clock, path, 512, 512)
+  if head.textAt(0, 8) == "EFI PART" {
+    n = least(head.intAt(80, 4), 128)
+    size = head.intAt(84, 4)
+    if size < 128 || size > 512 {
+      fail("ext4: the disk's list of partitions makes no sense")
+    }
+    table = raw(files, clock, path, head.intAt(72, 8) * 512, n * size)
+    found : List[Int] = []
+    for k in 0..n {
+      found.push(table.intAt(k * size + 32, 8) * 512)
+    }
+    starts = found
+  }
+  zeros : List[Int] = []
+  for k in 0..65536 {
+    zeros.push(0)
+  }
+  d = Disk(path = path, start = 0 - 1, bs = 0, ipg = 0, isize = 0, dsize = 0, first = 0, zeros = zeros)
+  for k in 0..starts.length {
+    start = starts.at(k)
+    skip = (start == 0 && starts.length > 1) || (pick != 0 && pick != k + 1)
+    if d.start < 0 && !skip {
+      sb = raw(files, clock, path, start + 1024, 1024)
+      if sb.intAt(56, 2) == 61267 {
+        incompat = sb.intAt(96, 4)
+        if incompat.bitAnd(4) != 0 {
+          out.error("ext4: Linux did not shut down cleanly: its newest changes may be missing")
+        }
+        if incompat.bitAnd(157382) != incompat {
+          fail("ext4: this ext4 has a feature ext4 does not read (ciphered or packed files)")
+        }
+        d.start = start
+        d.bs = 1024.shl(sb.intAt(24, 4))
+        d.ipg = sb.intAt(40, 4)
+        d.isize = sb.intAt(88, 2)
+        d.dsize = 32
+        if incompat.bitAnd(128) != 0 && sb.intAt(254, 2) > 32 {
+          d.dsize = sb.intAt(254, 2)
+        }
+        d.first = sb.intAt(20, 4)
+      }
+    }
+  }
+  if d.start < 0 {
+    fail("ext4: no ext4 found on the disk")
+  }
+  d
+}
+
+// lastPart is the last part of a path: "c" for "a/b/c/", "" for "/".
+lastPart(path : Str) : Str {
+  out = ""
+  for p in path.split("/") {
+    if p != "" {
+      out = p
+    }
+  }
+  out
+}
+
+example lastPart("a/b/c/") == "c"
+example lastPart("/") == ""
+
+main(sys) {
+  o = opts.parse(sys.args, "", "d p")
+  what = ""
+  if o.bad == "" && o.rest.length >= 2 {
+    what = o.rest.at(0)
+  }
+  if what != "ls" && what != "cat" && what != "get" {
+    fail("ext4: usage: ext4 [-d DISK] [-p PARTITION] ls FOLDER | cat FILE | get PATH [TO]")
+  }
+  pick = 0
+  if opts.get(o, "p", "0").isInt {
+    pick = opts.get(o, "p", "0").toInt
+  }
+  path = o.rest.at(1)
+  d = openDisk(sys.files, sys.clock, opts.get(o, "d", "/dev/nvme"), pick, sys.screen)
+  ino = find(d, sys.files, sys.clock, path)
+  i = inode(d, sys.files, sys.clock, ino)
+  kind = i.mode.shr(12)
+  if what == "ls" {
+    if kind != 4 {
+      sys.screen.print(path)
+    } else {
+      for e in names(d, sys.files, sys.clock, i) {
+        mark = ""
+        if e.kind == 2 {
+          mark = "/"
+        } else if e.kind == 7 {
+          mark = "@"
+        }
+        sys.screen.print(e.name + mark)
+      }
+    }
+  } else if what == "cat" {
+    if kind != 8 {
+      fail("ext4: " + path + ": no plain file")
+    }
+    send(d, sys.files, sys.clock, i, "/dev/fd/1")
+  } else {
+    to = lastPart(path)
+    if to == "" {
+      to = "root"
+    }
+    if o.rest.length > 2 {
+      to = o.rest.at(2)
+    }
+    count = Count(files = 0, bytes = 0)
+    get(d, sys.files, sys.clock, sys.programs, ino, to, count)
+    sys.screen.print(count.files.toStr + " files, " + count.bytes.toStr + " bytes, to " + to)
+  }
+}
