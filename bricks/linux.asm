@@ -3681,6 +3681,7 @@ lx_wipe:
         mov rax, rsi            ; its owner holds no memory now
         call lx_pdowner
         mov dword [rcx + P_HELD], 0
+        call ho_none
         mov rax, cr3
         mov cr3, rax
         mov qword [rdi + P_BRK], 0
@@ -3767,7 +3768,8 @@ lx_mfixed:
         cmp [rcx + P_BRK], r11
         jae .in
         mov [rcx + P_BRK], r11  ; later mmaps go past it
-.in:    call lx_clear           ; zeroed, as mmap gives it
+.in:    call ho_cut             ; a hole there is one no more
+        call lx_clear           ; zeroed, as mmap gives it
         test r10d, 0x20         ; MAP_ANONYMOUS: done
         jnz .r
         mov edi, r8d
@@ -3796,6 +3798,10 @@ lx_mfixed:
 ; comes as it is touched.
 lx_take:
         call lx_owner           ; threads share one break
+        mov edi, 0xFFF
+        call ho_get             ; room a munmap gave back comes first
+        test rax, rax
+        jnz .hr
         mov rax, [rcx + P_BRK]
         mov rdx, LX_STK
         cmp rsi, rdx            ; more than a program's room: the sum below would wrap
@@ -3804,12 +3810,228 @@ lx_take:
         cmp rdi, rdx
         ja .no
         mov [rcx + P_BRK], rdi
-        ret
+.hr:    ret
 .no:    mov rax, -12            ; ENOMEM
         ret
 
+; ---- Holes: room a program gave back with munmap, for mmap to hand out again ----
+; mmap hands out room upward from P_BRK. Without this list only the top room came back,
+; so a program that maps and unmaps for hours (a browser playing video) ran out of its
+; 64 GiB of addresses. Each program that owns memory has HO_N holes: start and end, a
+; start of 0 for none. Holes that touch are joined; one that ends at P_BRK lowers it.
+HO_N     equ 64
+HO_SZ    equ HO_N * 16          ; 1024: ho_tab shifts by 10
+
+; ho_tab: rcx = a program. rdx = the holes of the memory it runs in. Changes rax.
+ho_tab: mov rax, [rcx + P_PD]
+        lea rdx, [lx_pds]
+        sub rax, rdx
+        shr rax, 12
+        shl rax, 10
+        lea rdx, [lx_holes]
+        add rdx, rax
+        ret
+
+; ho_none: rcx = a program whose memory starts anew: no holes. Changes rax rdx.
+ho_none:
+        push rdi
+        push rcx
+        call ho_tab
+        mov rdi, rdx
+        mov ecx, HO_SZ / 8
+        xor eax, eax
+        cld
+        rep stosq
+        pop rcx
+        pop rdi
+        ret
+
+; ho_copy: fork: rbx, the child, gets the holes of rcx. Changes rax rdx.
+ho_copy:
+        push rsi
+        push rdi
+        push rcx
+        call ho_tab
+        mov rsi, rdx
+        mov rcx, rbx
+        call ho_tab
+        mov rdi, rdx
+        mov ecx, HO_SZ / 8
+        cld
+        rep movsq
+        pop rcx
+        pop rdi
+        pop rsi
+        ret
+
+; ho_cut: rcx = a program, rdi to r11 = room now in use: no hole may cover it. A hole
+; cut in two needs a second place; with none free its upper part is lost. Changes rax rdx.
+ho_cut: push rbx
+        push r8
+        push r9
+        push r10
+        call ho_tab
+        mov rbx, rdx
+        xor r10d, r10d
+.e:     mov r8, [rbx + r10]
+        test r8, r8
+        jz .n
+        mov r9, [rbx + r10 + 8]
+        cmp r9, rdi
+        jbe .n
+        cmp r8, r11
+        jae .n
+        cmp r8, rdi
+        jae .low
+        mov [rbx + r10 + 8], rdi        ; its lower part stays
+        cmp r9, r11
+        jbe .n
+        xor eax, eax                    ; and its upper part, in a place of its own
+.f:     cmp qword [rbx + rax], 0
+        je .put
+        add eax, 16
+        cmp eax, HO_SZ
+        jb .f
+        jmp .n
+.put:   mov [rbx + rax], r11
+        mov [rbx + rax + 8], r9
+        jmp .n
+.low:   cmp r9, r11
+        jbe .all
+        mov [rbx + r10], r11            ; only its upper part stays
+        jmp .n
+.all:   mov qword [rbx + r10], 0
+.n:     add r10d, 16
+        cmp r10d, HO_SZ
+        jb .e
+        pop r10
+        pop r9
+        pop r8
+        pop rbx
+        ret
+
+; ho_add: rcx = a program, rdi = room it gave back, rsi = its length, zeroed already.
+; Room past P_BRK was never mmap's. With no place free the smallest hole is lost.
+; Changes rax rdx.
+ho_add: push rbx
+        push r8
+        push r9
+        push r10
+        push r11
+        push rdi
+        lea r11, [rdi + rsi]
+        cmp r11, [rcx + P_BRK]
+        ja .r
+        cmp rdi, r11
+        jae .r
+        call ho_cut             ; given back twice: counted once
+        call ho_tab
+        mov rbx, rdx
+        xor r10d, r10d
+.m:     mov r8, [rbx + r10]
+        test r8, r8
+        jz .mn
+        mov r9, [rbx + r10 + 8]
+        cmp r9, rdi
+        jne .m2
+        mov rdi, r8             ; it joins the hole below it
+        mov qword [rbx + r10], 0
+        jmp .mn
+.m2:    cmp r8, r11
+        jne .mn
+        mov r11, r9             ; and the one above
+        mov qword [rbx + r10], 0
+.mn:    add r10d, 16
+        cmp r10d, HO_SZ
+        jb .m
+        cmp r11, [rcx + P_BRK]
+        jne .ins
+        mov [rcx + P_BRK], rdi  ; the top room: mmap starts lower again
+        jmp .r
+.ins:   xor r10d, r10d
+        mov r9, -1              ; the smallest hole's length, r8d = its place
+        xor r8d, r8d
+.i:     mov rax, [rbx + r10]
+        test rax, rax
+        jz .put
+        mov rdx, [rbx + r10 + 8]
+        sub rdx, rax
+        cmp rdx, r9
+        jae .in
+        mov r9, rdx
+        mov r8d, r10d
+.in:    add r10d, 16
+        cmp r10d, HO_SZ
+        jb .i
+        mov rax, r11
+        sub rax, rdi
+        cmp rax, r9
+        jbe .r
+        mov r10d, r8d
+.put:   mov [rbx + r10], rdi
+        mov [rbx + r10 + 8], r11
+.r:     pop rdi
+        pop r11
+        pop r10
+        pop r9
+        pop r8
+        pop rbx
+        ret
+
+; ho_get: rcx = a program, rsi = a length in whole pages, rdi = 0xFFF, or 0x1FFFFF for
+; room that starts on a 2 MiB line. rax = room from the smallest hole that fits, or 0.
+; Changes rdx.
+ho_get: push rbx
+        push r8
+        push r9
+        push r10
+        push r11
+        push r12
+        push r13
+        call ho_tab
+        mov rbx, rdx
+        xor r10d, r10d
+        mov r12, -1             ; the best hole's length
+        xor r13d, r13d          ; and where the room would start in it
+.e:     mov r8, [rbx + r10]
+        test r8, r8
+        jz .n
+        mov r9, [rbx + r10 + 8]
+        lea rax, [r8 + rdi]
+        mov rdx, rdi
+        not rdx
+        and rax, rdx
+        lea rdx, [rax + rsi]
+        cmp rdx, r9
+        ja .n
+        mov rdx, r9
+        sub rdx, r8
+        cmp rdx, r12
+        jae .n
+        mov r12, rdx
+        mov r13, rax
+.n:     add r10d, 16
+        cmp r10d, HO_SZ
+        jb .e
+        test r13, r13
+        jz .r
+        push rdi
+        mov rdi, r13
+        lea r11, [r13 + rsi]
+        call ho_cut
+        pop rdi
+.r:     mov rax, r13
+        pop r13
+        pop r12
+        pop r11
+        pop r10
+        pop r9
+        pop r8
+        pop rbx
+        ret
+
 lx_munmap:                      ; munmap(addr, n): whole 2 MiB pieces go back to the
-        lea rsi, [rsi + 0xFFF]  ; machine, and the last room handed out comes back to mmap
+        lea rsi, [rsi + 0xFFF]  ; machine, and mmap hands the room out again (ho_add)
         and rsi, -0x1000
         cmp rdi, LX_VIRT
         jb lx_zero
@@ -3823,9 +4045,11 @@ lx_munmap:                      ; munmap(addr, n): whole 2 MiB pieces go back to
         call lx_owner
         lea rax, [rdi + rsi]
         cmp rax, [rcx + P_BRK]
-        jne lx_zero
-        mov [rcx + P_BRK], rdi
+        ja lx_zero              ; past what mmap handed out
+        push rcx
         call lx_clear           ; zeroed again, as the next mmap expects it
+        pop rcx
+        call ho_add             ; a hole, or the top room: mmap hands it out again
         jmp lx_zero
 
 ; lx_mremap: mremap(old, old n, new n, flags, new address). Memory moves by a copy to
@@ -3842,6 +4066,7 @@ lx_mremap:
         lea rdx, [rdx + 0xFFF]
         and rdx, -0x1000
         jz lx_einval
+        mov [lx_mrf], r10d
         test r10d, 2 | 4        ; MREMAP_FIXED, MREMAP_DONTUNMAP: it moves
         jnz .move
         mov rax, rdi
@@ -3891,7 +4116,16 @@ lx_mremap:
         mov rdi, [rsp + 24]
         mov rsi, [rsp + 16]
         call lx_drop
-        pop rax
+        test byte [lx_mrf], 4   ; MREMAP_DONTUNMAP: the old room stays the program's
+        jnz .kept
+        test edi, 0xFFF
+        jnz .kept
+        call lx_owner
+        push rcx
+        call lx_clear
+        pop rcx
+        call ho_add             ; the old room: mmap hands it out again
+.kept:  pop rax
 .r:     add rsp, 24
 .stay:  ret
 .inv:   add rsp, 24
@@ -5320,6 +5554,7 @@ lx_copy:
         cmp r13d, LX_GIB
         jb .g
         call lx_owner
+        call ho_copy
         mov rax, [rcx + P_BRK]
         mov [rbx + P_BRK], rax
         mov rax, [rcx + P_IMG]
@@ -6203,6 +6438,7 @@ lx_load:
         and r9, -0x1000
         mov rcx, [lx_cur]
         mov [rcx + P_BRK], r9   ; mmap starts past the program
+        call ho_none
         mov [rcx + P_IMG], r9
         mov r10, r14            ; copy each loadable piece into place
         call lx_place
@@ -9432,24 +9668,32 @@ lx_shmap:
 ; lx_shmo: the same for r8 = a MO_ entry, such as a picture's memory.
 lx_shmo:
         call lx_owner           ; it changes rax rcx rdx
+        lea rdx, [rsi + 0x1FFFFF]
+        and rdx, -0x200000
+        mov r11, rdx
+        shr r11, 21
+        shr r9, 21
+        add r11, r9             ; past the last piece
+        cmp r11, MO_N
+        ja .nomem
+        push rsi
+        mov rsi, rdx
+        mov edi, 0x1FFFFF
+        call ho_get             ; a hole that fits, if there is one
+        mov rdx, rsi
+        pop rsi
+        test rax, rax
+        jnz .at
         mov rax, [rcx + P_BRK]
         add rax, 0x1FFFFF
         and rax, -0x200000
-        lea rdx, [rsi + 0x1FFFFF]
-        and rdx, -0x200000
         lea rdi, [rax + rdx]
         mov r10, LX_STK
         cmp rdi, r10
         ja .nomem
-        shr rdx, 21
-        shr r9, 21
-        add rdx, r9
-        cmp rdx, MO_N
-        ja .nomem
         mov [rcx + P_BRK], rdi
-        push rax                ; where it starts
+.at:    push rax                ; where it starts
         mov rdi, rax
-        mov r11, rdx            ; past the last piece
 .p:     cmp r9, r11
         jae .done
         mov rax, [r8 + MO_PC + r9 * 8]
@@ -18376,6 +18620,7 @@ lx_uname_f:
         LXF EXE, "/bin/slots", "build/slots"    ; a test of how many programs run at once
         LXF EXE, "/bin/poll", "build/poll"      ; a test of poll on a /proc file
         LXF EXE, "/bin/excl", "build/excl"      ; a test of open with O_EXCL
+        LXF EXE, "/bin/holes", "build/holes"    ; a test of mmap after munmap (ho_add)
         LXF EXE, "/bin/alarm", "build/alarm"    ; a test of alarm and setitimer
         LXF EXE, "/bin/atcalls", "build/atcalls"        ; a test of the *at calls
         LXF EXE, "/bin/segv", "build/segv"      ; a test of a fault's signal
@@ -18726,6 +18971,7 @@ lx_ldc:         resb 1          ; the typed byte line mode works on
 lx_sdon:        resb 1          ; there is a sound card: its ROOM came
 lx_sdwait:      resb 1          ; a program waits for room in its ring
                 alignb 4
+lx_mrf:         resd 1          ; mremap's flags, kept across its calls
 lx_sdfree:      resd 1          ; buffers a writer may fill: not lent to the card
 lx_sdw:         resd 1          ; the buffer being filled
 lx_sdn:         resd 1          ; bytes in it
@@ -18753,6 +18999,7 @@ lx_bgot:        resb 1          ; and it came
         alignb 4096
 lx_hwpdpt:      resq 512        ; /dev/mem's window (lx_hwmap): one entry used
 lx_bbk:         resb LX_BOOTB   ; /dev/boot's sectors, lent to the disk
+lx_holes:       resb LX_PROCS * HO_SZ   ; each program's holes (ho_add)
 lx_pds:         resb LX_PROCS * 4096    ; each program's table of page directories
 lx_args:        resb LX_ARGS    ; dd words, dd settings, then the strings
                 resb 8192       ; a stack for execve and endings, off the program's own

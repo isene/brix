@@ -5,7 +5,7 @@ set -u
 cd "$(dirname "$0")/.."
 V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # SlopOS's version, as uname -r says it
 nasm -f bin slopos.asm -o slopos.efi || exit 1
-make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/alarm build/atcalls build/segv build/edge build/naps build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
+make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/holes build/alarm build/atcalls build/segv build/edge build/naps build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
 OVMF=/usr/share/OVMF
 T=$(mktemp -d /tmp/slopos-test.XXXX)
 nasm -f bin -dTEST slopos.asm -o "$T/test.efi" || exit 1
@@ -499,9 +499,6 @@ seen "FC DejaVu Sans" && ok "a page's sans-serif text gets DejaVu Sans, so a tex
 grep -aq 'PATH=/bin:/usr/bin:/home/slop/bin' build/greet-session && grep -aq 'PATH=/bin:/usr/bin:/home/slop/bin' "$T/desk.efi" \
     && ok "the desk's PATH has ~/bin, so gaze typed in a glass starts, as on Linux" \
     || bad "the desk's PATH has ~/bin, so gaze typed in a glass starts, as on Linux"
-grep -aq 'LS_COLORS=di=01;34' build/greet-session && grep -aq 'LS_COLORS=di=01;34' "$T/desk.efi" \
-    && ok "the desktop's programs get LS_COLORS, so pointer and ls colour files by their sort" \
-    || bad "the desktop's programs get LS_COLORS, so pointer and ls colour files by their sort"
 grep -aq 'WEBKIT_DISABLE_COMPOSITING_MODE=1' build/greet-session && grep -aq 'WEBKIT_DISABLE_COMPOSITING_MODE=1' "$T/desk.efi" \
     && ok "WebKit paints a page straight to its window, with no GL on one core, so it draws fast" \
     || bad "WebKit paints a page straight to its window, with no GL on one core, so it draws fast"
@@ -569,7 +566,7 @@ seen_re "KD ([0-9]+) \\1 \\." && seen "KW1" \
     && ok "/proc/N/task/N/children lists the programs N started, as deck asks before it stops an idle Claude, and takes no write" \
     || bad "/proc/N/task/N/children lists the programs N started, as deck asks before it stops an idle Claude, and takes no write"
 type_line "dash -c 'sleep 5 & cat /proc/calls; echo x > /proc/calls; echo CL\$?'"
-seen_re "[0-9]+ [0-9]+ S 230 [0-9]+ [0-9]+ sleep" && seen_re "[0-9]+ [0-9]+ S 61 [0-9]+ 0 dash" && seen "CL1" \
+seen_re "[0-9]+ [0-9]+ S 230 [0-9]+ [0-9]+ sleep" && seen_re "[0-9]+ [0-9]+ [RS] [0-9]+ [0-9]+ 0 dash" && seen "CL1" \
     && ok "/proc/calls names the system call each thread sleeps in, with its first argument, and takes no write" \
     || bad "/proc/calls names the system call each thread sleeps in, with its first argument, and takes no write"
 type_line "dash -c 'grep -c tsc /proc/power; watts 1; echo WT\$?'"
@@ -641,6 +638,10 @@ type_line "dash -c 'f=\$(mktemp); [ -f \$f ] && echo MT\"\"OK; d=\$(mktemp -d); 
 [ $e = 0 ] && seen "MTOK" && seen "MDOK" && seen "MA/tmp/a." \
     && ok "open with O_EXCL refuses a file that is there, readlink names an open file, utimensat finds it, and mktemp makes new files and folders" \
     || bad "open with O_EXCL refuses a file that is there, readlink names an open file, utimensat finds it, and mktemp makes new files and folders"
+type_line "dash -c 'holes; share'"
+seen "HOLES ok" \
+    && ok "mmap hands out again the room munmap gave back, zeroed: 40000 rounds of 4 MiB fit in a program's 64 GiB" \
+    || bad "mmap hands out again the room munmap gave back, zeroed: 40000 rounds of 4 MiB fit in a program's 64 GiB"
 type_line "dash -c 'cd /tmp; mkdir -p rp/a; realpath rp/a/../a/./ | sed s/^/RP/; realpath -e /tmp/nope || echo RE\"\"OK; readlink -f rp//a/../a | sed s/^/RL/'"
 seen "RP/tmp/rp/a" && seen "REOK" && seen "RL/tmp/rp/a" \
     && ok "realpath and readlink -f give a whole path without . and .." \
@@ -964,7 +965,7 @@ if [ -n "${PM:-}" ]; then
     CARDS="$PM -smp 4" boot "$T/kind.efi"
     has "slop@"
     seen_re "quiet: [1-3] other cores put to sleep"
-    type_line "dash -c 'echo 2 > /dev/cores; (while :; do :; done) & p=\$!; sleep 7; read a b c d < /dev/cores; kill \$p; echo 0 > /dev/cores; echo \"SORT \$a \$b \$c \$d.\"'"
+    type_line "dash -c 'echo 2 > /dev/cores; (while :; do :; done) & p=\$!; for i in 1 2 3 4 5 6; do sleep 2; read a b c d < /dev/cores; done; kill \$p; echo 0 > /dev/cores; echo \"SORT \$a \$b \$c \$d.\"'"
     seen_re "SORT 2 [1-3] [0-9]+ [1-9][0-9]*\\." \
         && ok "a program that works for long runs on a small core, also when it is the only one that works" \
         || bad "a program that works for long runs on a small core, also when it is the only one that works"

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.277 (2026-12-20)
+
+- Fix: a program ran out of addresses when it mapped and unmapped memory
+  for long. mmap handed out room upward only, and room given back with
+  munmap came back only when it was the top room. A browser that plays a
+  video maps and unmaps all the time, so its 64 GiB of addresses went.
+  - Each program now has a list of up to 64 holes. munmap and mremap put
+    the room they free there, zeroed, and mmap takes the smallest hole
+    that fits before it takes new room. Holes that touch are joined.
+  - This may be why a video in gaze stopped after about 50 s on the
+    laptop. That is not shown yet.
+  - Its cost: a walk over 64 entries per mmap and munmap, none while idle.
+- Change: the desktop's programs no longer get `LS_COLORS`. pointer reads
+  the palette in `~/.local/share/lscolors.sh` when the setting is not
+  there, and the push now copies that file.
+
 ## 0.0.276 (2026-12-20)
 
 - New: the desktop's programs get `LS_COLORS`, so pointer and `ls` colour

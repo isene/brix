@@ -203,6 +203,7 @@ if [[ -f ~/.glassrc ]]; then      # your fonts come along
     done < ~/.glassrc
 fi
 put ~/.barerc .barerc
+[[ -f ~/.local/share/lscolors.sh ]] && put ~/.local/share/lscolors.sh .local/share/lscolors.sh   # pointer's colours
 for f in ~/.pointer/{conf.json,state.json,lastdir,plugins/*}; do put "$f" "${f#"$HOME"/}"; done
 [[ -f ~/.deck/matrix ]] && put ~/.deck/matrix .deck/matrix     # deck's Matrix decode, if on
 tool() { [[ $1 =~ ^(xdotool|xprop|xclip|xrandr|scrot|ionice|curl|spot)$ ]] && type -P "$1" > /dev/null; }
