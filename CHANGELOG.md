@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.282 (2026-12-20)
+
+- Fixed: `cp`, `mv` and the other tools that may touch the whole disk
+  refused a path with `..` in it, so `cp ../notes.txt .` failed. Simpler
+  now lets a program whose top line names `/` use every path, and all
+  66 Simpler tools are built again with it.
+- Its cost: none while idle.
+
 ## 0.0.281 (2026-12-20)
 
 - Changed: `fat` and `ext4` are written in Simpler now, as the other
