@@ -387,6 +387,11 @@ until the deep sleep worked. Geir asked for them on 2026-12-20.
 - **A card in the SD slot at boot costs 1.2 W.** The reader's link never comes
   up, keeps trying, and the chip stays in its lightest sleep. No brick drives
   the reader. Boot with the slot empty.
+- **Never switch the card reader's link back on by hand (0.0.285).** Clearing
+  Link Disable on its sleeping port (00:1c.0) brought no link back in 1 s: the
+  reader stayed gone, the port saw no card, and the chip stopped reaching its
+  deepest sleep (PC10 0%, 3.7 W for 2.7 W). Setting Link Disable again did not
+  help. Only a restart does.
 - **Never put the USB controller that carries the boot stick to sleep from
   outside its brick.** The usb brick crashes, and files are no longer saved.
 - **A plane switched off with the pipe still running is worse than a picture.**
