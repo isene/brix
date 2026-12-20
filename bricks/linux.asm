@@ -11584,6 +11584,7 @@ HW_CALLS equ 41                 ; /proc/calls: read as a /proc text (lx_pcalls),
 HW_KIDS  equ 40                 ; /proc/N/task/N/children: read as a /proc text, never written
 HW_STORE equ 42                 ; /dev/store: the store on the laptop's own disk, an ext4 file
                                 ; system that Linux mounts too. Root reads and writes it
+HW_STICK equ 43                 ; /dev/stick: a USB stick, whole, for reading only
 HW_CORES equ 39                 ; /dev/cores: 1 lets a second core run programs; a write sets it
 HW_LOCK  equ 1 << HW_MEM | 1 << HW_MSR | 1 << HW_PORT | 1 << HW_BOOT | 1 << HW_PCI \
         | 1 << HW_BRICK         ; the files that need the right, and HW_NVME
@@ -11614,6 +11615,8 @@ lx_hwio:
         je .nvme
         cmp ecx, HW_STORE
         je .store
+        cmp ecx, HW_STICK
+        je .stick
         cmp ecx, HW_PORT
         je .port
         cmp ecx, HW_MSR
@@ -12130,6 +12133,11 @@ lx_hwio:
         jmp .took
 .store: call lx_stio
         jmp .took
+.stick: mov rax, -30            ; EROFS: a stick is only read this way
+        test r9d, r9d
+        jnz .r
+        call lx_skio
+        jmp .took
 .boot:  call lx_bootio          ; rax = the bytes, or an error
 .took:  test rax, rax
         js .r
@@ -12360,6 +12368,15 @@ lx_stio:
         cmp dword [rax + P_UID], 0
         jne lx_eperm
         mov rcx, [lx_stsize]
+        or r9d, DK_STORE << 8
+        jmp lx_dkio
+; lx_skio: /dev/stick, a USB stick through the usb brick, whole and for reading only: a
+; FAT stick is read with it. Any place and length, any user.
+lx_skio:
+        mov ecx, [lx_sksize]
+        mov r9d, DK_STICK << 8
+; lx_dkio: rcx = the disk's sectors, r9d = 1 to write, with the disk's number from bit 8.
+lx_dkio:
         test rcx, rcx
         jz lx_enodev
         shl rcx, 9              ; the store's bytes
@@ -12397,7 +12414,7 @@ lx_stio:
         lea ecx, [rax + rbp + 511]
         and ecx, -512
         mov [lx_stspan], ecx    ; and the whole sectors they lie in
-        test r15d, r15d
+        test r15b, 1
         jz .rd
         or eax, ebp
         test eax, 511
@@ -12453,16 +12470,22 @@ lx_stio:
         shr rdx, 9              ; a = the first sector
         mov r8d, [lx_stspan]
         mov byte [lx_bgot], 0
-        or esi, DK_STORE * 2
+        mov eax, r15d
+        shr eax, 8
+        lea esi, [rsi + rax * 2] ; n = the disk, and read or write
+        mov byte [lx_stwait], 1
         mov edi, DISK
         call send
         test eax, eax
-        jnz .dr
+        jz .dw
+        mov byte [lx_stwait], 0 ; ZF is off: it was not sent
+        ret
 .dw:    cmp byte [lx_bgot], 0
         jne .dg
         call lx_sleep
         jmp .dw
-.dg:    cmp dword [lx_bst], 0
+.dg:    mov byte [lx_stwait], 0
+        cmp dword [lx_bst], 0
 .dr:    ret
 
 ; lx_bask: ask the files' disk itself, past the crypt brick, and wait: eax = 0 to read,
@@ -15359,7 +15382,11 @@ lx_drive:
         mov rax, [rdi + 8]
         mov [lx_stsize], rax
         ret
-.files: cmp byte [lx_dlist], 0
+.files: cmp dword [rdi + 4], DK_STICK
+        jne .list
+        mov rax, [rdi + 8]
+        mov [lx_sksize], eax    ; /dev/stick reads it, whatever is on it
+.list:  cmp byte [lx_dlist], 0
         je lx_dback
         mov ecx, [rdi + 4]
         test ecx, ecx
@@ -15464,7 +15491,9 @@ lx_done:
         cmp dword [rdi + 8], DK_NVME    ; the laptop's own disk: /dev/nvme waits,
         je .own
         cmp dword [rdi + 8], DK_STORE   ; or /dev/store
-        jne .files
+        je .own
+        cmp byte [lx_stwait], 0 ; or /dev/stick, which has the files' disk meanwhile
+        je .files
 .own:   mov eax, [rdi + 4]
         jmp lx_bdone
 .files: cmp byte [lx_braw], 0   ; /dev/boot asked the disk itself
@@ -18792,6 +18821,7 @@ lx_sh:  LXALIAS "/bin/sh", lx_bare      ; dash instead, when the boot disk bring
         LXF EXE, "/bin/pointer", "programs/pointer"
         LXF EXE, "/bin/roam", "programs/roam"   ; Fe2O3's wifi picker, on /dev/wifi and /etc/wifi
         LXF EXE, "/bin/ext4", "programs/ext4"   ; reads a Linux disk's files from /dev/nvme
+        LXF EXE, "/bin/fat", "programs/fat"     ; reads a FAT stick's files from /dev/stick
         LXF EXE, "/bin/bareconf", "programs/bareconf"
         LXF EXE, "/bin/glassconf", "programs/glassconf"
         LXF EXE, "/bin/tileconf", "programs/tileconf"
@@ -18982,6 +19012,7 @@ lx_uname_f:
         LXDEV FT_PROC + HW_TICK * 256, "/dev/tick"
         LXDEV FT_PROC + HW_NVME * 256, "/dev/nvme"
         LXDEV FT_PROC + HW_STORE * 256, "/dev/store"
+        LXDEV FT_PROC + HW_STICK * 256, "/dev/stick"
         LXDEV FT_PROC + HW_VOL * 256, "/dev/volume"
         LXDEV FT_PROC + HW_UNLK * 256, "/dev/unlock"
         LXDEV FT_PROC + HW_LIGHT * 256, "/dev/backlight"
@@ -19292,6 +19323,9 @@ lx_bst:         resd 1          ; what the disk said to /dev/boot: 0 if it went 
 lx_braw:        resb 1          ; /dev/boot waits for a DONE, past the crypt brick
 lx_swtxt:       resb 64         ; what a read of /dev/brick gives
 lx_stsize:      resq 1          ; the store's sectors, 0 while there is none
+lx_sksize:      resd 1          ; a USB stick's sectors, 0 while none was seen
+lx_stwait:      resb 1          ; /dev/store or /dev/stick waits for the disk's DONE
+                alignb 4
 lx_stoff:       resd 1          ; /dev/store: where a step starts in its first sector
 lx_stspan:      resd 1          ; and the bytes of the whole sectors it lies in
 lx_bgot:        resb 1          ; and it came

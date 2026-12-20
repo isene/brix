@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.280 (2026-12-20)
+
+- New: a FAT USB stick can be read.
+  - `/dev/stick` is the stick the usb brick has, whole, for any user, for
+    reading only. A stick plugged in after the start is seen too.
+  - `fat ls`, `fat cat` and `fat get` list, show and copy its files and
+    folders: FAT12, FAT16 and FAT32 with long names, on a partition or
+    on the whole stick. exFAT and NTFS are not read, and `fat` says so.
+  - `fat` is in Rust, as `ext4` is: Simpler cannot read part of a file yet.
+- Its cost: none while idle.
+
 ## 0.0.279 (2026-12-20)
 
 - New: the store, a file on the laptop's Linux disk that both systems

@@ -1736,6 +1736,32 @@ keys s l o p ret; sleep 2
 lit=$(ink "$T/f.ppm" 09c84d)
 [ "$dark" = 0 ] && [ "$lit" = "$here" ] && ok "bolt locks the screen with no ciphered files, and the login's password unlocks it" \
     || bad "bolt locks the screen with no ciphered files, and the login's password unlocks it ($dark, $lit pixels)"
+# a FAT stick: `fat` reads a USB stick's FAT32 partition through /dev/stick: long names,
+# a folder in a folder, a 3 MB file. The stick is never written.
+if command -v mkfs.vfat > /dev/null; then
+    kill $Q 2>/dev/null
+    wait $Q 2>/dev/null
+    mkdir -p "$T/ft/Pictures 2026/deep" && echo hello-fat > "$T/ft/notes.txt" && echo deep > "$T/ft/Pictures 2026/deep/x.TXT" \
+        && seq 50000 > "$T/ft/Pictures 2026/A long name with spaces.txt" && head -c 3000000 /dev/urandom > "$T/ft/BIG.BIN" \
+        && truncate -s 300M "$T/fat.img" && python3 -I -c '
+import struct, sys
+f = open(sys.argv[1], "r+b"); f.seek(446)
+f.write(bytes([0, 0, 0, 0, 0x0C, 0, 0, 0]) + struct.pack("<II", 2048, 612352) + bytes(48) + b"\x55\xaa")' "$T/fat.img" \
+        && mkfs.vfat -F 32 -s 1 --offset 2048 "$T/fat.img" 306176 > /dev/null && python3 -I test/mkfat.py "$T/fat.img" "$T/ft" $((2048 * 512))
+    fsum=$(sha256sum < "$T/fat.img")
+    USB="-machine kernel-irqchip=split -drive if=none,id=fstick,format=raw,file=$T/fat.img -device qemu-xhci -device usb-storage,drive=fstick" boot "$T/bare.efi"
+    has "slop@" && type_line "dash -c 'fat ls | tr -s \" \\n\" \" +\"; echo; fat cat /notes.txt; echo FT1 \$(fat cat /big.bin | cksum); fat get \"/Pictures 2026\" /tmp/p; echo FT2 \$(cksum < \"/tmp/p/A long name with spaces.txt\") \$(cat /tmp/p/deep/x.TXT); echo x > /dev/stick; echo FT3 \$?'"
+    has "3000000 BIG.BIN+ 10 notes.txt+ Pictures 2026/+" && seen "hello-fat" && seen "FT1 $(cksum < "$T/ft/BIG.BIN")" \
+        && seen "FT2 2937936293 288894 deep" && seen "FT3 1" && sleep 1
+    kill $Q 2>/dev/null
+    wait $Q 2>/dev/null
+    [ "$fsum" = "$(sha256sum < "$T/fat.img")" ] && seen "FT3 1" \
+        && ok "fat lists a FAT32 USB stick, reads a 3 MB file byte for byte and copies a folder with long names, and the stick is not written" \
+        || bad "fat lists a FAT32 USB stick, reads a 3 MB file byte for byte and copies a folder with long names, and the stick is not written"
+    rm -f "$T/fat.img"
+else
+    echo "SKIP the FAT stick test: no mkfs.vfat"
+fi
 # FUSE: fuse2fs serves an ext4 disk picture as the folder /mnt. fuse2fs is GPL and not in
 # the repo: `apt-get download fuse2fs`, then `dpkg-deb -x` it to ~/.cache/slop-fuse/x
 F2=${FUSE2FS:-$HOME/.cache/slop-fuse/x/usr/bin/fuse2fs}
