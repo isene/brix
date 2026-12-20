@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.284 (2026-12-20)
+
+- Fixed: a YouTube video in gaze stopped after about 50 seconds.
+  - frame's list of input devices had only the two main devices. GTK
+    counts a seat's mice from the ones under them and found none, so
+    every page was told that the machine has no mouse.
+  - YouTube then stopped sending video after a minute of film. Hover
+    styles were off on every site as well.
+  - frame 0.1.67 lists a mouse and a keyboard under the main devices.
+- No test here: frame's own test counts the devices. A boot on the
+  laptop shows the video.
+- Idle cost: none.
+
 ## 0.0.283 (2026-12-20)
 
 - Fixed: the wifi brick once took bytes that were no answer for the
