@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.285 (2026-12-20)
+
+- Two more parts of the chip switch off at rest. The quiet brick now does
+  what was done by hand on 2026-12-12:
+  - The second USB controller, which no brick drives, gets its idle bit
+    before it sleeps. Sleep alone left its part of the chip on.
+  - The card reader's port switches its link off once the reader sleeps.
+    The reader is gone until a restart; no brick drives it.
+- Each logs one line at start: "quiet: a USB controller no brick drives is
+  idle" and "quiet: the card reader's port switched its link off".
+- No test here: QEMU has neither part. The laptop's boot log and the chip's
+  list of awake parts (XHCI, SPA and RSVD46 before) show it.
+- Idle cost: none; both steps run once, at the first start.
+
 ## 0.0.284 (2026-12-20)
 
 - Fixed: a YouTube video in gaze stopped after about 50 seconds.

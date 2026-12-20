@@ -36,6 +36,7 @@ Each line is one step, with the version that brought it.
 | 0.0.192 | The screen asks for the memory speed it needs | 5.9 W became 5.3 W |
 | 0.0.194 | The panel shows a still picture itself (self refresh) | 5.6 W became 4.6 W |
 | 0.0.222 | The wifi radio sleeps between a network's beacons | 3.20 W became 2.90 W |
+| 0.0.285 | The second USB controller's idle bit; the card reader's port switches its link off | measured after boot |
 
 ### Watermarks (0.0.168)
 
@@ -362,17 +363,22 @@ The log says "usb: disk gone", and saving goes on to the laptop's own disk.
 Until SlopOS boots from that disk (the GRUB entry), pull the stick once the
 desktop is up.
 
-## Found by hand, not in code yet
+## Two more parts of the chip off (0.0.285)
 
-These let more parts of the chip switch off. Together they saved under 0.2 W,
-so they wait until the deep sleep works, which needs them.
+Found by hand on 2026-12-12, when together they saved under 0.2 W. They waited
+until the deep sleep worked. Geir asked for them on 2026-12-20.
 
 - **Second USB controller (00:14.0).** Sleep (D3hot) alone never switches it
   off. Setting its idle bit does: bit 2 of the register at 0x80AC in its first
-  memory range. The config word at 0x9C points to that register.
+  memory range. The config word at 0x9C points to that register. The quiet
+  brick sets it while the card is still awake and halted, then lets it sleep.
 - **Card reader's port (00:1c.0).** Its part of the chip switches off once the
   port's Link Disable bit is set (Link Control, bit 4). The reader is gone
-  until a restart.
+  until a restart. The quiet brick does it for a port with a card reader
+  behind it (kind 0xFF00 or an SD host), once the port sleeps.
+
+## Found by hand, not in code yet
+
 - **Sensor hub (00:12.0).** Stays on whatever is written. On Linux its driver
   greets the hub's firmware, and the firmware then switches the hub off itself.
 
@@ -416,5 +422,4 @@ the sleep depth.
    what the usb brick needs first. The other way is to run from the laptop's own
    disk, so no stick is plugged in.
 3. Done in 0.0.222: see "The wifi radio asleep between beacons".
-4. The second USB controller's idle bit and the card reader's port, in the
-   quiet brick.
+4. Done in 0.0.285: see "Two more parts of the chip off".

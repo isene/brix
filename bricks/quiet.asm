@@ -230,13 +230,15 @@ qt_maybe:
         jne qt_sleep
         ret
 .xhci:  cmp ebx, 32
-        jae qt_sleep
+        jae .xoff
         test r12d, r12d
-        jnz qt_sleep
+        jnz .xoff
         cmp byte [qt_xhci], 0
-        jne qt_sleep
+        jne .xoff
         mov byte [qt_xhci], 1
         ret
+.xoff:  call qt_idle
+        jmp qt_sleep
 .net:   cmp r8w, 0x1AF4         ; QEMU's virtio card: the net brick drives it
         je .drv
 %ifdef wifi_id
@@ -977,8 +979,10 @@ qt_nvsee:
 .r:     ret
 
 ; qt_cap: r9d = where function r12d in slot ebx has its power switch (the PCI power
-; capability), 0 for none. Changes r11.
-qt_cap: mov ecx, r12d
+; capability), 0 for none. qt_capid: the same for capability r10b. Changes r10 r11.
+qt_cap: mov r10d, 1
+qt_capid:
+        mov ecx, r12d
         shl ecx, 8
         or ecx, 4
         call pci
@@ -997,13 +1001,91 @@ qt_cap: mov ecx, r12d
         shl ecx, 8
         or ecx, r9d
         call pci
-        cmp al, 1               ; the power capability
+        cmp al, r10b            ; the capability asked for
         je .r
         shr eax, 8
         movzx r9d, al           ; the next one
         dec r11d
         jnz .cap
         xor r9d, r9d
+.r:     ret
+
+; qt_idle: an Intel xHCI asleep in D3hot keeps its part of the chip on until its idle bit
+; (DevIdle, bit 2) is set. Config 0x9C points to that register in BAR 0: its place in bits
+; 4 up, 1 in the low four. On the Dell the second USB controller's part then switched off,
+; and another part with it. Only a card in D0 with its memory on and the controller halted
+; is touched, so a start while SlopOS runs (the card asleep) leaves it as it is. r8d =
+; vendor and device. Keeps rbx r8 r12.
+qt_idle:
+        cmp r8w, 0x8086
+        jne .r
+        push rsi
+        mov ecx, r12d
+        shl ecx, 8
+        or ecx, 0x9C
+        call pci
+        mov edx, eax
+        and edx, 0xF
+        cmp edx, 1
+        jne .out                ; no pointer here
+        shr eax, 4
+        cmp eax, 0xFFFC
+        ja .out
+        push rax                ; the register's place in BAR 0
+        mov ecx, r12d
+        shl ecx, 8
+        or ecx, 4
+        call pci
+        test al, 2              ; its memory is on
+        jz .pop
+        call qt_cap
+        test r9d, r9d
+        jz .pop
+        mov ecx, r12d
+        shl ecx, 8
+        lea ecx, [rcx + r9 + 4]
+        call pci
+        test al, 3              ; D0
+        jnz .pop
+        mov ecx, r12d
+        shl ecx, 8
+        or ecx, 0x10
+        call pci                ; BAR 0
+        test al, 1
+        jnz .pop                ; an I/O BAR
+        mov esi, eax
+        and esi, -16
+        and eax, 6
+        cmp eax, 4
+        jne .b32
+        mov ecx, r12d
+        shl ecx, 8
+        or ecx, 0x14
+        call pci
+        shl rax, 32
+        or rsi, rax
+.b32:   test rsi, rsi
+        jz .pop
+        mov rax, 1 << 39        ; PHYS maps the first 512 GiB
+        cmp rsi, rax
+        jae .pop
+        mov rax, PHYS
+        add rsi, rax
+        mov eax, [rsi]          ; read as whole words, as the card wants
+        movzx eax, al           ; where the running registers start
+        mov ecx, [rsi + rax + 4]
+        test cl, 1
+        jz .pop                 ; not halted: leave it
+        pop rax
+        or dword [rsi + rax], 4 ; the idle bit
+        push r8
+        lea rsi, [qt_idlem]
+        mov edx, qt_idlem_n
+        call print
+        pop r8
+        jmp .out
+.pop:   pop rax
+.out:   pop rsi
 .r:     ret
 
 ; qt_sleep: find the card's power switch and set D3hot.
@@ -1131,7 +1213,15 @@ qt_port:
 .nf:    inc r12d
         cmp r12d, 8
         jb .f
-        xor ebx, ebx            ; the bridge on bus 0 whose next bus this is
+        mov ecx, 8              ; a card reader behind the bridge (function 0)?
+        call pci
+        shr eax, 16             ; class and subclass
+        cmp ax, 0xFF00          ; the kind the Dell's reader gives
+        sete [qt_rdr]
+        cmp ax, 0x0805          ; an SD host
+        jne .nsd
+        mov byte [qt_rdr], 1
+.nsd:   xor ebx, ebx            ; the bridge on bus 0 whose next bus this is
 .s:     cmp ebx, QT_RP
         je .ns
         xor r12d, r12d
@@ -1167,6 +1257,21 @@ qt_port:
         call pci
         or eax, 3               ; D3hot
         out dx, ax
+        cmp byte [qt_rdr], 0
+        je .out
+        mov r10d, 0x10          ; a card reader's port: its link off (Link Disable, bit 4
+        call qt_capid           ; of Link Control). No brick drives the reader, and with
+        test r9d, r9d           ; the link off the port's part of the chip switches off
+        jz .out                 ; (on the Dell another part too). The reader is gone
+        mov ecx, r12d           ; until a restart; a card in the slot costs nothing then.
+        shl ecx, 8
+        lea ecx, [rcx + r9 + 0x10]
+        call pci
+        or al, 0x10
+        out dx, ax              ; Link Control alone, not the status above it
+        lea rsi, [qt_rdrm]
+        mov edx, qt_rdrm_n
+        call print
         jmp .out
 .nb:    inc r12d
         cmp r12d, 8
@@ -1851,6 +1956,10 @@ qt_cls:         dw 0x0108       ; an NVMe disk (UEFI has read the files by then)
                 dw 0x1200       ; an AI accelerator (Intel NPU)
                 dw 0xFF00       ; a card reader, among others
 qt_cls_n        equ ($ - qt_cls) / 2
+qt_idlem:       db "quiet: a USB controller no brick drives is idle (its part of the chip may switch off)", 10
+qt_idlem_n      equ $ - qt_idlem
+qt_rdrm:        db "quiet: the card reader's port switched its link off (the reader is gone until a restart)", 10
+qt_rdrm_n       equ $ - qt_rdrm
 qt_apm:         db "quiet: ", 0
 qt_hwpm:        db "quiet: the CPU picks its own speed", 10
 qt_hwpm_n       equ $ - qt_hwpm
@@ -1885,6 +1994,7 @@ qt_lends: resb 1                ; 1: this code filled that page, so a call in it
 qt_wait: resb 1                 ; TICKs until the read-back, 0 once done
 qt_gts: resb 1                  ; Intel GTs that took RC6
 qt_nv:  resb 1                  ; the NVIDIA power-off step (qt_nvstep), 0 when none
+qt_rdr:  resb 1                 ; 1 while qt_port handles a card reader's port
 qt_xhci: resb 1                 ; 1 once the xHCI the usb brick drives was seen
 qt_nvn: resb 1                  ; TICKs until that step
 qt_nvt: resb 1                  ; TICKs left to wait for the link
