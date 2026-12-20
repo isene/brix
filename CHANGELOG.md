@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.283 (2026-12-20)
+
+- Fixed: the wifi brick once took bytes that were no answer for the
+  card's answer about its ring for data frames. It then sent every
+  frame to ring 59197, and the network was lost until a restart.
+  - It takes one such answer for each time on a network, and only a
+    ring number the card can have.
+  - A buffer's packets are read only while each says ring 0, as
+    Linux checks. Old bytes behind a packet are skipped, and the log
+    says so once.
+- No test: QEMU has no such card. The wifi rig checks that frames
+  still come in.
+- Its cost: none while idle, one more compare for each packet.
+
 ## 0.0.282 (2026-12-20)
 
 - Fixed: `cp`, `mv` and the other tools that may touch the whole disk

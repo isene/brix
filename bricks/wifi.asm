@@ -935,6 +935,7 @@ wf_tick:
         cmp ecx, WF_DTFDS
         jb .dheld
         mov byte [wf_dok], 0
+        mov byte [wf_oddsaid], 0
         mov edi, SENT           ; with 2 in its third word: off the network
         xor edx, edx
         xor ecx, ecx
@@ -1068,6 +1069,8 @@ wf_buffer:
         mov eax, [rsi]
         cmp eax, 0x55550000
         je .r
+        test eax, 0x3F0000              ; bits 16 to 21 name the ring it is for, and this
+        jnz .odd                        ; brick has ring 0 alone: old bytes, not a packet
         and eax, 0x3FFF                 ; the packet's bytes after its first 4
         cmp eax, 4
         jb .r
@@ -1079,6 +1082,15 @@ wf_buffer:
         mov [wf_rxo], eax               ; where the next one starts
         call wf_packet
         jmp .pkt
+.odd:   cmp byte [wf_oddsaid], 0        ; said once a start of the card: it shows whether
+        jne .r                          ; the card leaves old bytes behind its packets
+        mov byte [wf_oddsaid], 1
+        lea rsi, [wf_odds]
+        lea rdi, [wf_line]
+        call wf_txt
+        mov eax, [wf_rxo]
+        call wf_dec
+        jmp wf_say
 .r:     ret
 
 ; wf_give: give buffer ebx back to the card. Changes rax rcx rdx.
@@ -2475,9 +2487,13 @@ wf_fast:
 wf_dring:
         cmp byte [wf_apht], 0
         je .r
+        cmp byte [wf_dok], 0            ; one answer for each time on a network: a second
+        jne .r                          ; one once sent every frame to ring 59197
         movzx eax, word [rsi + 8]
         test eax, eax
         jz .r
+        cmp eax, 512                    ; the card has no more rings than that
+        jae .r
         cmp eax, [wf_txq]
         je .r
         mov [wf_dq], eax
@@ -3443,6 +3459,7 @@ wf_noair:       db "wifi: the card got no air time for the join; status ", 0
 wf_refused:     db "wifi: the network said no; status ", 0
 wf_away:        db "wifi: the network sent this card away; reason ", 0
 wf_unsent:      db "wifi: a frame to the network did not go out; status ", 0
+wf_odds:        db "wifi: bytes that are no packet were left unread in a buffer, from byte ", 0
 wf_fasts:       db "wifi: the firmware picks each frame's rate from here on; data frames go on ring ", 0
 wf_slow:        db "wifi: 16 frames in a row were lost at the firmware's rates; the fixed rate from here on", 0
 wf_joined:      db "wifi: joined, as station ", 0
@@ -3554,6 +3571,7 @@ wf_dw:          resd 1
 wf_drd:         resd 1
 wf_dbad:        resd 1                  ; how many of its frames in a row were lost,
 wf_dtxd:        resb WF_DTFDS
+wf_oddsaid:     resb 1                  ; 1 once wf_odds was said since the card started
 wf_dok:         resb 1                  ; and 1 once the firmware said the ring is there
 wf_tlcx:        resb 40                 ; TLC_MNG_CONFIG_CMD,
 wf_dqcx:        resb 36                 ; and the data ring's SCD_QUEUE_CONFIG_CMD
