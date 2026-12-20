@@ -979,10 +979,8 @@ qt_nvsee:
 .r:     ret
 
 ; qt_cap: r9d = where function r12d in slot ebx has its power switch (the PCI power
-; capability), 0 for none. qt_capid: the same for capability r10b. Changes r10 r11.
-qt_cap: mov r10d, 1
-qt_capid:
-        mov ecx, r12d
+; capability), 0 for none. Changes r11.
+qt_cap: mov ecx, r12d
         shl ecx, 8
         or ecx, 4
         call pci
@@ -1001,7 +999,7 @@ qt_capid:
         shl ecx, 8
         or ecx, r9d
         call pci
-        cmp al, r10b            ; the capability asked for
+        cmp al, 1               ; the power capability
         je .r
         shr eax, 8
         movzx r9d, al           ; the next one
@@ -1213,15 +1211,7 @@ qt_port:
 .nf:    inc r12d
         cmp r12d, 8
         jb .f
-        mov ecx, 8              ; a card reader behind the bridge (function 0)?
-        call pci
-        shr eax, 16             ; class and subclass
-        cmp ax, 0xFF00          ; the kind the Dell's reader gives
-        sete [qt_rdr]
-        cmp ax, 0x0805          ; an SD host
-        jne .nsd
-        mov byte [qt_rdr], 1
-.nsd:   xor ebx, ebx            ; the bridge on bus 0 whose next bus this is
+        xor ebx, ebx            ; the bridge on bus 0 whose next bus this is
 .s:     cmp ebx, QT_RP
         je .ns
         xor r12d, r12d
@@ -1257,21 +1247,6 @@ qt_port:
         call pci
         or eax, 3               ; D3hot
         out dx, ax
-        cmp byte [qt_rdr], 0
-        je .out
-        mov r10d, 0x10          ; a card reader's port: its link off (Link Disable, bit 4
-        call qt_capid           ; of Link Control). No brick drives the reader, and with
-        test r9d, r9d           ; the link off the port's part of the chip switches off
-        jz .out                 ; (on the Dell another part too). The reader is gone
-        mov ecx, r12d           ; until a restart; a card in the slot costs nothing then.
-        shl ecx, 8
-        lea ecx, [rcx + r9 + 0x10]
-        call pci
-        or al, 0x10
-        out dx, ax              ; Link Control alone, not the status above it
-        lea rsi, [qt_rdrm]
-        mov edx, qt_rdrm_n
-        call print
         jmp .out
 .nb:    inc r12d
         cmp r12d, 8
@@ -1958,8 +1933,6 @@ qt_cls:         dw 0x0108       ; an NVMe disk (UEFI has read the files by then)
 qt_cls_n        equ ($ - qt_cls) / 2
 qt_idlem:       db "quiet: a USB controller no brick drives is idle (its part of the chip may switch off)", 10
 qt_idlem_n      equ $ - qt_idlem
-qt_rdrm:        db "quiet: the card reader's port switched its link off (the reader is gone until a restart)", 10
-qt_rdrm_n       equ $ - qt_rdrm
 qt_apm:         db "quiet: ", 0
 qt_hwpm:        db "quiet: the CPU picks its own speed", 10
 qt_hwpm_n       equ $ - qt_hwpm
@@ -1994,7 +1967,6 @@ qt_lends: resb 1                ; 1: this code filled that page, so a call in it
 qt_wait: resb 1                 ; TICKs until the read-back, 0 once done
 qt_gts: resb 1                  ; Intel GTs that took RC6
 qt_nv:  resb 1                  ; the NVIDIA power-off step (qt_nvstep), 0 when none
-qt_rdr:  resb 1                 ; 1 while qt_port handles a card reader's port
 qt_xhci: resb 1                 ; 1 once the xHCI the usb brick drives was seen
 qt_nvn: resb 1                  ; TICKs until that step
 qt_nvt: resb 1                  ; TICKs left to wait for the link

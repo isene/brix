@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.286 (2026-12-20)
+
+- The card reader's port keeps its link again; the USB controller's idle bit
+  stays. A test build, to see which step costs watts outside the chip.
+  - On 0.0.285 the chip drew 0.2 to 0.3 W less, but the battery read 2.73
+    to 2.80 W where 0.0.284 read 2.65 W.
+  - Clearing the USB idle bit by hand made the drain jump, so that step
+    saves power. The reader, reset when its link went off, is the suspect.
+- No test here: QEMU has neither part. A reading after a boot decides.
+- Idle cost: none.
+
 ## 0.0.285 (2026-12-20)
 
 - Two more parts of the chip switch off at rest. The quiet brick now does
