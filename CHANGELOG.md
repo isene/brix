@@ -17,7 +17,6 @@
     disk without holding it in memory.
   - Both tools give the same answers as before. `fat` reads the file
     table 8 KiB at a time, where it read each cluster's number alone.
-  - The Rust sources stay in `userland/` until they are removed by hand.
 - Its cost: none while idle.
 
 ## 0.0.280 (2026-12-20)
