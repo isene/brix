@@ -972,6 +972,10 @@ has "gpu: no Intel graphics chip this brick knows" \
 # a program's own batch: objects, an address space, a queue and a sync object through
 # the calls Mesa makes. With no chip the gpu brick reads the batch itself, through the
 # page tables the linux brick built. 40 runs: what a program made goes back at its end
+type_line "gputest"
+has "gputest: the driver is xe, the chip is 00001234" \
+    && ok "a program learns the driver's name and what the chip is like, as Mesa asks" \
+    || bad "a program learns the driver's name and what the chip is like, as Mesa asks"
 type_line "dash -c 'i=0; n=0; while [ \$i -lt 40 ]; do gputest | grep -q \"BATCH RAN: 51090004\" && n=\$((n+1)); i=\$((i+1)); done; echo \"gpu ran \$n of 40.\"'"
 has "gpu ran 40 of 40." \
     && ok "a program runs a batch of its own in its own graphics address space, 40 times over" \

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.292 (2026-12-21)
+
+- A program can ask what the graphics chip is like (step four of the driver,
+  first part).
+  - The call DEVICE_QUERY answers from files, `/lib/gpu/q0` to `q9`, one for
+    each question Mesa asks. They are one laptop's own facts, so they are
+    never in this repo.
+  - With `/lib/gpu/q2` in place the driver's name is "xe", which is what Mesa
+    looks for. Without it nothing changes: programs draw with the CPU.
+  - `gputest` asks both and prints the chip's number.
+  - Idle cost: none.
+
 ## 0.0.291 (2026-12-21)
 
 - A program's batch runs on the real chip: five of five on the laptop, with

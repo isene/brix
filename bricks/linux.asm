@@ -18363,11 +18363,12 @@ lx_drmcalls:
         LXCALL 0x0000641E, lx_zero      ; SET_MASTER
         LXCALL 0xC01C64A3, lx_dcursor   ; CURSOR
         LXCALL 0x0000641F, lx_zero      ; DROP_MASTER
-        LXCALL 0xC0406400, lx_zero      ; VERSION
+        LXCALL 0xC0406400, lx_gver      ; VERSION
         LXCALL 0xC00464AF, lx_zero      ; RMFB
         LXCALL 0xC00464B4, lx_ddestroy  ; DESTROY_DUMB
         LXCALL 0x40086409, lx_zero      ; GEM_CLOSE
-        LXCALL 0xC0386441, lx_gcreate   ; the chip's calls: GEM_CREATE
+        LXCALL 0xC0286440, lx_gquery    ; the chip's calls: DEVICE_QUERY
+        LXCALL 0xC0386441, lx_gcreate   ; GEM_CREATE
         LXCALL 0xC0286442, lx_gmmapoff  ; GEM_MMAP_OFFSET
         LXCALL 0xC0206443, lx_gvmcreate ; VM_CREATE
         LXCALL 0x40186444, lx_gvmdestroy        ; VM_DESTROY
@@ -18843,6 +18844,71 @@ lx_gdone:
         jnz .y
         call lx_gsweep
         jmp lx_wake
+
+lx_gver:                        ; VERSION: the driver's name is "xe", as Mesa looks for
+        GARG 64
+        push rdx                ; only with the chip's facts in place: until then a
+        lea rdi, [lx_gqp2]      ; program sees no driver's name, and draws with the CPU
+        call lx_findr
+        pop rdx
+        test rax, rax
+        jz lx_zero
+        mov dword [rdx], 1      ; 1.1.0
+        mov dword [rdx + 4], 1
+        mov dword [rdx + 8], 0
+        mov rcx, [rdx + 16]     ; room for the name
+        mov rdi, [rdx + 24]
+        mov qword [rdx + 16], 2
+        mov qword [rdx + 32], 0 ; no date, no description
+        mov qword [rdx + 48], 0
+        cmp rcx, 2
+        jb lx_zero
+        lea rax, [rdi + 2]
+        UPTR rax, lx_efault
+        mov word [rdi], "xe"
+        jmp lx_zero
+
+; DEVICE_QUERY: what the chip is like. The answers are this laptop's own facts, so they
+; are files, /lib/gpu/q0 to q9 (one for each question's number), in the layout the call
+; hands out. A question with no file fails, and Mesa then draws with the CPU as before.
+; Asked with size 0, the call says how long the answer is.
+lx_gquery:
+        GARG 40
+        mov eax, [rdx + 8]
+        cmp eax, 9
+        ja lx_einval
+        mov rcx, [lx_gqp]       ; the path, with the question's digit at its end
+        mov [lx_gqb], rcx
+        mov ecx, [lx_gqp + 8]
+        mov [lx_gqb + 8], ecx
+        add [lx_gqb + 10], al
+        push rdx
+        lea rdi, [lx_gqb]
+        call lx_findr
+        pop rdx
+        test rax, rax
+        jz lx_einval
+        mov ecx, [rax + 16]
+        and ecx, 0xF000
+        cmp ecx, 0x8000         ; a plain file
+        jne lx_einval
+        mov rcx, [rax + 8]
+        cmp dword [rdx + 12], 0
+        jne .data
+        mov [rdx + 12], ecx
+        jmp lx_zero
+.data:  cmp [rdx + 12], ecx
+        jne lx_einval
+        mov rdi, [rdx + 16]
+        lea r8, [rdi + rcx]
+        UPTR r8, lx_efault
+        mov esi, [rax + 20]
+        add rsi, rax
+        cld
+        rep movsb
+        jmp lx_zero
+lx_gqp:   db "/lib/gpu/q0", 0     ; 12 bytes
+lx_gqp2:  db "/lib/gpu/q2", 0
 
 lx_gscreate:                    ; SYNCOBJ_CREATE
         GARG 8
@@ -19718,6 +19784,10 @@ lx_uname_f:
         LXDEV FT_PROC + 13 * 256, "/etc/resolv.conf"
         LXF DIR, "/tmp"
 %ifdef TEST
+        LXF DIR, "/lib/gpu"     ; a made-up chip's answer to question 2, for the test
+        LXTXT "/lib/gpu/q2", {5, 0, 0, 0, 0, 0, 0, 0, 0x34, 0x12, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0, 0, 0, 0, 0, 0, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+%endif
+%ifdef TEST
 %ifndef DESK
         LXF DIR, "/dev/dri"             ; test/elfs.asm asks the screen for pictures of
         LXDEV FT_DRM, "/dev/dri/card0"  ; sizes that make no sense
@@ -19813,6 +19883,7 @@ lx_gqs:         resb GP_CTXS * 16       ; queues, each with a context in the gpu
 lx_gsyn:        resb LX_GSYN * 16       ; and sync objects
 lx_grun:        resd 1          ; the last run's number
 lx_shuc:        resb 1          ; lx_shmo maps an object made for the chip: not cached
+lx_gqb:         resb 12         ; DEVICE_QUERY's path
 lx_gleak:       resb 1          ; the engine stood still once: nothing more is freed
                 alignb 8
 lx_fbdead:      resq 1          ; a freed picture still on the screen: its memory

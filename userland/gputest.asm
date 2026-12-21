@@ -26,6 +26,41 @@ _start: mov eax, 2              ; open
         test rax, rax
         js fail
         mov r12d, eax
+        mov eax, 16             ; what the chip is like: the driver's name, and question 2
+        mov edi, r12d
+        mov esi, 0xC0406400
+        lea rdx, [ver]
+        syscall
+        test rax, rax
+        js .ask
+        cmp word [vname], "xe"
+        jne .ask
+        mov eax, 16
+        mov edi, r12d
+        mov esi, 0xC0286440
+        lea rdx, [qry]
+        syscall                 ; first: how long is the answer?
+        test rax, rax
+        js .ask
+        cmp dword [qry + 12], 48
+        jne .ask
+        mov eax, 16
+        mov edi, r12d
+        mov esi, 0xC0286440
+        lea rdx, [qry]
+        syscall
+        test rax, rax
+        js .ask
+        mov eax, [qans + 8]     ; the device, in the low half of the first number
+        and eax, 0xFFFF
+        lea rdi, [knows + knows_n - 9]
+        call hex
+        mov eax, 1
+        mov edi, 1
+        lea rsi, [knows]
+        mov edx, knows_n
+        syscall
+.ask:
         CALL '1', 0xC0206443, vm                ; an address space
         mov eax, [vm + 12]
         mov [bind + 8], eax
@@ -138,11 +173,20 @@ ran:    db "gputest: THE PROGRAM'S BATCH RAN: 00000000", 10
 ran_n   equ $ - ran
 nran:   db "gputest: the batch did not run, the target has 00000000", 10
 nran_n   equ $ - nran
+knows:  db "gputest: the driver is xe, the chip is 00000000", 10
+knows_n equ $ - knows
 bad:    db "gputest: call "
 bad_at  equ $ - bad
         db "0 failed: 00000000", 10
 bad_n   equ $ - bad
         align 8
+ver:    dd 0, 0, 0, 0
+        dq 8, vname, 0, 0, 0, 0
+vname:  dq 0
+qry:    dq 0
+        dd 2, 0                 ; question 2: the configuration
+        dq qans, 0, 0
+qans:   times 48 db 0
 queue:  dq 0
         dw 1, 1                 ; one engine, one place
         dd 0, 0, 0
