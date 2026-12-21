@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.290 (2026-12-21)
+
+- Fix: a program's batch did not run on the real chip. The engine stood still
+  at the batch's first address.
+  - The chip reads memory itself and does not see what still waits in the
+    CPU's cache. The linux brick now flushes each page table entry it writes
+    for the chip, and each fresh piece of memory it hands over.
+  - A program's view of an object made for the chip is not cached, so the
+    batch it writes is in memory when the chip reads it.
+  - When a batch gets stuck, the gpu brick prints the engine's registers at
+    once.
+  - QEMU has no chip and no such cache, so no test can catch this. The proof
+    is one `gputest` run on the laptop.
+
 ## 0.0.289 (2026-12-21)
 
 - A program runs a batch of its own on the graphics chip (step three of the

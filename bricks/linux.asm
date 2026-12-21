@@ -3753,7 +3753,7 @@ lx_mmap:                        ; mmap(addr, n, prot, flags, fd, offset)
         mov r8, [rdx + DB_MO]
         xor r9d, r9d
         jmp lx_shmo
-.gobj:  lea eax, [r9 - 0x100]
+.gobj:  lea eax, [r9 - 0x100]   ; the chip reads memory itself, past this CPU's cache: so
         lea rdi, [lx_gobj]
         mov ecx, LX_GOBJ
         call lx_gget
@@ -3765,7 +3765,10 @@ lx_mmap:                        ; mmap(addr, n, prot, flags, fd, offset)
         cmp rsi, rax
         ja lx_einval
         xor r9d, r9d
-        jmp lx_shmo
+        mov byte [lx_shuc], 1   ; the program's view of it goes around the cache too
+        call lx_shmo
+        mov byte [lx_shuc], 0
+        ret
 
 ; lx_mfixed: mmap at a given address. A loader for shared libraries takes room for a
 ; whole library first, then puts each piece over it this way.
@@ -9740,6 +9743,9 @@ lx_shmo:
         test rax, rax
         jz .full
         mov [r8 + MO_PC + r9 * 8], rax
+        cmp byte [lx_shuc], 0
+        je .have
+        call lx_gflush
 .have:  push rax
         call lx_pdfor
         pop rdx
@@ -9752,7 +9758,10 @@ lx_shmo:
         and ecx, 0x7FFFFFF
         bts [lx_free], rcx
 .set:   or rdx, 0x87 | SHARED
-        mov [rax], rdx
+        cmp byte [lx_shuc], 0
+        je .st
+        or rdx, 0x18            ; not cached
+.st:    mov [rax], rdx
         invlpg [rdi]
         inc dword [r8 + MO_REFS]
         add rdi, 0x200000
@@ -18488,6 +18497,7 @@ lx_gvmcreate:                   ; VM_CREATE: an address space; its number out
         call lx_chunk           ; zeroed: its first page is the top table
         test rax, rax
         jz .full
+        call lx_gflush
         mov [rdi + G_A], rax
         mov dword [rdi + G_B], 1
         mov [rdx + 12], ecx
@@ -18521,6 +18531,25 @@ lx_gbusy:
         mov rax, -16
         ret
 
+; lx_gflush: rax = 2 MiB (physical) the chip will read. The chip reads memory itself and
+; sees nothing that waits in this CPU's cache: the zeros lx_chunk wrote go out to memory.
+; Tables are flushed again line by line as they are written, and a program sees an
+; object through a view that is not cached. Keeps every register.
+lx_gflush:
+        push rax
+        push rcx
+        mov rcx, PHYS
+        add rax, rcx
+        mov ecx, 0x200000 / 64
+.f:     clflush [rax]
+        add rax, 64
+        dec ecx
+        jnz .f
+        mfence
+        pop rcx
+        pop rax
+        ret
+
 ; lx_gpte: r12 = an address space, r13 = an address in it, esi = 1 to make the tables
 ; on the way. rax = where that page's entry lies, or 0 (no table, or none left).
 ; Changes rcx rdx r8 r9 r10.
@@ -18549,6 +18578,7 @@ lx_gpte:
         mov r8, r10
         or r10, 3
         mov [r9], r10
+        clflush [r9]
 .dn:    and r8, -0x1000
         sub ecx, 9
         jmp .l
@@ -18624,19 +18654,23 @@ lx_gbind:                       ; VM_BIND: an object's pages at an address (op 0
         test rax, rax
         jz .nomem
         mov [r15 + MO_PC + rcx * 8], rax
+        call lx_gflush
 .have:  mov rcx, rbx
         and ecx, 0x1FFFFF
         add rax, rcx
         or rax, 3
         mov [rdi], rax
+        clflush [rdi]
         jmp .nx
 .un:    test rax, rax
         jz .nx
         mov qword [rax], 0
+        clflush [rax]
 .nx:    add r13, 0x1000
         add rbx, 0x1000
         sub r14, 0x1000
         jnz .p
+        mfence
         pop rdx
         mov ecx, [rdx + 108]    ; it is done at once: so say its sync objects
         mov rsi, [rdx + 112]
@@ -19778,6 +19812,7 @@ lx_gvms:        resb LX_GVMS * 16       ; objects, address spaces,
 lx_gqs:         resb GP_CTXS * 16       ; queues, each with a context in the gpu brick,
 lx_gsyn:        resb LX_GSYN * 16       ; and sync objects
 lx_grun:        resd 1          ; the last run's number
+lx_shuc:        resb 1          ; lx_shmo maps an object made for the chip: not cached
 lx_gleak:       resb 1          ; the engine stood still once: nothing more is freed
                 alignb 8
 lx_fbdead:      resq 1          ; a freed picture still on the screen: its memory

@@ -257,10 +257,19 @@ gp_tick:
 .late:  lea rsi, [gp_mlate]
         mov edx, gp_mlate_n
 .say:   mov byte [gp_wait], 0
+        call print
+        call gp_dump
+        mov eax, 0x00010000
+        call gp_wake
+        ret
+
+; gp_dump: one line with the engine's registers and what it wrote, for a run that failed.
+gp_dump:
+        cmp qword [gp_regs], 0
+        je .none
         push rbx
         push r12
         mov r12, [gp_regs]
-        call print
         lea rdi, [gp_line]
         lea rbx, [gp_names]
         cld
@@ -294,11 +303,9 @@ gp_tick:
         mov rdx, rdi
         sub rdx, rsi
         call print
-        mov eax, 0x00010000
-        call gp_wake
         pop r12
         pop rbx
-        ret
+.none:  ret
 
 ; gp_words: write r8d dwords from rbx at rdi, in hex, a space before each.
 gp_words:
@@ -518,6 +525,7 @@ gp_xtick:
         lea rsi, [gp_mstuck]
         mov edx, gp_mstuck_n
         call print
+        call gp_dump
         mov rdx, [gp_cur]
         mov esi, 2              ; it may still read the program's memory
         call gp_say
