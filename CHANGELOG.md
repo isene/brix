@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.0.289 (2026-12-21)
+
+- A program runs a batch of its own on the graphics chip (step three of the
+  driver).
+  - The linux brick answers the calls Mesa's driver makes on
+    `/dev/dri/renderD128` and `/dev/dri/card0`: an object (memory the program
+    maps and the chip reads), an address space of its own for the chip, a
+    queue, a sync object, bind, run and wait.
+  - The linux brick builds the chip's page tables, so a program names
+    addresses and never memory. What a program made goes back when it ends,
+    after its last batch has ended.
+  - The gpu brick runs one batch at a time in one of four contexts and
+    answers with the new message `GPUDONE`.
+- `gputest` runs such a batch and prints what the target has after it.
+- In the test, with no chip, the gpu brick reads the batch itself through the
+  program's tables, so the suite checks the calls and the tables.
+- Limits for now: an object costs 2 MiB at least and is freed only when its
+  program ends; a batch's end is seen within 10 ms.
+- Fixed: a new base on trial that broke just as a ring-3 brick returned made
+  the old base take that return for a fault, and start the brick again. The
+  way back is now kept in the state both bases share.
+- Idle cost: none. The brick does nothing until a program runs a batch, and
+  lets the chip sleep when no batch waits.
+
 ## 0.0.288 (2026-12-21)
 
 - The nvme brick runs in ring 3, the first hardware brick behind real walls.

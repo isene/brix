@@ -1,0 +1,175 @@
+; gputest: runs one batch of its own on the graphics chip, through the calls Mesa makes
+; (/dev/dri/renderD128). It makes an address space, two objects (the batch and a target),
+; names them at 0x100000 and 0x200000, and runs a batch that stores 51090004 in the
+; target. It prints what the target has after, or the call that failed.
+; Build: nasm -f elf64 gputest.asm -o gputest.o && ld gputest.o -o gputest
+default rel
+section .text
+global _start
+
+%macro CALL 3                   ; ioctl %2 on the words at %3; step %1 if it fails
+        mov eax, 16
+        mov edi, r12d
+        mov esi, %2
+        lea rdx, [%3]
+        syscall
+        mov r9d, %1
+        test rax, rax
+        js fail
+%endmacro
+
+_start: mov eax, 2              ; open
+        lea rdi, [path]
+        mov esi, 2
+        syscall
+        mov r9d, '0'
+        test rax, rax
+        js fail
+        mov r12d, eax
+        CALL '1', 0xC0206443, vm                ; an address space
+        mov eax, [vm + 12]
+        mov [bind + 8], eax
+        mov [queue + 12], eax
+        lea r14, [batch]
+        mov r15d, 0x100000
+.obj:   mov qword [gem + 8], 4096               ; an object, one page
+        mov dword [gem + 16], 1
+        CALL '2', 0xC0386441, gem
+        mov eax, [gem + 28]
+        mov [off + 8], eax
+        mov [bind + 32], eax
+        CALL '3', 0xC0286442, off
+        mov eax, 9              ; mmap: the program sees it
+        xor edi, edi
+        mov esi, 4096
+        mov edx, 3
+        mov r10d, 1
+        mov r8d, r12d
+        mov r9, [off + 16]
+        syscall
+        mov r9d, '4'
+        cmp rax, -4096
+        ja fail
+        mov [r14], rax
+        mov qword [bind + 48], 4096             ; and the chip sees it, at r15
+        mov [bind + 56], r15
+        CALL '5', 0x40886445, bind
+        add r14, 8
+        add r15d, 0x100000
+        cmp r15d, 0x300000
+        jb .obj
+        mov rdi, [batch]
+        mov dword [rdi], 0x10000002             ; store a number at an address,
+        mov dword [rdi + 4], 0x200000
+        mov dword [rdi + 8], 0
+        mov dword [rdi + 12], 0x51090004
+        mov dword [rdi + 16], 0x05000000        ; and end
+        lea rax, [inst]
+        mov [queue + 24], rax
+        CALL '6', 0xC0306446, queue
+        CALL '7', 0xC00864BF, sync
+        mov eax, [queue + 20]
+        mov [exec + 8], eax
+        mov eax, [sync]
+        mov [told + 16], eax
+        mov [hand], eax
+        lea rax, [told]
+        mov [exec + 16], rax
+        CALL '8', 0x40386449, exec
+        mov eax, 228            ; the time now, and 2 s more to wait at most
+        mov edi, 1
+        lea rsi, [now]
+        syscall
+        imul rax, [now], 1000000000
+        add rax, [now + 8]
+        mov rcx, 2000000000
+        add rax, rcx
+        mov [wt + 8], rax
+        lea rax, [hand]
+        mov [wt], rax
+        CALL '9', 0xC02864C3, wt
+        mov rdi, [target]
+        mov eax, [rdi]
+        lea rsi, [ran]
+        mov edx, ran_n
+        cmp eax, 0x51090004
+        je .say
+        lea rsi, [nran]
+        mov edx, nran_n
+.say:   lea rdi, [rsi + rdx - 9]
+        call hex
+        mov eax, 1
+        mov edi, 1
+        syscall
+        xor edi, edi
+        jmp exit
+
+; fail: call r9b failed with rax.
+fail:   mov [bad + bad_at], r9b
+        lea rdi, [bad + bad_n - 9]
+        call hex
+        mov eax, 1
+        mov edi, 1
+        lea rsi, [bad]
+        mov edx, bad_n
+        syscall
+        mov edi, 1
+exit:   mov eax, 60
+        syscall
+
+; hex: eax as 8 digits at rdi. Changes rax rcx r8.
+hex:    mov ecx, 8
+.d:     rol eax, 4
+        mov r8d, eax
+        and r8d, 15
+        add r8d, '0'
+        cmp r8d, '9'
+        jbe .p
+        add r8d, 7
+.p:     mov [rdi], r8b
+        inc rdi
+        dec ecx
+        jnz .d
+        ret
+
+section .data
+path:   db "/dev/dri/renderD128", 0
+ran:    db "gputest: THE PROGRAM'S BATCH RAN: 00000000", 10
+ran_n   equ $ - ran
+nran:   db "gputest: the batch did not run, the target has 00000000", 10
+nran_n   equ $ - nran
+bad:    db "gputest: call "
+bad_at  equ $ - bad
+        db "0 failed: 00000000", 10
+bad_n   equ $ - bad
+        align 8
+queue:  dq 0
+        dw 1, 1                 ; one engine, one place
+        dd 0, 0, 0
+        dq 0, 0, 0
+exec:   dq 0
+        dd 0, 1                 ; the queue, one sync entry
+        dq 0, 0x100000          ; where the batch is
+        dw 1
+        times 22 db 0
+told:   dq 0
+        dd 0, 1                 ; a sync object, to be told
+        dd 0, 0
+        dq 0, 0, 0
+wt:     dq 0, 0
+        dd 1, 0, 0, 0
+        dq 0
+bind:   dq 0
+        dd 0, 0, 0, 1           ; one bind
+        times 136 - 24 db 0
+
+section .bss
+vm:     resb 32
+gem:    resb 56
+off:    resb 40
+sync:   resb 8
+inst:   resb 8
+hand:   resd 2
+now:    resq 2
+batch:  resq 1
+target: resq 1

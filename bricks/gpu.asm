@@ -8,6 +8,12 @@
 ; sleeps, and the screen is the screen brick's as before. On any other machine it says
 ; that there is no such chip. The wake request is held only while the run lasts: each
 ; one keeps the chip awake about 3 s (measured on the Dell).
+; Step three: a program's own batch. The linux brick sends GPU with n = 2 when a program
+; asks (the xe calls on /dev/dri/card0): a = one of GP_CTXS contexts, and the run's number
+; in the high half; b = where the batch lies in the program's graphics address space;
+; c = that space's top table (physical), which the linux brick builds. The brick runs one
+; such batch at a time and answers GPUDONE. It looks for the end at each TICK (every
+; 10 ms while a batch runs): an interrupt will replace that look.
 ; Facts from Intel's documents as Linux's i915 names them; no code of it.
 
 GP_IO     equ 0xFFFF850000000000 ; where the chip's registers show, uncached (PML4 slot 266)
@@ -26,15 +32,21 @@ GP_PT     equ 31
 GP_VA     equ 0x100000          ; where that space shows the batch; the target follows it
 GP_CTX    equ 5                 ; the context's number: never 0, which the chip takes as none
 GP_TRIES  equ 100               ; TICKs the engine gets (about a second)
+GP_CPG    equ 26                ; pages of each: 24 the chip saves, the ring, one spare
+GP_X      equ GP_PAGES          ; where they start among the brick's pages in the chip's table
+GP_DONE   equ GP_X + GP_CTXS * GP_CPG   ; the page each run's number lands in when it ends,
+GP_XHWSP  equ GP_DONE + 1       ; and the page the engine writes when programs' batches run
+GP_XPAGES equ GP_CTXS * GP_CPG + 2
+GP_QN     equ 16                ; batches that may wait for the one that runs
 
 gpu_hears equ bit(START) | bit(TICK) | bit(GPU)
-gpu_sends equ bit(TEXT)
+gpu_sends equ bit(TEXT) | bit(GPUDONE)
 gpu_lines equ 0
 gpu:    mov eax, [rdi]
         cmp eax, TICK
         je gp_tick
         cmp eax, GPU
-        je gp_run
+        je gp_ask
         cmp eax, START
         je gp_start
 gp_r:   ret
@@ -53,6 +65,11 @@ gp_start:
 .out:   pop rbx
         ret
 
+; gp_ask: GPU: n = 1 tries the chip, n = 2 runs a program's batch.
+gp_ask: cmp dword [rdi + 4], 2
+        je gp_exec
+        cmp dword [rdi + 4], 1
+        jne gp_r
 ; gp_run: /dev/gpu was written. Wake the chip, build the pages, name them in the chip's
 ; table, and hand the context to the engine. The TICKs then look for the three numbers.
 gp_run: cmp byte [gp_found], 0
@@ -65,32 +82,7 @@ gp_run: cmp byte [gp_found], 0
         push rbx
         push r12
         push r13
-        mov ebx, 2
-        mov ecx, 4
-        call pci
-        or eax, 6               ; it answers at its registers and reads memory itself
-        out dx, ax
-        mov ecx, 0x10           ; BAR 0, 64 bits wide: the registers
-        call pci
-        mov r13d, eax
-        and r13d, -16
-        mov ecx, 0x14
-        call pci
-        shl rax, 32
-        or r13, rax
-        mov rax, r13
-        and rax, -0x40000000
-        or rax, 0x9B            ; present, writable, uncached, 1 GiB
-        mov [gp_pdpt], rax
-        lea rax, [gp_pdpt]
-        call phys
-        or rax, 3
-        mov [pml4 + 266 * 8], rax
-        and r13d, 0x3FFFFFFF
-        mov r12, GP_IO
-        add r12, r13
-        invlpg [r12]
-        mov [gp_regs], r12
+        call gp_map
         mov eax, 0x00010001
         call gp_wake
         jnc .awake
@@ -174,6 +166,40 @@ gp_run: cmp byte [gp_found], 0
         pop rbx
         ret
 
+; gp_map: let the chip answer at its registers and read memory, and show the registers.
+; r12 = them. Changes rax rcx rdx.
+gp_map: push rbx
+        push r13
+        mov ebx, 2
+        mov ecx, 4
+        call pci
+        or eax, 6               ; it answers at its registers and reads memory itself
+        out dx, ax
+        mov ecx, 0x10           ; BAR 0, 64 bits wide: the registers
+        call pci
+        mov r13d, eax
+        and r13d, -16
+        mov ecx, 0x14
+        call pci
+        shl rax, 32
+        or r13, rax
+        mov rax, r13
+        and rax, -0x40000000
+        or rax, 0x9B            ; present, writable, uncached, 1 GiB
+        mov [gp_pdpt], rax
+        lea rax, [gp_pdpt]
+        call phys
+        or rax, 3
+        mov [pml4 + 266 * 8], rax
+        and r13d, 0x3FFFFFFF
+        mov r12, GP_IO
+        add r12, r13
+        invlpg [r12]
+        mov [gp_regs], r12
+        pop r13
+        pop rbx
+        ret
+
 ; gp_pp: eax = one of the brick's pages. rax = where it lies in memory. Changes rdx.
 gp_pp:  shl eax, 12
         lea rdx, [gp_mem]
@@ -210,6 +236,8 @@ gp_wake:
 ; gp_tick: while a run waits: are the three numbers there? After GP_TRIES looks it gives
 ; up. Either way it says so, with what the engine's registers hold, and lets the chip sleep.
 gp_tick:
+        cmp byte [gp_busy], 0
+        jne gp_xtick
         cmp byte [gp_wait], 0
         je gp_r
         clflush [gp_mem + GP_TARGET * 4096]     ; read memory, not an old line of the cache
@@ -298,6 +326,260 @@ gp_hex: mov edx, eax
         jnz .d
         ret
 
+; gp_exec: a program's batch (GPU, n = 2). It waits its turn; with none running it starts.
+gp_exec:
+        movzx eax, byte [gp_qn]
+        cmp eax, GP_QN
+        jb .room
+        mov rdx, [rdi + 8]      ; no room: it failed
+        jmp gp_no
+.room:  movzx ecx, byte [gp_qt]
+        lea ecx, [rcx + rcx * 2]
+        mov rax, [rdi + 8]
+        mov [gp_q + rcx * 8], rax
+        mov rax, [rdi + 16]
+        mov [gp_q + rcx * 8 + 8], rax
+        mov rax, [rdi + 24]
+        mov [gp_q + rcx * 8 + 16], rax
+        inc byte [gp_qt]
+        and byte [gp_qt], GP_QN - 1
+        inc byte [gp_qn]
+        cmp byte [gp_busy], 0
+        jne gp_r
+; gp_next: start the batch that waited longest. With none, the chip may sleep.
+gp_next:
+        mov byte [gp_busy], 0
+        cmp byte [gp_qn], 0
+        jne .one
+        cmp byte [gp_awake], 0
+        je gp_r
+        mov byte [gp_awake], 0
+        push r12
+        mov r12, [gp_regs]
+        mov eax, 0x00010000
+        call gp_wake
+        pop r12
+        ret
+.one:   movzx ecx, byte [gp_qh]
+        lea ecx, [rcx + rcx * 2]
+        mov rax, [gp_q + rcx * 8]
+        mov [gp_cur], rax
+        mov rax, [gp_q + rcx * 8 + 8]
+        mov [gp_cur + 8], rax
+        mov rax, [gp_q + rcx * 8 + 16]
+        mov [gp_cur + 16], rax
+        inc byte [gp_qh]
+        and byte [gp_qh], GP_QN - 1
+        dec byte [gp_qn]
+        mov byte [gp_busy], 1
+        cmp byte [gp_cur], GP_CTXS
+        jae gp_fail
+        cmp byte [gp_found], 0
+%ifdef TEST
+        je gp_sim               ; no chip in the test: the brick reads the batch itself
+%else
+        je gp_fail
+%endif
+        cmp byte [gp_dead], 0
+        jne gp_fail
+        jmp gp_submit
+
+; gp_fail: the batch that runs failed. gp_ok: it ran. Say so, and start the next.
+gp_fail:
+        mov rdx, [gp_cur]
+        call gp_no
+        jmp gp_next
+gp_ok:  mov rdx, [gp_cur]
+        xor esi, esi
+        call gp_say
+        jmp gp_next
+; gp_no: GPUDONE for run rdx: it failed. gp_say: the same with esi = how it went.
+gp_no:  mov esi, 1
+gp_say: mov edi, GPUDONE
+        xor ecx, ecx
+        xor r8d, r8d
+        jmp send
+
+; gp_submit: hand the batch in gp_cur to the engine, in its context.
+gp_submit:
+        push rbx
+        push r12
+        cmp qword [gp_regs], 0
+        jne .have
+        call gp_map
+.have:  mov r12, [gp_regs]
+        cmp byte [gp_awake], 0
+        jne .awake
+        mov eax, 0x00010001
+        call gp_wake
+        jnc .up
+        lea rsi, [gp_mdead]
+        mov edx, gp_mdead_n
+        call print
+        pop r12
+        pop rbx
+        jmp gp_fail
+.up:    mov byte [gp_awake], 1
+.awake: cmp byte [gp_named], 0
+        jne .named
+        mov byte [gp_named], 1
+        xor ebx, ebx            ; the chip's table: the contexts' pages, once
+.pte:   mov eax, ebx
+        shl eax, 12
+        lea rdx, [gp_xmem]
+        add rax, rdx
+        call phys
+        or rax, 1
+        mov [r12 + GP_GGTT + ((GP_G >> 12) + GP_X) * 8 + rbx * 8], rax
+        inc ebx
+        cmp ebx, GP_XPAGES
+        jb .pte
+        mov dword [r12 + 0x101008], 1
+.named: movzx ebx, byte [gp_cur]        ; the context
+        imul ebx, ebx, GP_CPG
+        mov eax, ebx
+        shl eax, 12
+        lea rdx, [gp_xmem]
+        add rdx, rax                    ; its pages
+        lea rsi, [gp_image]             ; its registers, anew each run: the engine loads
+        lea rdi, [rdx + 4096]           ; all of them from here
+        mov ecx, 128
+        cld
+        rep movsd
+        lea eax, [rbx + GP_X + 24]      ; the ring: its page, and the 8 words below
+        shl eax, 12
+        add eax, GP_G
+        mov [rdx + 4096 + 9 * 4], eax
+        mov dword [rdx + 4096 + 7 * 4], 8 * 4
+        mov rax, [gp_cur + 16]          ; where the program's space starts
+        mov [rdx + 4096 + 0x33 * 4], eax
+        shr rax, 32
+        mov [rdx + 4096 + 0x31 * 4], eax
+        lea rdi, [rdx + 24 * 4096]
+        mov dword [rdi], 0x18800101     ; run the batch, in that space,
+        mov rax, [gp_cur + 8]
+        mov [rdi + 4], rax
+        mov dword [rdi + 12], 0x10400002        ; then store the run's number
+        mov dword [rdi + 16], GP_G + GP_DONE * 4096
+        mov dword [rdi + 20], 0
+        mov eax, [gp_cur + 4]
+        mov [rdi + 24], eax
+        mov dword [rdi + 28], 0
+        clflush [rdi]
+        mov ecx, 2 * 64                 ; and out of this core's cache with the registers
+        lea rdi, [rdx + 4096 - 64]
+.fl:    add rdi, 64
+        clflush [rdi]
+        dec ecx
+        jnz .fl
+        mfence
+        mov dword [r12 + GP_RCS + 0x98], 0xFFFFFFFF
+        mov dword [r12 + GP_RCS + 0x29C], 0x00080008
+        mov dword [r12 + GP_RCS + 0x9C], 0x01000000
+        mov dword [r12 + GP_RCS + 0x80], GP_G + GP_XHWSP * 4096
+        mov eax, [r12 + GP_RCS + 0x80]
+        lea eax, [rbx + GP_X]
+        shl eax, 12
+        add eax, GP_G | 0x11D
+        mov [r12 + GP_RCS + 0x510], eax
+        movzx eax, byte [gp_cur]
+        add eax, GP_CTX + 1             ; each context has a number of its own
+        shl eax, 7
+        mov [r12 + GP_RCS + 0x514], eax
+        mov dword [r12 + GP_RCS + 0x518], 0
+        mov dword [r12 + GP_RCS + 0x51C], 0
+        mov dword [r12 + GP_RCS + 0x550], 1
+        mov byte [gp_wait], GP_TRIES
+        mov byte [gp_cool], 0
+        mov eax, 10
+        call tick_want
+        pop r12
+        pop rbx
+        ret
+
+; gp_xtick: a program's batch runs: has its number landed? The TICK after that the
+; engine has put the context away, and the next batch may start. After GP_TRIES looks
+; the brick gives up, for good: an engine that stands still is not kicked again.
+gp_xtick:
+        cmp byte [gp_cool], 0
+        jne gp_ok
+        clflush [gp_xmem + (GP_DONE - GP_X) * 4096]
+        mfence
+        mov eax, [gp_cur + 4]
+        cmp [gp_xmem + (GP_DONE - GP_X) * 4096], eax
+        jne .not
+        mov byte [gp_cool], 1
+        jmp .want
+.not:   dec byte [gp_wait]
+        jz .late
+.want:  mov eax, 10
+        jmp tick_want
+.late:  mov byte [gp_dead], 1
+        lea rsi, [gp_mstuck]
+        mov edx, gp_mstuck_n
+        call print
+        mov rdx, [gp_cur]
+        mov esi, 2              ; it may still read the program's memory
+        call gp_say
+        jmp gp_next
+
+%ifdef TEST
+; gp_sim: no chip (QEMU): read the batch as the chip would, through the program's tables.
+; It knows three commands: store a number, nothing, and the end.
+gp_sim: mov rsi, [gp_cur + 8]
+        mov ecx, 64
+.c:     mov rax, rsi
+        call gp_simva
+        jc gp_fail
+        mov edx, [rax]
+        cmp edx, 0x05000000
+        je gp_ok
+        test edx, edx
+        jnz .st
+        add rsi, 4
+        jmp .n
+.st:    cmp edx, 0x10000002
+        jne gp_fail
+        mov r10d, [rax + 12]
+        mov rax, [rax + 4]
+        call gp_simva
+        jc gp_fail
+        mov [rax], r10d
+        add rsi, 16
+.n:     dec ecx
+        jnz .c
+        jmp gp_fail
+; gp_simva: rax = an address in the program's graphics space. rax = where that is, or
+; carry set if no table names it. Changes rdx rdi r8 r9.
+gp_simva:
+        mov r8, [gp_cur + 16]
+        mov edi, 39
+.l:     mov rdx, rax
+        push rcx
+        mov ecx, edi
+        shr rdx, cl
+        pop rcx
+        and edx, 0x1FF
+        mov r9, PHYS
+        add r9, r8
+        mov r8, [r9 + rdx * 8]
+        test r8b, 1
+        jz .no
+        mov r9, 0x000FFFFFFFFFF000
+        and r8, r9
+        sub edi, 9
+        cmp edi, 12
+        jae .l
+        and eax, 0xFFF
+        add rax, r8
+        mov r9, PHYS
+        add rax, r9
+        clc
+        ret
+.no:    stc
+        ret
+%endif
+
 gp_mnone:  db "gpu: no Intel graphics chip this brick knows", 10
 gp_mnone_n equ $ - gp_mnone
 gp_mdead:  db "gpu: the chip did not wake", 10
@@ -306,6 +588,8 @@ gp_mok:    db "gpu: STEP TWO WORKS: the engine ran a ring and a batch in its own
 gp_mok_n   equ $ - gp_mok
 gp_mlate:  db "gpu: step two did not finish; the next line says how far it came", 10
 gp_mlate_n equ $ - gp_mlate
+gp_mstuck: db "gpu: a program's batch did not end; the brick runs no more of them until a restart", 10
+gp_mstuck_n equ $ - gp_mstuck
 gp_ntgt:   db " target"
 gp_ntgt_n  equ $ - gp_ntgt
 gp_nhws:   db " switched"
@@ -378,4 +662,17 @@ gp_regs:   resq 1               ; the registers, once a run has shown them
 gp_line:   resb 400
 gp_found:  resb 1               ; 1: the chip is there
 gp_wait:   resb 1               ; looks left for the run that is on its way, 0: none
+gp_busy:   resb 1               ; a program's batch runs
+gp_cool:   resb 1               ; and its number has landed
+gp_awake:  resb 1               ; the chip is held awake for programs' batches
+gp_named:  resb 1               ; the chip's table names the contexts' pages
+gp_dead:   resb 1               ; a batch did not end: no more are run
+gp_qh:     resb 1               ; the batches that wait: the first,
+gp_qt:     resb 1               ; where the next goes,
+gp_qn:     resb 1               ; and how many
+           alignb 8
+gp_cur:    resq 3               ; the batch that runs: GPU's a, b and c
+gp_q:      resq 3 * GP_QN
+           alignb 4096
+gp_xmem:   resb GP_XPAGES * 4096        ; the contexts, the page for numbers, the engine's page
 section .text

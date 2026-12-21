@@ -545,7 +545,8 @@ r3_call:
         cld
         rep movsq
         lea rax, [r3_back]
-        mov [rdx - 8], rax
+        mov [r3_way], rax       ; in the state every base shares: a new base on trial that
+        mov [rdx - 8], rax      ; breaks leaves the brick's return to the old one
         sub rdx, 8
         mov [r3_rsp], rdx
         mov rax, [bricks + rbx * 8]
@@ -653,8 +654,7 @@ r3_trap:
         mov rax, cr2
         cmp rax, [rsp + 16]
         jne .bad
-        lea rcx, [r3_back]
-        cmp rax, rcx
+        cmp rax, [r3_way]       ; the way back of the base that called it
         je .back
         lea rcx, [print]        ; the doors, 8 bytes each, print the first
         sub rax, rcx
@@ -3233,6 +3233,8 @@ win_phys:       resq 32         ; per brick: where its window's registers are,
 win_n:          resd 32         ; and how many pages of them
 win_for:        resd 1          ; the brick whose window shows now, + 1
 r3_start:       resb 1          ; 1: the brick in ring 3 handles START
+                alignb 8
+r3_way:         resq 1          ; where the brick in ring 3 returns to: the r3_back of the base that called it
         alignb 8
 %if NBRICKS > 32
   %error "pr_brick has room for 32 bricks"

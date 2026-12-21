@@ -250,7 +250,7 @@ LX_CONN  equ 33
 ; What this brick may hear and send, and the interrupt lines it may open (types.inc)
 linux_hears equ bit(START) | bit(KEY) | bit(FAULT) | bit(RESUME) | bit(SIZE) | bit(TICK) \
         | bit(SCAN) | bit(MOUSE) | bit(DONE) | bit(DRIVE) | bit(ROOM) | bit(SENT) | bit(LINK) \
-        | bit(VDONE) | bit(BATTERY) | bit(CLOCK) | bit(LIGHT)
+        | bit(VDONE) | bit(BATTERY) | bit(CLOCK) | bit(LIGHT) | bit(GPUDONE)
 linux_sends equ bit(TEXT) | bit(RESUME) | bit(DRIVE) | bit(DISK) | bit(SOUND) | bit(LINK) | bit(PICTURE) | bit(POINTER) \
         | bit(VAULT) | bit(NETS) | bit(LOOK) | bit(VOLUME) | bit(LIGHT) | bit(CORE) \
         | bit(GPU)
@@ -305,7 +305,8 @@ lx_on:  dq lx_start, lx_key, linux.ret, linux.ret, linux.ret, lx_fault, lx_run
         dq linux.ret, lx_room, linux.ret, linux.ret, lx_sent, linux.ret, linux.ret, lx_vdone
         dq linux.ret, lx_swap, lx_battery, linux.ret, lx_clockis
         dq linux.ret, lx_lightis, lx_link
-        times 32 - ($ - lx_on) / 8 dq linux.ret
+        times 33 - ($ - lx_on) / 8 dq linux.ret
+        dq lx_gdone
 
 lx_size:
         mov eax, [rdi + 4]
@@ -3741,6 +3742,8 @@ lx_mmap:                        ; mmap(addr, n, prot, flags, fd, offset)
         rep movsb
 .r:     ret
 .dumb:  shr r9, 28              ; a picture frame draws in: offset = its number << 28
+        cmp r9, 0x100           ; above the pictures: an object made for the chip
+        ja .gobj
         cmp r9, LX_DUMBS
         ja lx_einval
         imul r9, r9, DB_SIZE
@@ -3748,6 +3751,19 @@ lx_mmap:                        ; mmap(addr, n, prot, flags, fd, offset)
         cmp dword [rdx + DB_USED], 0
         je lx_einval
         mov r8, [rdx + DB_MO]
+        xor r9d, r9d
+        jmp lx_shmo
+.gobj:  lea eax, [r9 - 0x100]
+        lea rdi, [lx_gobj]
+        mov ecx, LX_GOBJ
+        call lx_gget
+        jz lx_einval
+        mov r8, [rdi + G_A]
+        mov rax, [r8 + MO_SIZE]
+        add rax, 0x1FFFFF
+        and rax, -0x200000
+        cmp rsi, rax
+        ja lx_einval
         xor r9d, r9d
         jmp lx_shmo
 
@@ -5694,6 +5710,8 @@ lx_endgrp:
         call lx_end
         mov edi, r13d
         call lx_dreap
+        mov edi, r13d
+        call lx_greap
         pop r13
         pop r12
         pop rbx
@@ -18340,7 +18358,578 @@ lx_drmcalls:
         LXCALL 0xC00464AF, lx_zero      ; RMFB
         LXCALL 0xC00464B4, lx_ddestroy  ; DESTROY_DUMB
         LXCALL 0x40086409, lx_zero      ; GEM_CLOSE
+        LXCALL 0xC0386441, lx_gcreate   ; the chip's calls: GEM_CREATE
+        LXCALL 0xC0286442, lx_gmmapoff  ; GEM_MMAP_OFFSET
+        LXCALL 0xC0206443, lx_gvmcreate ; VM_CREATE
+        LXCALL 0x40186444, lx_gvmdestroy        ; VM_DESTROY
+        LXCALL 0x40886445, lx_gbind     ; VM_BIND
+        LXCALL 0xC0306446, lx_gqcreate  ; EXEC_QUEUE_CREATE
+        LXCALL 0x40186447, lx_gqdestroy ; EXEC_QUEUE_DESTROY
+        LXCALL 0x40386449, lx_gexec     ; EXEC
+        LXCALL 0xC00864BF, lx_gscreate  ; SYNCOBJ_CREATE
+        LXCALL 0xC00864C0, lx_gsdestroy ; SYNCOBJ_DESTROY
+        LXCALL 0xC02864C3, lx_gswait    ; SYNCOBJ_WAIT
         dd -1
+
+; The same device as a graphics chip: the calls Mesa's driver for Intel's chips makes
+; (Linux's "xe" calls; numbers and layouts from its public header, no code of it).
+; A program makes objects (memory it maps and the chip reads), an address space of its
+; own for the chip (page tables this brick builds: the program names addresses, never
+; memory), a queue, and sync objects that tell when a batch ended. The gpu brick runs
+; the batches. All of it is the program's own: a number another program made is unknown
+; here, and at the program's end everything goes back, after its last batch has ended.
+; Limits for now: an object is never freed before its program ends; an address space
+; has 511 tables (about 1 GiB named); the end of a batch is seen within 10 ms.
+LX_GOBJ  equ 64                 ; objects
+LX_GVMS  equ 8                  ; address spaces
+LX_GSYN  equ 16                 ; sync objects
+G_A      equ 0                  ; dq, 0 if free. Object: its MO_ entry. Space: its 2 MiB of
+                                ; tables (physical). Queue: dd its space. Sync object: dd 1
+G_BUSY   equ 4                  ; queue: dd a batch of it runs
+G_SIG    equ 4                  ; sync object: dd what it waited for has ended
+G_B      equ 8                  ; dd. Space: tables handed out. Queue, sync object: the
+                                ; number of the run it has, or waits for
+G_OWN    equ 12                 ; dd: the program that made it, -1 once that ended
+%macro GARG 1                   ; the call's words lie in the program's room
+        lea rcx, [rdx + %1]
+        UPTR rcx, lx_efault
+%endmacro
+
+; lx_gnew: rdi = a table, ecx = its entries. rdi = a free one, now the running program's,
+; and eax = its number from 1; or eax = 0. The caller fills G_A. Changes rcx r9.
+lx_gnew:
+        mov r9d, ecx
+.f:     cmp qword [rdi + G_A], 0
+        je .got
+        add rdi, 16
+        dec ecx
+        jnz .f
+        xor eax, eax
+        ret
+.got:   mov eax, r9d
+        sub eax, ecx
+        inc eax
+        mov r9, [lx_cur]
+        mov r9d, [r9 + P_TGID]
+        mov [rdi + G_OWN], r9d
+        ret
+
+; lx_gget: rdi = a table, ecx = its entries, eax = a number. rdi = that entry if the
+; running program made it; else rdi = 0 and the zero flag is set. Changes rax r9.
+lx_gget:
+        dec eax
+        cmp eax, ecx
+        jae .no
+        shl eax, 4
+        add rdi, rax
+        cmp qword [rdi + G_A], 0
+        je .no
+        mov r9, [lx_cur]
+        mov r9d, [r9 + P_TGID]
+        cmp [rdi + G_OWN], r9d
+        jne .no
+        test rdi, rdi
+        ret
+.no:    xor edi, edi
+        ret
+
+lx_gcreate:                     ; GEM_CREATE: size in; handle out
+        GARG 56
+        mov rax, [rdx + 8]
+        add rax, 0xFFF
+        and rax, -0x1000
+        jz lx_einval
+        cmp rax, MO_N << 21
+        ja lx_einval
+        lea r8, [lx_mems]
+        mov ecx, LX_MEMS
+.m:     cmp dword [r8 + MO_REFS], 0
+        je .mo
+        add r8, MO_LEN
+        dec ecx
+        jnz .m
+.full:  mov rax, -12
+        ret
+.mo:    lea rdi, [lx_gobj]
+        mov ecx, LX_GOBJ
+        push rax
+        call lx_gnew
+        pop rcx
+        test eax, eax
+        jz .full
+        mov [rdi + G_A], r8
+        mov dword [r8 + MO_REFS], 1     ; the object's own hold on its memory
+        mov [r8 + MO_SIZE], rcx
+        add eax, 0x100          ; pictures have the low numbers
+        mov [rdx + 28], eax
+        jmp lx_zero
+
+lx_gmmapoff:                    ; GEM_MMAP_OFFSET: handle in; the offset mmap takes out
+        GARG 40
+        mov eax, [rdx + 8]
+        sub eax, 0x100
+        lea rdi, [lx_gobj]
+        mov ecx, LX_GOBJ
+        call lx_gget
+        jz lx_enoent
+        mov eax, [rdx + 8]
+        shl rax, 28
+        mov [rdx + 16], rax
+        jmp lx_zero
+
+lx_gvmcreate:                   ; VM_CREATE: an address space; its number out
+        GARG 32
+        lea rdi, [lx_gvms]
+        mov ecx, LX_GVMS
+        call lx_gnew
+        test eax, eax
+        jz .full
+        mov ecx, eax
+        call lx_chunk           ; zeroed: its first page is the top table
+        test rax, rax
+        jz .full
+        mov [rdi + G_A], rax
+        mov dword [rdi + G_B], 1
+        mov [rdx + 12], ecx
+        jmp lx_zero
+.full:  mov rax, -12
+        ret
+
+lx_gvmdestroy:                  ; VM_DESTROY: not while a batch runs in it
+        GARG 24
+        mov eax, [rdx]
+        mov r8d, eax
+        lea rdi, [lx_gvms]
+        mov ecx, LX_GVMS
+        call lx_gget
+        jz lx_enoent
+        lea rax, [lx_gqs]
+        mov ecx, GP_CTXS
+.q:     cmp [rax + G_A], r8d
+        jne .n
+        cmp dword [rax + G_BUSY], 0
+        jne lx_gbusy
+.n:     add rax, 16
+        dec ecx
+        jnz .q
+        mov rax, [rdi + G_A]
+        shr rax, 21
+        bts [lx_free], rax
+        mov qword [rdi + G_A], 0
+        jmp lx_zero
+lx_gbusy:
+        mov rax, -16
+        ret
+
+; lx_gpte: r12 = an address space, r13 = an address in it, esi = 1 to make the tables
+; on the way. rax = where that page's entry lies, or 0 (no table, or none left).
+; Changes rcx rdx r8 r9 r10.
+lx_gpte:
+        mov r8, [r12 + G_A]
+        mov ecx, 39
+.l:     mov rdx, r13
+        shr rdx, cl
+        and edx, 0x1FF
+        mov r9, PHYS
+        add r9, r8
+        lea r9, [r9 + rdx * 8]
+        cmp ecx, 12
+        je .at
+        mov r8, [r9]
+        test r8b, 1
+        jnz .dn
+        test esi, esi
+        jz .no
+        mov r10d, [r12 + G_B]
+        cmp r10d, 512
+        jae .no
+        inc dword [r12 + G_B]
+        shl r10, 12
+        add r10, [r12 + G_A]
+        mov r8, r10
+        or r10, 3
+        mov [r9], r10
+.dn:    and r8, -0x1000
+        sub ecx, 9
+        jmp .l
+.at:    mov rax, r9
+        ret
+.no:    xor eax, eax
+        ret
+
+lx_gbind:                       ; VM_BIND: an object's pages at an address (op 0), or
+        GARG 136                ; nothing there any more (op 1). One at a time
+        cmp dword [rdx + 20], 1
+        jne lx_einval
+        push rbx
+        push r12
+        push r13
+        push r14
+        push r15
+        mov eax, [rdx + 8]
+        lea rdi, [lx_gvms]
+        mov ecx, LX_GVMS
+        call lx_gget
+        jz .noent
+        mov r12, rdi
+        mov r13, [rdx + 56]     ; the address,
+        mov r14, [rdx + 48]     ; how much,
+        mov rbx, [rdx + 40]     ; and from where in the object
+        mov rax, r13
+        or rax, r14
+        or rax, rbx
+        test eax, 0xFFF
+        jnz .inval
+        test r14, r14
+        jz .inval
+        cmp r14, MO_N << 21
+        ja .inval
+        mov rax, r13
+        shr rax, 47
+        jnz .inval
+        lea rax, [r13 + r14]
+        shr rax, 47
+        jnz .inval
+        xor r15d, r15d
+        mov eax, [rdx + 64]
+        cmp eax, 1
+        je .go
+        ja .inval
+        mov eax, [rdx + 32]
+        sub eax, 0x100
+        lea rdi, [lx_gobj]
+        mov ecx, LX_GOBJ
+        call lx_gget
+        jz .noent
+        mov r15, [rdi + G_A]
+        lea rax, [rbx + r14]
+        cmp rax, [r15 + MO_SIZE]
+        ja .inval
+.go:    push rdx
+.p:     xor esi, esi
+        test r15, r15
+        setnz sil
+        call lx_gpte
+        test r15, r15
+        jz .un
+        test rax, rax
+        jz .nomem
+        mov rdi, rax
+        mov rcx, rbx
+        shr rcx, 21
+        mov rax, [r15 + MO_PC + rcx * 8]
+        test rax, rax
+        jnz .have
+        call lx_chunk
+        test rax, rax
+        jz .nomem
+        mov [r15 + MO_PC + rcx * 8], rax
+.have:  mov rcx, rbx
+        and ecx, 0x1FFFFF
+        add rax, rcx
+        or rax, 3
+        mov [rdi], rax
+        jmp .nx
+.un:    test rax, rax
+        jz .nx
+        mov qword [rax], 0
+.nx:    add r13, 0x1000
+        add rbx, 0x1000
+        sub r14, 0x1000
+        jnz .p
+        pop rdx
+        mov ecx, [rdx + 108]    ; it is done at once: so say its sync objects
+        mov rsi, [rdx + 112]
+        xor r8d, r8d
+        call lx_gsyncs
+        jmp .out
+.nomem: pop rdx
+        mov rax, -12
+        jmp .out
+.inval: mov rax, -22
+        jmp .out
+.noent: mov rax, -2
+.out:   pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbx
+        ret
+
+; lx_gsyncs: rsi = a call's list of ecx sync entries (48 bytes each), r8d = the run
+; they wait for, 0 for none (they are told at once). rax = 0, or the error. Only sync
+; objects to be told are looked at. Changes rax rcx rsi rdi r9.
+lx_gsyncs:
+        test ecx, ecx
+        jz lx_zero
+        cmp ecx, 8
+        ja lx_einval
+        UPTR rsi, lx_efault
+        lea rax, [rsi + 8 * 48]
+        UPTR rax, lx_efault
+.s:     cmp dword [rsi + 8], 0
+        jne .n
+        test dword [rsi + 12], 1
+        jz .n
+        mov eax, [rsi + 16]
+        lea rdi, [lx_gsyn]
+        push rcx
+        mov ecx, LX_GSYN
+        call lx_gget
+        pop rcx
+        jz lx_enoent
+        mov [rdi + G_B], r8d
+        xor eax, eax
+        test r8d, r8d
+        setz al
+        mov [rdi + G_SIG], eax
+.n:     add rsi, 48
+        dec ecx
+        jnz .s
+        jmp lx_zero
+
+lx_gqcreate:                    ; EXEC_QUEUE_CREATE: one engine (render), one space
+        GARG 48
+        cmp word [rdx + 8], 1
+        jne lx_einval
+        cmp word [rdx + 10], 1
+        jne lx_einval
+        mov rsi, [rdx + 24]
+        UPTR rsi, lx_efault
+        lea rax, [rsi + 8]
+        UPTR rax, lx_efault
+        cmp word [rsi], 0
+        jne lx_einval
+        mov eax, [rdx + 12]
+        lea rdi, [lx_gvms]
+        mov ecx, LX_GVMS
+        call lx_gget
+        jz lx_enoent
+        lea rdi, [lx_gqs]
+        mov ecx, GP_CTXS
+        call lx_gnew
+        test eax, eax
+        jz .full
+        mov ecx, [rdx + 12]
+        mov [rdi + G_A], ecx
+        mov dword [rdi + G_BUSY], 0
+        mov dword [rdi + G_B], 0
+        mov [rdx + 20], eax
+        jmp lx_zero
+.full:  mov rax, -12
+        ret
+
+lx_gqdestroy:                   ; EXEC_QUEUE_DESTROY: not while its batch runs
+        GARG 24
+        mov eax, [rdx]
+        lea rdi, [lx_gqs]
+        mov ecx, GP_CTXS
+        call lx_gget
+        jz lx_enoent
+        cmp dword [rdi + G_BUSY], 0
+        jne lx_gbusy
+        mov qword [rdi], 0
+        mov qword [rdi + 8], 0
+        jmp lx_zero
+
+lx_gexec:                       ; EXEC: run the batch at an address of the queue's space
+        GARG 56
+        cmp word [rdx + 32], 1
+        jne lx_einval
+.again: mov eax, [rdx + 8]
+        lea rdi, [lx_gqs]
+        mov ecx, GP_CTXS
+        call lx_gget
+        jz lx_enoent
+        cmp dword [rdi + G_BUSY], 0
+        je .free
+        push rdx                ; one batch of a queue at a time: wait for the last
+        xor eax, eax
+        call lx_nap
+        pop rdx
+        jmp .again
+.free:  mov r10, rdi
+        mov eax, [rdi + G_A]
+        lea rdi, [lx_gvms]
+        mov ecx, LX_GVMS
+        call lx_gget
+        jz lx_enoent
+        mov r11, [rdi + G_A]
+        inc dword [lx_grun]     ; the run's number, never 0
+        jnz .ok
+        inc dword [lx_grun]
+.ok:    mov r8d, [lx_grun]
+        mov ecx, [rdx + 12]
+        mov rsi, [rdx + 16]
+        call lx_gsyncs
+        test rax, rax
+        jnz .r
+        mov [r10 + G_B], r8d
+        mov dword [r10 + G_BUSY], 1
+        lea rax, [lx_gqs]
+        sub r10, rax
+        shr r10, 4              ; its context in the gpu brick
+        shl r8, 32
+        or r8, r10
+        mov rcx, [rdx + 24]
+        mov rdx, r8
+        mov r8, r11
+        mov edi, GPU
+        mov esi, 2
+        call send
+        xor eax, eax
+.r:     ret
+
+; lx_gdone: GPUDONE: a batch ended (n = 0), did not run (1), or the engine stood still
+; (2: nothing the chip may still read is freed after that).
+lx_gdone:
+        cmp dword [rdi + 4], 2
+        jne .ok
+        mov byte [lx_gleak], 1
+.ok:    mov eax, [rdi + 8]
+        mov edx, [rdi + 12]
+        cmp eax, GP_CTXS
+        jae .s
+        shl eax, 4
+        lea rcx, [lx_gqs]
+        add rcx, rax
+        cmp [rcx + G_B], edx
+        jne .s
+        mov dword [rcx + G_BUSY], 0
+.s:     lea rcx, [lx_gsyn]
+        mov eax, LX_GSYN
+.y:     cmp [rcx + G_B], edx
+        jne .n
+        cmp dword [rcx + G_A], 0
+        je .n
+        mov dword [rcx + G_B], 0
+        mov dword [rcx + G_SIG], 1
+.n:     add rcx, 16
+        dec eax
+        jnz .y
+        call lx_gsweep
+        jmp lx_wake
+
+lx_gscreate:                    ; SYNCOBJ_CREATE
+        GARG 8
+        lea rdi, [lx_gsyn]
+        mov ecx, LX_GSYN
+        call lx_gnew
+        test eax, eax
+        jz .full
+        mov dword [rdi + G_A], 1
+        mov ecx, [rdx + 4]
+        and ecx, 1              ; made as already told
+        mov [rdi + G_SIG], ecx
+        mov dword [rdi + G_B], 0
+        mov [rdx], eax
+        jmp lx_zero
+.full:  mov rax, -12
+        ret
+
+lx_gsdestroy:                   ; SYNCOBJ_DESTROY
+        GARG 8
+        mov eax, [rdx]
+        lea rdi, [lx_gsyn]
+        mov ecx, LX_GSYN
+        call lx_gget
+        jz lx_enoent
+        mov qword [rdi], 0
+        mov qword [rdi + 8], 0
+        jmp lx_zero
+
+lx_gswait:                      ; SYNCOBJ_WAIT: until all of them are told, or a time
+        GARG 40
+        mov ecx, [rdx + 16]
+        dec ecx
+        cmp ecx, 8
+        jae lx_einval
+        mov rsi, [rdx]
+        UPTR rsi, lx_efault
+        lea rax, [rsi + 32]
+        UPTR rax, lx_efault
+.again: mov rsi, [rdx]
+        mov r8d, [rdx + 16]
+.h:     mov eax, [rsi]
+        lea rdi, [lx_gsyn]
+        mov ecx, LX_GSYN
+        call lx_gget
+        jz lx_enoent
+        cmp dword [rdi + G_SIG], 0
+        je .wait
+        add rsi, 4
+        dec r8d
+        jnz .h
+        mov dword [rdx + 24], 0
+        jmp lx_zero
+.wait:  mov rax, [rdx + 8]      ; the time to give up: ns since boot
+        test rax, rax
+        jle .late
+        push rdx
+        xor edx, edx
+        mov ecx, 1000000
+        div rcx
+        pop rdx
+        cmp rax, [lx_now]
+        jbe .late
+        push rdx
+        call lx_nap
+        pop rdx
+        jmp .again
+.late:  mov rax, -62
+        ret
+
+; lx_greap: edi = a program that ended. What it made for the chip is no program's now.
+; lx_gsweep: free what is no program's, unless one of its batches still runs: then
+; lx_gdone comes here again. Changes rax rcx rdx rsi.
+lx_greap:
+        lea rax, [lx_gobj]
+        mov ecx, LX_GOBJ + LX_GVMS + GP_CTXS + LX_GSYN
+.o:     cmp [rax + G_OWN], edi
+        jne .n
+        cmp qword [rax + G_A], 0
+        je .n
+        mov dword [rax + G_OWN], -1
+.n:     add rax, 16
+        dec ecx
+        jnz .o
+lx_gsweep:
+        cmp byte [lx_gleak], 0
+        jne .r
+        lea rax, [lx_gqs]
+        mov ecx, GP_CTXS
+.b:     cmp dword [rax + G_OWN], -1
+        jne .bn
+        cmp dword [rax + G_BUSY], 0
+        jne .r
+.bn:    add rax, 16
+        dec ecx
+        jnz .b
+        lea rsi, [lx_gobj]
+        mov ecx, LX_GOBJ + LX_GVMS + GP_CTXS + LX_GSYN
+        xor edx, edx
+.f:     cmp dword [rsi + G_OWN], -1
+        jne .fn
+        cmp qword [rsi + G_A], 0
+        je .fn
+        cmp edx, LX_GOBJ
+        jae .vm
+        mov rax, [rsi + G_A]
+        call mo_unref
+        jmp .z
+.vm:    cmp edx, LX_GOBJ + LX_GVMS
+        jae .z
+        mov rax, [rsi + G_A]
+        shr rax, 21
+        bts [lx_free], rax
+.z:     mov qword [rsi], 0
+        mov qword [rsi + 8], 0
+.fn:    add rsi, 16
+        inc edx
+        dec ecx
+        jnz .f
+.r:     ret
+
 
 lx_dres:
         mov rcx, [rdx + 8]
@@ -18876,6 +19465,7 @@ lx_sh:  LXALIAS "/bin/sh", lx_bare      ; dash instead, when the boot disk bring
         LXF EXE, "/bin/mkdir", "build/mkdir"    ; Simpler cannot make a folder (userland/mkdir.asm)
         LXF EXE, "/bin/kill", "build/kill"      ; nor send a signal (userland/kill.asm)
         LXF EXE, "/bin/aplay", "build/aplay"    ; plays sound piped to it (userland/aplay.asm)
+        LXF EXE, "/bin/gputest", "build/gputest"        ; runs a batch of its own on the graphics chip
         LXF EXE, "/bin/df", "build/df"          ; the room left for files
         LXF EXE, "/bin/brightnessctl", "build/brightnessctl"    ; the backlight
         LXF EXE, "/bin/sync", "build/sync"      ; wait until the disk has the files (userland/*.asm)
@@ -19097,6 +19687,7 @@ lx_uname_f:
 %ifndef DESK
         LXF DIR, "/dev/dri"             ; test/elfs.asm asks the screen for pictures of
         LXDEV FT_DRM, "/dev/dri/card0"  ; sizes that make no sense
+        LXDEV FT_DRM, "/dev/dri/renderD128"
         LXF DIR, "/dev/input"           ; and test/run.sh reads a laptop's special keys
         LXDEV FT_KBD, "/dev/input/event0"
 %endif
@@ -19104,6 +19695,7 @@ lx_uname_f:
 %ifdef DESK
         LXF DIR, "/dev/dri"
         LXDEV FT_DRM, "/dev/dri/card0"
+        LXDEV FT_DRM, "/dev/dri/renderD128"
         LXF DIR, "/dev/input"
         LXDEV FT_KBD, "/dev/input/event0"
         LXF DIR, "/home"
@@ -19180,6 +19772,14 @@ lx_chans:       resb LX_CHANS * 16
 lx_ptys:        resb LX_PTYS * PT_SIZE
 lx_lsn:         resb LX_LSN * LS_SIZE
 lx_dumb:        resb (LX_DUMBS + 1) * DB_SIZE
+                alignb 8
+lx_gobj:        resb LX_GOBJ * 16       ; made for the chip, side by side (lx_greap):
+lx_gvms:        resb LX_GVMS * 16       ; objects, address spaces,
+lx_gqs:         resb GP_CTXS * 16       ; queues, each with a context in the gpu brick,
+lx_gsyn:        resb LX_GSYN * 16       ; and sync objects
+lx_grun:        resd 1          ; the last run's number
+lx_gleak:       resb 1          ; the engine stood still once: nothing more is freed
+                alignb 8
 lx_fbdead:      resq 1          ; a freed picture still on the screen: its memory
 lx_side:        resb 1          ; lx_spawn starts /etc/rc, not the first program
                 alignb 8

@@ -969,6 +969,13 @@ type_line "echo 1 > /dev/gpu"
 has "gpu: no Intel graphics chip this brick knows" \
     && ok "a write to /dev/gpu reaches the gpu brick, which finds no chip of its own in QEMU" \
     || bad "a write to /dev/gpu reaches the gpu brick, which finds no chip of its own in QEMU"
+# a program's own batch: objects, an address space, a queue and a sync object through
+# the calls Mesa makes. With no chip the gpu brick reads the batch itself, through the
+# page tables the linux brick built. 40 runs: what a program made goes back at its end
+type_line "dash -c 'i=0; n=0; while [ \$i -lt 40 ]; do gputest | grep -q \"BATCH RAN: 51090004\" && n=\$((n+1)); i=\$((i+1)); done; echo \"gpu ran \$n of 40.\"'"
+has "gpu ran 40 of 40." \
+    && ok "a program runs a batch of its own in its own graphics address space, 40 times over" \
+    || bad "a program runs a batch of its own in its own graphics address space, 40 times over"
 type_line exit
 has "[bare has ended]" && ok "exit ends bare" || bad "exit ends bare"
 # big and small cores: a test image calls cores 0 and 1 big and the rest small. A program
