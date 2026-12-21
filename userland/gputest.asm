@@ -154,6 +154,45 @@ _start: cmp qword [rsp], 1      ; with a word after its name: the copy engine
         mov r9d, 'f'
         test rax, rax
         js fail
+        mov eax, [gem + 28]     ; the target as a file, the way a window's picture goes
+        mov [prime], eax        ; to frame: the same object comes back from the file,
+        CALL 'g', 0xC00C642D, prime
+        mov eax, [prime + 8]
+        mov [imp + 8], eax
+        CALL 'h', 0xC00C642E, imp
+        mov r9d, 'i'
+        mov eax, [imp]
+        cmp eax, [gem + 28]
+        jne fail
+        mov eax, 8              ; the file's end is the object's size,
+        mov edi, [prime + 8]
+        xor esi, esi
+        mov edx, 2
+        syscall
+        mov r9d, 'j'
+        cmp rax, 4096
+        jne fail
+        mov eax, 9              ; and a map of the file shows what the chip wrote,
+        xor edi, edi
+        mov esi, 4096
+        mov edx, 1
+        mov r10d, 1
+        mov r8d, [prime + 8]
+        xor r9d, r9d
+        syscall
+        mov r9d, 'k'
+        cmp rax, -4096
+        ja fail
+        mov r13, rax
+        mov r9d, 'l'
+        mov eax, [r13]
+        cmp eax, 0x51090004
+        jne fail
+        CALL 'm', 0x40086409, gem + 28  ; also after the object itself is closed
+        mov r9d, 'n'
+        mov eax, [r13]
+        cmp eax, 0x51090004
+        jne fail
         mov rdi, [target]
         mov eax, [rdi]
         lea rsi, [ran]
@@ -234,6 +273,8 @@ told:   dq 0
 wt:     dq 0, 0
         dd 1, 0, 0, 0
         dq 0
+prime:  dd 0, 0x80000, 0
+imp:    dd 0, 0, 0
 sset:   dq 0
         dd 1, 0
 tofd:   dd 0, 1, 0, 0           ; as a sync file

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.295 (2026-12-21)
+
+- A picture the chip drew can be handed to another program as a file. This
+  is how a window's picture will reach frame without a copy through Mesa.
+  - New calls: an object as a file and back (PRIME), and the three calls a
+    program makes on such a file. The file's end is the object's size.
+  - Closing an object now gives its memory back, once no batch runs and no
+    file or map of it is left. Before, it stayed until the program ended.
+  - Room for 512 objects and 512 pieces of shared memory (was 64 of each).
+  - `gputest` shares its target this way and reads it through the file.
+  - Idle cost: none.
+
 ## 0.0.294 (2026-12-21)
 
 - Mesa's own driver for the chip (iris) starts, makes its address space and

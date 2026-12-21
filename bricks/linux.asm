@@ -38,7 +38,7 @@ SECF_SIZE equ 16 + LX_SECN * 8  ; a filter: dd its users, dd its length, dq the 
 LX_LSN   equ 8                  ; sockets listening on a name
 LX_DUMBS equ 6                  ; pictures: the greeter keeps 2 while frame draws in 2 or 3
 LX_PASS  equ 64                 ; fds on their way through sockets
-LX_MEMS  equ 64                 ; pieces of shared memory (memfd_create)
+LX_MEMS  equ 512                ; pieces of shared memory (memfd_create)
 LX_DGS   equ 32                 ; datagrams on their way to the tcpip brick, a power of 2
 MO_N     equ 32                 ; 2 MiB pieces in each, so 64 MiB at most
 LX_KEEP  equ 16                 ; 2 MiB pieces a file may not take: room for programs to start
@@ -8643,6 +8643,8 @@ lx_lseek:                       ; lseek(fd, offset, whence)
         jz lx_ebadf
         cmp dword [rax + F_TYPE], FT_FUSE
         je .fuse
+        cmp dword [rax + F_TYPE], FT_MEM
+        je .mem
         cmp dword [rax + F_TYPE], FT_FILE
         jne .pipe
         mov rcx, [rax + F_A]
@@ -8674,6 +8676,17 @@ lx_lseek:                       ; lseek(fd, offset, whence)
         js lx_einval
         mov [rax + F_POS], rsi
         mov rax, rsi
+        ret
+.mem:   cmp edx, 2              ; shared memory keeps no place: the end is its size
+        ja lx_einval
+        jb .m0
+        mov rcx, [rax + F_A]
+        mov rax, [rcx + MO_SIZE]
+        add rax, rsi
+        ret
+.m0:    xor eax, eax
+        test edx, edx
+        cmovz rax, rsi
         ret
 .pipe:  cmp dword [rax + F_TYPE], FT_PROC
         jne .null
@@ -9725,6 +9738,12 @@ lx_shmap:
         test r9d, 0x1FFFFF
         jnz lx_einval
         mov r8, [rax + F_A]
+        cmp qword [rax + F_B], 1        ; a chip object's file: around the cache, as
+        jne lx_shmo                     ; the chip writes it past this CPU's cache
+        mov byte [lx_shuc], 1
+        call lx_shmo
+        mov byte [lx_shuc], 0
+        ret
 ; lx_shmo: the same for r8 = a MO_ entry, such as a picture's memory.
 lx_shmo:
         call lx_owner           ; it changes rax rcx rdx
@@ -18151,6 +18170,8 @@ lx_ioctl:                       ; ioctl(fd, request, arg)
         je lx_evdev
         cmp ecx, FT_DSP
         je lx_dspctl
+        cmp ecx, FT_MEM
+        je lx_dmactl
         cmp ecx, FT_PROC
         jne .notty
         cmp dword [rax + F_A], HW_STORE
@@ -18514,7 +18535,9 @@ lx_drmcalls:
         LXCALL 0xC0406400, lx_gver      ; VERSION
         LXCALL 0xC00464AF, lx_zero      ; RMFB
         LXCALL 0xC00464B4, lx_ddestroy  ; DESTROY_DUMB
-        LXCALL 0x40086409, lx_zero      ; GEM_CLOSE
+        LXCALL 0x40086409, lx_gclose    ; GEM_CLOSE
+        LXCALL 0xC00C642D, lx_gprime    ; PRIME_HANDLE_TO_FD
+        LXCALL 0xC00C642E, lx_gimport   ; PRIME_FD_TO_HANDLE
         LXCALL 0xC010640C, lx_gcap      ; GET_CAP
         LXCALL 0xC0286440, lx_gquery    ; the chip's calls: DEVICE_QUERY
         LXCALL 0xC0386441, lx_gcreate   ; GEM_CREATE
@@ -18528,6 +18551,7 @@ lx_drmcalls:
         LXCALL 0xC00864BF, lx_gscreate  ; SYNCOBJ_CREATE
         LXCALL 0xC00864C0, lx_gsdestroy ; SYNCOBJ_DESTROY
         LXCALL 0xC01064C1, lx_gstofd    ; SYNCOBJ_HANDLE_TO_FD
+        LXCALL 0xC01064C2, lx_gsfromfd  ; SYNCOBJ_FD_TO_HANDLE
         LXCALL 0xC02864C3, lx_gswait    ; SYNCOBJ_WAIT
         LXCALL 0xC01064C4, lx_gsreset   ; SYNCOBJ_RESET
         LXCALL 0xC01064C5, lx_gssignal  ; SYNCOBJ_SIGNAL
@@ -18542,7 +18566,7 @@ lx_drmcalls:
 ; here, and at the program's end everything goes back, after its last batch has ended.
 ; Limits for now: an object is never freed before its program ends; an address space
 ; has 511 tables (about 1 GiB named); the end of a batch is seen within 10 ms.
-LX_GOBJ  equ 64                 ; objects
+LX_GOBJ  equ 512                ; objects
 LX_GVMS  equ 8                  ; address spaces
 LX_GSYN  equ 16                 ; sync objects
 G_A      equ 0                  ; dq, 0 if free. Object: its MO_ entry. Space: its 2 MiB of
@@ -18625,6 +18649,114 @@ lx_gcreate:                     ; GEM_CREATE: size in; handle out
         add eax, 0x100          ; pictures have the low numbers
         mov [rdx + 28], eax
         jmp lx_zero
+
+; GEM_CLOSE: the object is no program's now. Its memory goes back when no batch runs
+; and no file or map of it is left.
+lx_gclose:
+        GARG 8
+        mov eax, [rdx]
+        sub eax, 0x100
+        jbe lx_zero             ; a picture of the screen's: those end with DESTROY_DUMB
+        lea rdi, [lx_gobj]
+        mov ecx, LX_GOBJ
+        call lx_gget
+        jz lx_einval
+        mov dword [rdi + G_OWN], -1
+        call lx_gsweep
+        jmp lx_zero
+
+; PRIME_HANDLE_TO_FD: an object as a file, to hand to another program (frame gets a
+; window's picture this way). The file keeps the memory alive, as a memfd does.
+lx_gprime:
+        GARG 12
+        mov eax, [rdx]
+        sub eax, 0x100
+        lea rdi, [lx_gobj]
+        mov ecx, LX_GOBJ
+        call lx_gget
+        jz lx_enoent
+        mov r8, [rdi + G_A]
+        mov esi, [rdx + 4]
+        and esi, 0x80000        ; O_CLOEXEC
+        mov eax, FT_MEM
+        call lx_fnew
+        test rax, rax
+        jz lx_enfile
+        mov [rax + F_A], r8
+        mov qword [rax + F_B], 1        ; a chip object: maps of it go around the cache
+        inc dword [r8 + MO_REFS]
+        push rdx
+        call lx_install
+        pop rdx
+        test rax, rax
+        js .r
+        mov [rdx + 8], eax
+        xor eax, eax
+.r:     ret
+
+; PRIME_FD_TO_HANDLE: such a file as an object of the running program. The same object
+; gets the same number each time, as Mesa counts on.
+lx_gimport:
+        GARG 12
+        mov edi, [rdx + 8]
+        call lx_fd
+        test rax, rax
+        jz lx_ebadf
+        cmp dword [rax + F_TYPE], FT_MEM
+        jne lx_einval
+        cmp qword [rax + F_B], 1
+        jne lx_einval
+        mov r8, [rax + F_A]
+        mov r9, [lx_cur]
+        mov r9d, [r9 + P_TGID]
+        lea rdi, [lx_gobj]
+        xor eax, eax
+.f:     cmp [rdi + G_A], r8
+        jne .n
+        cmp [rdi + G_OWN], r9d
+        je .got
+.n:     add rdi, 16
+        inc eax
+        cmp eax, LX_GOBJ
+        jb .f
+        lea rdi, [lx_gobj]
+        mov ecx, LX_GOBJ
+        call lx_gnew
+        test eax, eax
+        jz .full
+        mov [rdi + G_A], r8
+        inc dword [r8 + MO_REFS]
+        dec eax
+.got:   add eax, 0x101
+        mov [rdx], eax
+        jmp lx_zero
+.full:  mov rax, -12
+        ret
+
+; ioctl on an object's file: frame says when it reads (SYNC), Mesa hands over and asks
+; for the file that tells when drawing is done. Drawing is waited for elsewhere here.
+lx_dmactl:
+        cmp qword [rax + F_B], 1
+        jne .no
+        cmp esi, 0x40086200     ; DMA_BUF_IOCTL_SYNC
+        je lx_zero
+        cmp esi, 0x40086203     ; IMPORT_SYNC_FILE
+        je lx_zero
+        cmp esi, 0xC0086202     ; EXPORT_SYNC_FILE: one that is always ready
+        jne .no
+        push rdx
+        mov eax, FT_NULL
+        call lx_fnew
+        mov esi, 0x80000
+        call lx_install
+        pop rdx
+        test rax, rax
+        js .r
+        mov [rdx + 4], eax
+        xor eax, eax
+.r:     ret
+.no:    mov rax, -25            ; ENOTTY
+        ret
 
 lx_gmmapoff:                    ; GEM_MMAP_OFFSET: handle in; the offset mmap takes out
         GARG 40
@@ -19019,13 +19151,16 @@ lx_gdone:
         call lx_gsweep
         jmp lx_wake
 
-lx_gcap:                        ; GET_CAP: dumb buffers (1) and sync objects (0x13): yes
+lx_gcap:                        ; GET_CAP: dumb buffers (1), sync objects (0x13), sharing (5)
         GARG 16
         xor eax, eax
         cmp qword [rdx], 1
         je .yes
         cmp qword [rdx], 0x13
+        je .yes
+        cmp qword [rdx], 5      ; objects as files, both ways (PRIME): 3
         jne .put
+        mov eax, 2
 .yes:   inc eax
 .put:   mov [rdx + 8], rax
         jmp lx_zero
@@ -19144,6 +19279,22 @@ lx_gstofd:
         xor eax, eax
 .r:     ret
 
+; SYNCOBJ_FD_TO_HANDLE, a sync file into a sync object: those files are always ready
+; here, so the object is told at once.
+lx_gsfromfd:
+        GARG 16
+        test dword [rdx + 4], 1 ; only that form
+        jz lx_einval
+        mov eax, [rdx]
+        lea rdi, [lx_gsyn]
+        mov ecx, LX_GSYN
+        call lx_gget
+        jz lx_enoent
+        mov dword [rdi + G_SIG], 1
+        mov dword [rdi + G_B], 0
+        call lx_wake
+        jmp lx_zero
+
 lx_gsreset:                     ; SYNCOBJ_RESET: these are not told any more
         xor r8d, r8d
         jmp lx_gsset
@@ -19233,11 +19384,9 @@ lx_gsweep:
         jne .r
         lea rax, [lx_gqs]
         mov ecx, GP_CTXS
-.b:     cmp dword [rax + G_OWN], -1
-        jne .bn
-        cmp dword [rax + G_BUSY], 0
+.b:     cmp dword [rax + G_BUSY], 0     ; any batch may still read what was closed
         jne .r
-.bn:    add rax, 16
+        add rax, 16
         dec ecx
         jnz .b
         lea rsi, [lx_gobj]
