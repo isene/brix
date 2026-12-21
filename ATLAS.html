@@ -635,7 +635,7 @@ const TRAPS = {
     { id: 't-4', title: 'Bricks in one mode', sub: 'programs in ring 3, most bricks in ring 0', steps: [
       step('t-4-1', 'check', 'Programs are walled off', null, `<p>Since 0.0.35 they run in user mode: the base's memory, the ports and the interrupt flag are out of reach.</p>`),
       step('t-4-2', 'fix', 'Calls are walled off too', null, `<p>Since 0.0.37 each thread's system calls run on a kernel stack of its own, and the linux brick checks every address a call is given. <code>wall</code> tests both.</p>`),
-      step('t-4-3', 'verify', 'Most bricks share one mode', null, `<p>Since 0.0.239 a brick marked <code>RING3</code> runs in user mode behind its own page tables; the test brick hostile fails seven attacks. The base and the other bricks still share the most trusted mode, so a brick with a bug there can reach any memory. wifi moves to ring 3 next.</p>`),
+      step('t-4-3', 'verify', 'Most bricks share one mode', null, `<p>Since 0.0.239 a brick marked <code>RING3</code> runs in user mode behind its own page tables; the test brick hostile fails its attacks. Since 0.0.288 the nvme brick runs this way too, and reaches its own disk through five doors. The base and the other bricks still share the most trusted mode, so a brick with a bug there can reach any memory. wifi moves to ring 3 next.</p>`),
     ]},
   ]
 };

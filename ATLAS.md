@@ -111,9 +111,9 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | net | 330 | QEMU's virtio network card: `FRAME` brings frames in, `WIRE` lends one out, `SENT` gives it back |
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
-| hostile | 62 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
+| hostile | 77 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
 
-The base and the bricks come to 42,996 lines of assembly. The linux brick is
+The base and the bricks come to 43,225 lines of assembly. The linux brick is
 45% of them.
 
 ### A key press, step by step
@@ -224,8 +224,9 @@ memory. Four places bend that:
   (ring 3), so they cannot reach the base's memory, a port or the interrupt
   flag. Each thread's system calls run on a kernel stack of its own, and the
   linux brick checks every address a program hands it. A brick marked `RING3`
-  runs in user mode too, behind its own page tables; so far only the test
-  brick hostile is. The others share the most trusted mode with the base, so
+  runs in user mode too, behind its own page tables: the test brick
+  hostile, and since 0.0.288 nvme, which reaches its own disk through five
+  doors. The others share the most trusted mode with the base, so
   a brick with a bug can reach any memory. wifi moves to ring 3 next.
 
 ## Splits the December 2026 review proposes
