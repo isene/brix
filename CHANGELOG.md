@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.297
+
+- 0.0.296 stopped every graphics run on the Dell: its new look at the chip's own page
+  table took the firmware's filler for something in use. The firmware points every
+  unused place at one spare page. A place that reads the same as the place after the
+  brick's last now counts as free.
+- When a place is taken after all, the log line says which place, what it has and what
+  a spare place has.
+- No test reaches this: QEMU has no graphics chip. The Dell run is the check.
+- Idle cost: none.
+
 ## 0.0.296
 
 - A program may make 32 queues on the graphics chip, where it was 4. GTK with its GL
