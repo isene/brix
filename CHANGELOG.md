@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.298
+
+- The gpu brick no longer reads the chip's own page table before it takes places there.
+  0.0.296 and 0.0.297 refused every graphics run on the Dell because of that look. The
+  table keeps its content over a warm restart: the Dell showed this brick's own entry
+  from the boot before at the first place, and bytes nobody wrote further on. A place
+  with something in it says nothing about use.
+- Only the firmware's screen, at the table's start, and this brick use the table.
+- No test reaches this: QEMU has no graphics chip. The Dell run is the check.
+- Idle cost: none.
+
 ## 0.0.297
 
 - 0.0.296 stopped every graphics run on the Dell: its new look at the chip's own page

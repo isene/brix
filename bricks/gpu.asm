@@ -441,54 +441,10 @@ gp_submit:
 .up:    mov byte [gp_awake], 1
 .awake: cmp byte [gp_named], 0
         jne .named
-        xor ebx, ebx            ; nothing else may have those places in the chip's table
-.free:  mov eax, ebx
-        shl eax, 12
-        lea rdx, [gp_xmem]
-        add rax, rdx
-        call phys
-        or rax, 1
-        mov rdx, [r12 + GP_GGTT + ((GP_G >> 12) + GP_X) * 8 + rbx * 8]
-        test dl, 1
-        jz .fnext
-        cmp rdx, rax            ; this brick's own, from before a restart
-        je .fnext
-        ; the firmware fills the table's unused places with one spare page: a place that
-        ; reads as the place after this brick's last is such a one
-        cmp rdx, [r12 + GP_GGTT + ((GP_G >> 12) + GP_X + GP_XPAGES) * 8]
-        je .fnext
-        push rdx                ; say which place, what it has and what a spare one has
-        lea rdi, [gp_line]
-        lea rsi, [gp_mused]
-        mov ecx, gp_mused_n
-        cld
-        rep movsb
-        mov eax, ebx
-        call gp_hex
-        mov al, ' '
-        stosb
-        mov eax, [rsp + 4]
-        call gp_hex
-        pop rax
-        call gp_hex
-        mov al, ' '
-        stosb
-        mov eax, [r12 + GP_GGTT + ((GP_G >> 12) + GP_X + GP_XPAGES) * 8 + 4]
-        call gp_hex
-        mov eax, [r12 + GP_GGTT + ((GP_G >> 12) + GP_X + GP_XPAGES) * 8]
-        call gp_hex
-        mov al, 10
-        stosb
-        lea rsi, [gp_line]
-        mov rdx, rdi
-        sub rdx, rsi
-        call print
-        pop r12
-        pop rbx
-        jmp gp_fail
-.fnext: inc ebx
-        cmp ebx, GP_XPAGES
-        jb .free
+        ; No look at what the places have first: the table lives in memory that keeps
+        ; its content over a warm restart, so it has this brick's entries of the boot
+        ; before and, further on, bytes nobody wrote. Only the firmware's screen (at the
+        ; table's start) and this brick use the table.
         mov byte [gp_named], 1
         xor ebx, ebx            ; the chip's table: the contexts' pages, once
 .pte:   mov eax, ebx
@@ -681,8 +637,6 @@ gp_mnone:  db "gpu: no Intel graphics chip this brick knows", 10
 gp_mnone_n equ $ - gp_mnone
 gp_mdead:  db "gpu: the chip did not wake", 10
 gp_mdead_n equ $ - gp_mdead
-gp_mused:  db "gpu: the chip's table is in use where the contexts go: "
-gp_mused_n equ $ - gp_mused
 gp_mok:    db "gpu: STEP TWO WORKS: the engine ran a ring and a batch in its own space, from RAM", 10
 gp_mok_n   equ $ - gp_mok
 gp_mlate:  db "gpu: step two did not finish; the next line says how far it came", 10
