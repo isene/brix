@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.291 (2026-12-21)
+
+- A program's batch runs on the real chip: five of five on the laptop, with
+  the chip asleep again 5 s later and idle watts unchanged (2.69 W).
+- Fix: after a program's batch the gpu brick said "step two did not finish"
+  and then broke with a page fault.
+  - The count of looks left for a program's batch stayed set, so the next
+    TICK took it for step two's self-test.
+  - The line that lets the chip sleep after the self-test had lost the
+    register that points at the chip (my change in 0.0.290).
+  - No test can catch this: QEMU has no chip, so the self-test never waits.
+
 ## 0.0.290 (2026-12-21)
 
 - Fix: a program's batch did not run on the real chip. The engine stood still

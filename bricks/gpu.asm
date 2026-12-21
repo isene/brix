@@ -259,8 +259,11 @@ gp_tick:
 .say:   mov byte [gp_wait], 0
         call print
         call gp_dump
+        push r12
+        mov r12, [gp_regs]      ; gp_wake reaches the registers through r12
         mov eax, 0x00010000
         call gp_wake
+        pop r12
         ret
 
 ; gp_dump: one line with the engine's registers and what it wrote, for a run that failed.
@@ -356,6 +359,7 @@ gp_exec:
 ; gp_next: start the batch that waited longest. With none, the chip may sleep.
 gp_next:
         mov byte [gp_busy], 0
+        mov byte [gp_wait], 0   ; or the next TICK takes the looks left for step two's
         cmp byte [gp_qn], 0
         jne .one
         cmp byte [gp_awake], 0
