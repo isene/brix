@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.296
+
+- A program may make 32 queues on the graphics chip, where it was 4. GTK with its GL
+  renderer makes more than 4 and Mesa stopped the program; zenity now draws that way in
+  a test desk. Each queue has its own context in the gpu brick: 3.3 MB of memory more,
+  touched only when the chip is used.
+- The gpu brick looks before it takes places in the chip's own page table for those
+  contexts. A place that something else has makes the run fail with a line in the log.
+- gputest makes 12 queues, so the suite fails if the room shrinks again.
+- Idle cost: none. The chip stays asleep until a program uses it.
+
 ## 0.0.295 (2026-12-21)
 
 - A picture the chip drew can be handed to another program as a file. This

@@ -193,6 +193,10 @@ _start: cmp qword [rsp], 1      ; with a word after its name: the copy engine
         mov eax, [r13]
         cmp eax, 0x51090004
         jne fail
+        mov r14d, 11            ; eleven more queues: GTK and a browser make that many
+.more:  CALL 'o', 0xC0306446, queue
+        dec r14d
+        jnz .more
         mov rdi, [target]
         mov eax, [rdi]
         lea rsi, [ran]

@@ -441,6 +441,27 @@ gp_submit:
 .up:    mov byte [gp_awake], 1
 .awake: cmp byte [gp_named], 0
         jne .named
+        xor ebx, ebx            ; nothing else may have those places in the chip's table
+.free:  mov eax, ebx
+        shl eax, 12
+        lea rdx, [gp_xmem]
+        add rax, rdx
+        call phys
+        or rax, 1
+        mov rdx, [r12 + GP_GGTT + ((GP_G >> 12) + GP_X) * 8 + rbx * 8]
+        test dl, 1
+        jz .fnext
+        cmp rdx, rax            ; this brick's own, from before a restart
+        je .fnext
+        lea rsi, [gp_mused]
+        mov edx, gp_mused_n
+        call print
+        pop r12
+        pop rbx
+        jmp gp_fail
+.fnext: inc ebx
+        cmp ebx, GP_XPAGES
+        jb .free
         mov byte [gp_named], 1
         xor ebx, ebx            ; the chip's table: the contexts' pages, once
 .pte:   mov eax, ebx
@@ -633,6 +654,8 @@ gp_mnone:  db "gpu: no Intel graphics chip this brick knows", 10
 gp_mnone_n equ $ - gp_mnone
 gp_mdead:  db "gpu: the chip did not wake", 10
 gp_mdead_n equ $ - gp_mdead
+gp_mused:  db "gpu: the chip's table is in use where the contexts go", 10
+gp_mused_n equ $ - gp_mused
 gp_mok:    db "gpu: STEP TWO WORKS: the engine ran a ring and a batch in its own space, from RAM", 10
 gp_mok_n   equ $ - gp_mok
 gp_mlate:  db "gpu: step two did not finish; the next line says how far it came", 10

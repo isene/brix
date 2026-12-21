@@ -1,4 +1,4 @@
-%define VERSION "0.0.295"      ; SlopOS's version: the shell says it, and uname -v
+%define VERSION "0.0.296"      ; SlopOS's version: the shell says it, and uname -v
 
 ; The message types. Each brick hears the types its manifest names (at the end of this file).
 ; A message is 32 bytes: dd type, dd n, then three data words a, b, c.
@@ -80,7 +80,7 @@ GPU     equ 32  ; the linux brick asks the graphics brick to try the chip (/dev/
                 ; program's graphics space; c = that space's top table (physical)
 GPUDONE equ 33  ; the graphics brick's answer: n = 0 the batch ran, 1 it did not, 2 the engine
                 ; stood still; a = as it was asked. Types go up to 62; 63 is the base's own
-GP_CTXS equ 4   ; the contexts programs' batches run in: one for each queue a program makes
+GP_CTXS equ 32  ; the contexts programs' batches run in: one for each queue a program makes
 LINK    equ 30  ; between the linux brick, which has the sockets, and the tcpip brick, which has
                 ; the connections: n = one of the LK_ below, a = which socket, or an address
 
