@@ -126,6 +126,34 @@ _start: cmp qword [rsp], 1      ; with a word after its name: the copy engine
         lea rax, [hand]
         mov [wt], rax
         CALL '9', 0xC02864C3, wt
+        lea rax, [hand]         ; the calls Mesa makes around a batch: untell the object,
+        mov [sset], rax
+        CALL 'a', 0xC01064C4, sset
+        mov rax, [wt + 8]
+        mov [late], rax
+        mov qword [wt + 8], 0   ; now a wait with no time must come back empty
+        mov eax, 16
+        mov edi, r12d
+        mov esi, 0xC02864C3
+        lea rdx, [wt]
+        syscall
+        mov r9d, 'b'
+        test rax, rax
+        jns fail
+        mov word [exec + 32], 0 ; a run with no batch tells it once the queue is idle
+        CALL 'c', 0x40386449, exec
+        mov rax, [late]
+        mov [wt + 8], rax
+        CALL 'd', 0xC02864C3, wt
+        mov eax, [hand]         ; and the object as a file, which Mesa closes again
+        mov [tofd], eax
+        CALL 'e', 0xC01064C1, tofd
+        mov eax, 3
+        mov edi, [tofd + 8]
+        syscall
+        mov r9d, 'f'
+        test rax, rax
+        js fail
         mov rdi, [target]
         mov eax, [rdi]
         lea rsi, [ran]
@@ -206,6 +234,10 @@ told:   dq 0
 wt:     dq 0, 0
         dd 1, 0, 0, 0
         dq 0
+sset:   dq 0
+        dd 1, 0
+tofd:   dd 0, 1, 0, 0           ; as a sync file
+late:   dq 0
 bind:   dq 0
         dd 0, 0, 0, 1           ; one bind
         times 136 - 24 db 0

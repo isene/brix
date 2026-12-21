@@ -8562,7 +8562,11 @@ lx_fstat:                       ; fstat(fd, buf)
         je lx_fill
         cmp ecx, FT_LSN
         je lx_fill
-        mov eax, 0x21B6         ; the rest: devices
+        cmp ecx, FT_DRM         ; the graphics chip: device 226, 128
+        jne .rest
+        mov ecx, 0xE280
+        jmp .rdev
+.rest:  mov eax, 0x21B6         ; the rest: devices
         jmp lx_fill
 .pts:   mov ecx, [rax + F_A]
         or ecx, 0x8800          ; /dev/pts/N: device 136, N, its owner's alone
@@ -8593,8 +8597,15 @@ lx_fill:                        ; rdx = the entry (0: eax = the mode), rsi = str
         mov [rsi + 8], rdx              ; the inode number: where the entry is
         mov eax, [rdx + 16]
         cmp eax, DEV
-        je .mode
-        mov rcx, [rdx + 8]
+        jne .plain
+        cmp byte [rdx + 8], FT_DRM      ; the graphics nodes: device 226, 0 and 226, 128
+        jne .mode
+        mov qword [rsi + 40], 0xE280
+        cmp byte [rdx + 24 + 9], 'c'    ; /dev/dri/card0
+        jne .mode
+        mov qword [rsi + 40], 0xE200
+        jmp .mode
+.plain: mov rcx, [rdx + 8]
         mov [rsi + 48], rcx             ; size
         add rcx, 511
         shr rcx, 9
@@ -8823,7 +8834,7 @@ lx_readlink:                    ; readlink(path, buf, size): the links are
         pop rdx                 ; (Bun's realpath opens a file and asks this), and
         pop rdi                 ; /proc/N/cwd, a program's folder (tile's exec-here)
         cmp dword [lx_pbuf], "/pro"
-        jne lx_einval
+        jne .sys
         cmp word [lx_pbuf + 4], "c/"
         jne lx_einval
         push rdi
@@ -8885,6 +8896,15 @@ lx_readlink:                    ; readlink(path, buf, size): the links are
         jmp .len
 .file:  mov rsi, [rax + F_A]
         add rsi, 24
+        jmp .len
+.sys:   xor ecx, ecx            ; the graphics chip is a PCI card: Mesa asks its
+.sc:    mov al, [lx_gsysl + rcx]        ; bus through this one link
+        cmp al, [lx_pbuf + rcx]
+        jne lx_einval
+        inc ecx
+        test al, al
+        jnz .sc
+        lea rsi, [lx_gsyst]
         jmp .len
 .exe:   mov rsi, [lx_cur]
         add rsi, P_EXE
@@ -11613,6 +11633,7 @@ HW_KIDS  equ 40                 ; /proc/N/task/N/children: read as a /proc text,
 HW_STORE equ 42                 ; /dev/store: the store on the laptop's own disk, an ext4 file
                                 ; system that Linux mounts too. Root reads and writes it
 HW_STICK equ 43                 ; /dev/stick: a USB stick, whole, for reading only
+HW_GSYS  equ 45                 ; 45 to 50: the graphics chip's PCI files under /sys (lx_pgsys)
 HW_GPU   equ 44                 ; /dev/gpu: a write asks the gpu brick to try the chip
 HW_CORES equ 39                 ; /dev/cores: 1 lets a second core run programs; a write sets it
 HW_LOCK  equ 1 << HW_MEM | 1 << HW_MSR | 1 << HW_PORT | 1 << HW_BOOT | 1 << HW_PCI \
@@ -11676,6 +11697,8 @@ lx_hwio:
         je .inval
         cmp ecx, HW_CALLS
         je .inval
+        cmp ecx, HW_GSYS        ; the graphics chip's /sys files are never written
+        jae .inval
         test rdx, rdx           ; /dev/mem
         jz .zero
         cmp rdx, 0x100000       ; a MiB at most, all in one GiB of a real address
@@ -12573,6 +12596,8 @@ lx_procread:
         je .txt
         cmp dword [rax + F_A], HW_CALLS
         je .txt
+        cmp dword [rax + F_A], HW_GSYS
+        jae .txt
         cmp dword [rax + F_A], HW_MEM
         jae lx_hwread
 .txt:
@@ -12599,7 +12624,10 @@ lx_procread:
 .tab:   cmp eax, HW_CALLS
         jne .tb2
         mov eax, 26
-.tb2:   lea rcx, [lx_proctab]
+.tb2:   cmp eax, HW_GSYS
+        jb .tb3
+        mov eax, 27
+.tb3:   lea rcx, [lx_proctab]
         call [rcx + rax * 8]    ; rdi = the end of the text
         lea rsi, [lx_ptxt]
         sub rdi, rsi            ; its length
@@ -12624,7 +12652,51 @@ lx_proctab: dq lx_pmem, lx_pstat, lx_pload, lx_pup, lx_pps, lx_ppcomm, lx_ppstat
         dq lx_ppstatus, lx_pmodes, lx_pbricks, lx_plog, lx_ppci, lx_presolv, lx_parp
         dq lx_pnl, lx_pbcap, lx_pbstat, lx_pbnow, lx_pbcur, lx_pbvolt, lx_pbac
         dq linux.ret            ; 22, /dev/vault: nothing to read (lx_vwrite)
-        dq lx_ppower, lx_pints, lx_ppkids, lx_pcalls
+        dq lx_ppower, lx_pints, lx_ppkids, lx_pcalls, lx_pgsys
+; lx_pgsys: the graphics chip as a PCI card under /sys/dev/char/226:128/device: Mesa
+; reads there which chip it is. The numbers come from the chip's facts (/lib/gpu/q2);
+; without them every file is empty, and Mesa draws with the CPU.
+lx_pgsys:
+        mov eax, [rbx + F_A]
+        sub eax, HW_GSYS
+        push rax
+        push rdi
+        lea rdi, [lx_gqp2]
+        call lx_findr
+        pop rdi
+        pop r9
+        test rax, rax
+        jz .r
+        mov ecx, [rax + 20]
+        mov r8d, [rax + rcx + 8] ; the device in its low 16 bits, the revision above
+        test r9d, r9d
+        jnz .num
+        lea rsi, [lx_gsysu]
+        jmp lx_cat
+.num:   mov ax, "0x"
+        stosw
+        mov eax, 0x8086
+        cmp r9d, 1
+        je .h4
+        movzx eax, r8w
+        cmp r9d, 2
+        je .h4
+        xor eax, eax
+        cmp r9d, 3
+        jne .h4
+        mov eax, r8d
+        shr eax, 16
+        movzx eax, al
+        mov ecx, 2
+        jmp .h
+.h4:    mov ecx, 4
+.h:     call lx_hex
+        mov al, 10
+        stosb
+.r:     ret
+lx_gsysu: db "PCI_SLOT_NAME=0000:00:02.0", 10, 0
+lx_gsysl: db "/sys/dev/char/226:128/device/subsystem", 0
+lx_gsyst: db "../../../bus/pci", 0
 ; lx_pcalls: /proc/calls: a line per thread: its pid, its program's pid, R, S or Z, the
 ; number of the system call it made last (the one it sleeps in, when S), that call's
 ; first argument, the ms until its sleep ends by itself (0: it has no end), and its
@@ -18344,12 +18416,88 @@ lx_kbdread:                     ; whole input events, 24 bytes each
 lx_drm: lea r11, [lx_drmcalls]
 .find:  mov ecx, [r11]
         cmp ecx, -1
+%ifdef DRMASK                   ; a lab build names each call that has no answer yet
+        jne .is
+        sub rsp, 32
+        mov rdi, rsp
+        mov rax, 'drm ask '
+        stosq
+        mov eax, esi
+        mov ecx, 8
+        call lx_hex
+        mov al, 10
+        stosb
+        mov rsi, rsp
+        mov edx, 17
+        call print
+        add rsp, 32
+        jmp lx_einval
+.is:
+%else
         je lx_einval
+%endif
         cmp esi, ecx
         je .found
         add r11, 12
         jmp .find
+%ifdef DRMASK
+.found: push rsi
+        push rdx
+        call [r11 + 4]
+        pop rdx
+        pop rsi
+        test rax, rax
+        jns .fine
+        push rax
+        push rbx
+        mov rbx, rdx
+        sub rsp, 96
+        mov rdi, rsp
+        mov rcx, 'drm no  '
+        mov [rdi], rcx
+        add rdi, 8
+        mov eax, esi
+        mov ecx, 8
+        call lx_hex
+        mov al, ' '
+        stosb
+        mov eax, [rsp + 104]
+        neg eax
+        mov ecx, 2
+        call lx_hex
+        mov al, ' '
+        stosb
+        mov eax, [rbx + 8]
+        mov ecx, 8
+        call lx_hex
+        mov al, ' '
+        stosb
+        mov rax, [rbx + 48]
+        mov ecx, 12
+        call lx_hex
+        mov al, ' '
+        stosb
+        mov rax, [rbx + 56]
+        mov ecx, 12
+        call lx_hex
+        mov al, ' '
+        stosb
+        mov rax, [rbx + 64]
+        mov ecx, 16
+        call lx_hex
+        mov al, 10
+        stosb
+        mov rsi, rsp
+        mov rdx, rdi
+        sub rdx, rsi
+        call print
+        add rsp, 96
+        pop rbx
+        pop rax
+.fine:  ret
+%else
 .found: jmp [r11 + 4]
+%endif
 lx_drmcalls:
         LXCALL 0xC04064A0, lx_dres      ; GETRESOURCES
         LXCALL 0xC05064A7, lx_dconn     ; GETCONNECTOR
@@ -18367,6 +18515,7 @@ lx_drmcalls:
         LXCALL 0xC00464AF, lx_zero      ; RMFB
         LXCALL 0xC00464B4, lx_ddestroy  ; DESTROY_DUMB
         LXCALL 0x40086409, lx_zero      ; GEM_CLOSE
+        LXCALL 0xC010640C, lx_gcap      ; GET_CAP
         LXCALL 0xC0286440, lx_gquery    ; the chip's calls: DEVICE_QUERY
         LXCALL 0xC0386441, lx_gcreate   ; GEM_CREATE
         LXCALL 0xC0286442, lx_gmmapoff  ; GEM_MMAP_OFFSET
@@ -18378,7 +18527,10 @@ lx_drmcalls:
         LXCALL 0x40386449, lx_gexec     ; EXEC
         LXCALL 0xC00864BF, lx_gscreate  ; SYNCOBJ_CREATE
         LXCALL 0xC00864C0, lx_gsdestroy ; SYNCOBJ_DESTROY
+        LXCALL 0xC01064C1, lx_gstofd    ; SYNCOBJ_HANDLE_TO_FD
         LXCALL 0xC02864C3, lx_gswait    ; SYNCOBJ_WAIT
+        LXCALL 0xC01064C4, lx_gsreset   ; SYNCOBJ_RESET
+        LXCALL 0xC01064C5, lx_gssignal  ; SYNCOBJ_SIGNAL
         dd -1
 
 ; The same device as a graphics chip: the calls Mesa's driver for Intel's chips makes
@@ -18616,10 +18768,10 @@ lx_gbind:                       ; VM_BIND: an object's pages at an address (op 0
         cmp r14, MO_N << 21
         ja .inval
         mov rax, r13
-        shr rax, 47
+        shr rax, 48             ; the chip's addresses have 48 bits
         jnz .inval
-        lea rax, [r13 + r14]
-        shr rax, 47
+        lea rax, [r13 + r14 - 1]
+        shr rax, 48
         jnz .inval
         xor r15d, r15d
         mov eax, [rdx + 64]
@@ -18776,7 +18928,20 @@ lx_gqdestroy:                   ; EXEC_QUEUE_DESTROY: not while its batch runs
 lx_gexec:                       ; EXEC: run the batch at an address of the queue's space
         GARG 56
         cmp word [rdx + 32], 1
-        jne lx_einval
+        je .again
+        ja lx_einval
+        mov eax, [rdx + 8]      ; no batch: its sync objects are told when the queue's
+        lea rdi, [lx_gqs]       ; last batch has ended, at once if none runs
+        mov ecx, GP_CTXS
+        call lx_gget
+        jz lx_enoent
+        xor r8d, r8d
+        cmp dword [rdi + G_BUSY], 0
+        je .idle
+        mov r8d, [rdi + G_B]
+.idle:  mov ecx, [rdx + 12]
+        mov rsi, [rdx + 16]
+        jmp lx_gsyncs
 .again: mov eax, [rdx + 8]
         lea rdi, [lx_gqs]
         mov ecx, GP_CTXS
@@ -18853,6 +19018,17 @@ lx_gdone:
         jnz .y
         call lx_gsweep
         jmp lx_wake
+
+lx_gcap:                        ; GET_CAP: dumb buffers (1) and sync objects (0x13): yes
+        GARG 16
+        xor eax, eax
+        cmp qword [rdx], 1
+        je .yes
+        cmp qword [rdx], 0x13
+        jne .put
+.yes:   inc eax
+.put:   mov [rdx + 8], rax
+        jmp lx_zero
 
 lx_gver:                        ; VERSION: the driver's name is "xe", as Mesa looks for
         GARG 64
@@ -18945,6 +19121,56 @@ lx_gsdestroy:                   ; SYNCOBJ_DESTROY
         jz lx_enoent
         mov qword [rdi], 0
         mov qword [rdi + 8], 0
+        jmp lx_zero
+
+; SYNCOBJ_HANDLE_TO_FD: Mesa asks for a file to hand to other programs after each batch,
+; and closes it. It gets one that is always ready: nobody else draws into these objects.
+lx_gstofd:
+        GARG 16
+        mov eax, [rdx]
+        lea rdi, [lx_gsyn]
+        mov ecx, LX_GSYN
+        call lx_gget
+        jz lx_enoent
+        push rdx
+        mov eax, FT_NULL
+        call lx_fnew
+        mov esi, 0x80000        ; O_CLOEXEC
+        call lx_install
+        pop rdx
+        test rax, rax
+        js .r
+        mov [rdx + 8], eax
+        xor eax, eax
+.r:     ret
+
+lx_gsreset:                     ; SYNCOBJ_RESET: these are not told any more
+        xor r8d, r8d
+        jmp lx_gsset
+lx_gssignal:                    ; SYNCOBJ_SIGNAL: these are told, whatever they waited for
+        mov r8d, 1
+lx_gsset:
+        GARG 16
+        mov ecx, [rdx + 8]
+        dec ecx
+        cmp ecx, 16
+        jae lx_einval
+        mov rsi, [rdx]
+        UPTR rsi, lx_efault
+        lea rax, [rsi + 64]
+        UPTR rax, lx_efault
+        mov edx, [rdx + 8]
+.h:     mov eax, [rsi]
+        lea rdi, [lx_gsyn]
+        mov ecx, LX_GSYN
+        call lx_gget
+        jz lx_enoent
+        mov [rdi + G_SIG], r8d
+        mov dword [rdi + G_B], 0
+        add rsi, 4
+        dec edx
+        jnz .h
+        call lx_wake
         jmp lx_zero
 
 lx_gswait:                      ; SYNCOBJ_WAIT: until all of them are told, or a time
@@ -19765,6 +19991,17 @@ lx_uname_f:
         LXF DIR, "/sys/class/drm/card0-eDP-1"
         LXTXT "/sys/class/drm/card0-eDP-1/status", {"connected", 10}
         LXDEV FT_PROC + 9 * 256, "/sys/class/drm/card0-eDP-1/modes"
+        LXF DIR, "/sys/dev"             ; the graphics chip as a PCI card (lx_pgsys)
+        LXF DIR, "/sys/dev/char"
+        LXF DIR, "/sys/dev/char/226:128"
+        LXF DIR, "/sys/dev/char/226:128/device"
+        LXF DIR, "/sys/dev/char/226:128/device/drm"
+        LXDEV FT_PROC + 45 * 256, "/sys/dev/char/226:128/device/uevent"
+        LXDEV FT_PROC + 46 * 256, "/sys/dev/char/226:128/device/vendor"
+        LXDEV FT_PROC + 47 * 256, "/sys/dev/char/226:128/device/device"
+        LXDEV FT_PROC + 48 * 256, "/sys/dev/char/226:128/device/revision"
+        LXDEV FT_PROC + 49 * 256, "/sys/dev/char/226:128/device/subsystem_vendor"
+        LXDEV FT_PROC + 50 * 256, "/sys/dev/char/226:128/device/subsystem_device"
         LXF DIR, "/sys/class/power_supply"      ; a laptop's battery, as Linux shows it
         LXF DIR, "/sys/class/power_supply/BAT0"
         LXDEV FT_PROC + 16 * 256, "/sys/class/power_supply/BAT0/capacity"

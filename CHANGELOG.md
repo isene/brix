@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.294 (2026-12-21)
+
+- Mesa's own driver for the chip (iris) starts, makes its address space and
+  queues, sends a batch and ends clean, in QEMU.
+  - The chip shows as a PCI card under `/sys/dev/char/226:128/device`, which
+    is where Mesa reads what chip it has.
+  - New graphics calls: GET_CAP, sync objects set, cleared and handed out as
+    a file, and a run with no batch, which tells when a queue is idle.
+  - An object can sit anywhere in a 48-bit address space.
+  - `gputest` makes the new calls too.
+  - No drawing yet: QEMU has no chip, and the laptop still draws with the
+    CPU until Mesa's batches are proven there.
+  - Idle cost: none.
+
 ## 0.0.293 (2026-12-21)
 
 - The gpu brick runs batches on the chip's copy engine too. Mesa copies
