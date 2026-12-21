@@ -36,7 +36,8 @@ GP_CPG    equ 26                ; pages of each: 24 the chip saves, the ring, on
 GP_X      equ GP_PAGES          ; where they start among the brick's pages in the chip's table
 GP_DONE   equ GP_X + GP_CTXS * GP_CPG   ; the page each run's number lands in when it ends,
 GP_XHWSP  equ GP_DONE + 1       ; and the page the engine writes when programs' batches run
-GP_XPAGES equ GP_CTXS * GP_CPG + 2
+GP_XPAGES equ GP_CTXS * GP_CPG + 3     ; (a page of its own for each engine)
+GP_BCS    equ 0x22000           ; the copy engine's registers
 GP_QN     equ 16                ; batches that may wait for the one that runs
 
 gpu_hears equ bit(START) | bit(TICK) | bit(GPU)
@@ -283,7 +284,12 @@ gp_dump:
         rep movsb
         mov eax, [rsi]
         lea rbx, [rsi + 4]
-        mov eax, [r12 + rax]
+        mov ecx, eax            ; an engine's register: the engine that ran last
+        sub ecx, GP_RCS
+        cmp ecx, 0x1000
+        jae .abs
+        add eax, [gp_eoff]
+.abs:   mov eax, [r12 + rax]
         call gp_hex
         jmp .reg
 .mem:   clflush [gp_mem + GP_HWSP * 4096 + 64]
@@ -385,6 +391,8 @@ gp_next:
         mov byte [gp_busy], 1
         cmp byte [gp_cur], GP_CTXS
         jae gp_fail
+        cmp byte [gp_cur + 1], 1        ; the engine: 0 render, 1 copy
+        ja gp_fail
         cmp byte [gp_found], 0
 %ifdef TEST
         je gp_sim               ; no chip in the test: the brick reads the batch itself
@@ -457,6 +465,30 @@ gp_submit:
         mov ecx, 128
         cld
         rep movsd
+        push r13
+        xor r13d, r13d                  ; r13: how far the engine's registers are from
+        cmp byte [gp_cur + 1], 0        ; the render engine's
+        je .rcs
+        mov r13d, GP_BCS - GP_RCS       ; the copy engine: the same page with its own
+        lea rdi, [rdx + 4096 + 2 * 4]   ; register numbers, and an end after the tables
+        mov ecx, 15
+.b1:    add [rdi], r13d
+        add rdi, 8
+        dec ecx
+        jnz .b1
+        lea rdi, [rdx + 4096 + 34 * 4]
+        mov ecx, 9
+.b2:    add [rdi], r13d
+        add rdi, 8
+        dec ecx
+        jnz .b2
+        lea rdi, [rdx + 4096 + 52 * 4]
+        mov ecx, 0x70 - 52
+        xor eax, eax
+        rep stosd
+        mov dword [rdx + 4096 + 52 * 4], 0x05000001
+.rcs:   mov [gp_eoff], r13d
+        add r13, r12                    ; now: where the engine's registers show
         lea eax, [rbx + GP_X + 24]      ; the ring: its page, and the 8 words below
         shl eax, 12
         add eax, GP_G
@@ -484,22 +516,27 @@ gp_submit:
         dec ecx
         jnz .fl
         mfence
-        mov dword [r12 + GP_RCS + 0x98], 0xFFFFFFFF
-        mov dword [r12 + GP_RCS + 0x29C], 0x00080008
-        mov dword [r12 + GP_RCS + 0x9C], 0x01000000
-        mov dword [r12 + GP_RCS + 0x80], GP_G + GP_XHWSP * 4096
-        mov eax, [r12 + GP_RCS + 0x80]
+        mov dword [r13 + GP_RCS + 0x98], 0xFFFFFFFF
+        mov dword [r13 + GP_RCS + 0x29C], 0x00080008
+        mov dword [r13 + GP_RCS + 0x9C], 0x01000000
+        movzx eax, byte [gp_cur + 1]    ; each engine writes a page of its own
+        add eax, GP_XHWSP
+        shl eax, 12
+        add eax, GP_G
+        mov [r13 + GP_RCS + 0x80], eax
+        mov eax, [r13 + GP_RCS + 0x80]
         lea eax, [rbx + GP_X]
         shl eax, 12
         add eax, GP_G | 0x11D
-        mov [r12 + GP_RCS + 0x510], eax
+        mov [r13 + GP_RCS + 0x510], eax
         movzx eax, byte [gp_cur]
         add eax, GP_CTX + 1             ; each context has a number of its own
         shl eax, 7
-        mov [r12 + GP_RCS + 0x514], eax
-        mov dword [r12 + GP_RCS + 0x518], 0
-        mov dword [r12 + GP_RCS + 0x51C], 0
-        mov dword [r12 + GP_RCS + 0x550], 1
+        mov [r13 + GP_RCS + 0x514], eax
+        mov dword [r13 + GP_RCS + 0x518], 0
+        mov dword [r13 + GP_RCS + 0x51C], 0
+        mov dword [r13 + GP_RCS + 0x550], 1
+        pop r13
         mov byte [gp_wait], GP_TRIES
         mov byte [gp_cool], 0
         mov eax, 10
@@ -684,6 +721,7 @@ gp_qt:     resb 1               ; where the next goes,
 gp_qn:     resb 1               ; and how many
            alignb 8
 gp_cur:    resq 3               ; the batch that runs: GPU's a, b and c
+gp_eoff:   resd 1               ; how far the last engine's registers are from the render engine's
 gp_q:      resq 3 * GP_QN
            alignb 4096
 gp_xmem:   resb GP_XPAGES * 4096        ; the contexts, the page for numbers, the engine's page

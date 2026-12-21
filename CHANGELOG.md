@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.293 (2026-12-21)
+
+- The gpu brick runs batches on the chip's copy engine too. Mesa copies
+  pictures there, and makes a queue for it before it draws anything.
+  - A queue names its engine (render or copy). `gputest copy` runs the test
+    batch on the copy engine.
+  - The copy engine has its own register page and its own page for what it
+    switched to. One batch runs at a time, on either engine.
+  - Proven in QEMU only as far as the calls go: QEMU has no chip. The proof
+    is `gputest copy` on the laptop.
+  - Idle cost: none.
+
 ## 0.0.292 (2026-12-21)
 
 - A program can ask what the graphics chip is like (step four of the driver,

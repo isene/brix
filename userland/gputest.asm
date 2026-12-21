@@ -18,7 +18,10 @@ global _start
         js fail
 %endmacro
 
-_start: mov eax, 2              ; open
+_start: cmp qword [rsp], 1      ; with a word after its name: the copy engine
+        je .open
+        mov word [inst], 1
+.open:  mov eax, 2              ; open
         lea rdi, [path]
         mov esi, 2
         syscall

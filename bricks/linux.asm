@@ -18733,8 +18733,8 @@ lx_gqcreate:                    ; EXEC_QUEUE_CREATE: one engine (render), one sp
         UPTR rsi, lx_efault
         lea rax, [rsi + 8]
         UPTR rax, lx_efault
-        cmp word [rsi], 0
-        jne lx_einval
+        cmp word [rsi], 1       ; the engine: 0 render, 1 copy
+        ja lx_einval
         mov eax, [rdx + 12]
         lea rdi, [lx_gvms]
         mov ecx, LX_GVMS
@@ -18750,6 +18750,12 @@ lx_gqcreate:                    ; EXEC_QUEUE_CREATE: one engine (render), one sp
         mov dword [rdi + G_BUSY], 0
         mov dword [rdi + G_B], 0
         mov [rdx + 20], eax
+        mov rsi, [rdx + 24]
+        mov cl, [rsi]
+        lea rax, [lx_gqs]
+        sub rdi, rax
+        shr rdi, 4              ; the queue's place, as lx_gexec counts it
+        mov [lx_gqeng + rdi], cl
         jmp lx_zero
 .full:  mov rax, -12
         ret
@@ -18806,6 +18812,9 @@ lx_gexec:                       ; EXEC: run the batch at an address of the queue
         shr r10, 4              ; its context in the gpu brick
         shl r8, 32
         or r8, r10
+        movzx eax, byte [lx_gqeng + r10]
+        shl eax, 8              ; and its engine
+        or r8, rax
         mov rcx, [rdx + 24]
         mov rdx, r8
         mov r8, r11
@@ -18821,7 +18830,7 @@ lx_gdone:
         cmp dword [rdi + 4], 2
         jne .ok
         mov byte [lx_gleak], 1
-.ok:    mov eax, [rdi + 8]
+.ok:    movzx eax, byte [rdi + 8]
         mov edx, [rdi + 12]
         cmp eax, GP_CTXS
         jae .s
@@ -19882,6 +19891,8 @@ lx_gvms:        resb LX_GVMS * 16       ; objects, address spaces,
 lx_gqs:         resb GP_CTXS * 16       ; queues, each with a context in the gpu brick,
 lx_gsyn:        resb LX_GSYN * 16       ; and sync objects
 lx_grun:        resd 1          ; the last run's number
+lx_gqeng:       resb GP_CTXS            ; each queue's engine: 0 render, 1 copy
+                alignb 4
 lx_shuc:        resb 1          ; lx_shmo maps an object made for the chip: not cached
 lx_gqb:         resb 12         ; DEVICE_QUERY's path
 lx_gleak:       resb 1          ; the engine stood still once: nothing more is freed
