@@ -242,6 +242,10 @@ printf 'H\x7f' >&3
 has "hostile: hello from ring 3" && seen "hostile: back from the door" \
     && ok "a brick in ring 3 calls the base through a door and goes on after it" \
     || bad "a brick in ring 3 calls the base through a door and goes on after it"
+printf 'O\x7f' >&3
+has "hostile: no card for a brick that owns none" && ! lines | grep -q "the wall let it through" \
+    && ok "a brick in ring 3 that took no card at START is refused one later, and gets no window" \
+    || bad "a brick in ring 3 that took no card at START is refused one later, and gets no window"
 hostile R 1 "brick hostile broke: CPU fault 14 $A, started again" \
     && hostile W 2 "brick hostile broke: CPU fault 14 $A, started again" \
     && hostile P 3 "brick hostile broke: CPU fault 13 $A, started again" \

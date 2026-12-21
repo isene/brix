@@ -18,7 +18,7 @@
 ; mark, and every write inside the map's pieces.
 NV_STEP equ 65536               ; the most one command reads
 NV_WAIT equ 1000                ; TICKs to wait for the disk before giving up (10 s)
-NV_MMIO equ 0xFFFF828000000000  ; where the disk's registers show
+NV_FILE equ 48 + NV_EXTS * 16    ; the biggest map file
 NV_EXTS equ 4096                ; the most pieces the files' place may be in
 NV_MARK equ 8                   ; the place's last sectors: its mark, never read or written as files
 M_EXTS  equ 0                   ; a map. dd: its pieces (0 for no map)
@@ -72,6 +72,7 @@ nv_start:
         jb .slot
         ret
 .found: mov [nv_dev], ebx
+        call pci_own            ; the disk is this brick's own card from here on
         mov dword [nv_port], -1
         mov byte [nv_have], 1
         mov r8d, ebx
@@ -90,6 +91,7 @@ nv_start:
         cmp eax, r8d
         jne .next
         mov [nv_port], ebx
+        call pci_own            ; and so is the port that leads to it
         jmp .place
 .next:  inc ebx
         cmp ebx, 32
@@ -100,15 +102,15 @@ nv_start:
 ; Then the same for a store's map.
 .place: lea rbx, [nv_m1]
         mov dword [rbx + M_DK], DK_NVSAVE
-        mov rsi, [map_at]
-        mov rcx, [map_n]
+        xor eax, eax
+        call nv_file0
         call nv_mapin
         jc .store
         call .look
 .store: lea rbx, [nv_m2]
         mov dword [rbx + M_DK], DK_STORE
-        mov rsi, [store_at]
-        mov rcx, [store_n]
+        mov eax, 1
+        call nv_file0
         call nv_mapin
         jc .r
 .look:  mov [nv_cur], rbx
@@ -129,10 +131,8 @@ nv_start:
         call nv_io
 .wait:  cmp byte [nv_busy], 0
         je .r
-        mov ecx, 10000          ; 10 ms: port 0x80 takes about a microsecond to answer
-.ms:    in al, 0x80
-        dec ecx
-        jnz .ms
+        mov ecx, 10000          ; 10 ms
+        call nap
         dec dword [nv_n]
         jnz .wait
         mov r12, [nv_regs]
@@ -248,7 +248,7 @@ nv_booted:
         mov edi, DRIVE
         mov esi, [rbx + M_DK]
         mov rdx, [rbx + M_VSIZE]
-        mov r8d, [current]
+        mov r8d, nvme_id
         jmp send
 .bad:   lea rsi, [nv_tbad]
         mov edx, nv_tbad_len
@@ -258,15 +258,22 @@ nv_booted:
         mov edx, nv_tsbad_len
         jmp print
 
-; nv_mapin: copy a map file (rcx bytes at rsi, as the base loaded \slopmap or
-; \slopstore) into the map at rbx, if it is whole: "SLOPMAP1", the mark's 32 bytes, dq
+; nv_file0: the map file eax (0 \slopmap, 1 \slopstore), as the base loaded it, in
+; nv_file: rsi = it, rcx = its bytes, 0 for none.
+nv_file0:
+        lea rdi, [nv_file]
+        mov ecx, NV_FILE
+        call bootfile
+        lea rsi, [nv_file]
+        mov rcx, rax
+        ret
+
+; nv_mapin: copy a map file (rcx bytes at rsi) into the map at rbx, if it is whole: "SLOPMAP1", the mark's 32 bytes, dq
 ; pieces, then for each piece dq its first sector on the disk and dq its sectors. CF if
 ; there is no good map.
 nv_mapin:
         cmp rcx, 48 + 16
         jb .no
-        mov rax, PHYS
-        add rsi, rax
         mov rax, 'SLOPMAP1'
         cmp [rsi], rax
         jne .no
@@ -376,7 +383,7 @@ nv_d0:  mov ecx, 4
 .pm:    lea ecx, [r8 + 4]
         call pci
         and eax, ~3
-        out dx, ax
+        call pci_put
 .r:     ret
 
 ; nv_dev0: the port is awake. Wake the disk, then let it reach memory and find its registers.
@@ -391,27 +398,13 @@ nv_regs0:
         mov ecx, 4
         call pci
         or eax, 6               ; it answers at its memory addresses, and reaches memory
-        out dx, ax
-        mov ecx, 0x14
-        call pci
-        mov r12d, eax
-        shl r12, 32
-        mov ecx, 0x10
-        call pci
-        and eax, ~0xF
-        or r12, rax
+        call pci_put
+        mov ecx, 0x10           ; its registers, in the base's window: the first 16 KiB
+        mov edx, 4
+        call window
+        test rax, rax
         jz nv_fail              ; no address: not ours to give it one
-        mov rax, r12            ; show the GiB they are in at NV_MMIO, uncached: firmware
-        and rax, -0x40000000    ; may put them above the 512 GiB that PHYS shows
-        or rax, 0x9B
-        mov [nv_pdpt], rax
-        lea rax, [nv_pdpt]
-        call phys
-        or rax, 3
-        mov [pml4 + 261 * 8], rax
-        and r12d, 0x3FFFFFFF
-        mov rax, NV_MMIO
-        add r12, rax
+        mov r12, rax
         mov [nv_regs], r12
         test byte [r12 + 4], 0xF        ; doorbells 4 bytes apart is all this brick knows
         jnz nv_fail
@@ -676,8 +669,8 @@ nv_busy:        resb 1          ; a request runs
 nv_virt:        resb 1          ; it is for the files' place,
 nv_wr:          resb 1          ; and it writes (the byte right after nv_virt)
 nv_boot:        resb 1          ; it is the look at the place's mark at START
-                alignb 4096
-nv_pdpt:        resq 512        ; the page table that shows the disk's registers
+nv_file:        resb NV_FILE    ; a map file, as the base hands it over (bootfile)
+                alignb 4096     ; the disk wants each queue on a page of its own
 nv_q:
 nv_asq:         resb 4096       ; setup: commands,
 nv_acq:         resb 4096       ; and answers

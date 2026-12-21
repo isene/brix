@@ -55,7 +55,7 @@ button { font: inherit; background: none; color: var(--soft); border: 1px solid 
 <main>
 <button id="theme">dark / light</button>
 <h1>SlopOS course</h1>
-<p class="soft">Thirteen lessons, as of SlopOS 0.0.287 (21 December 2026). Keep <a href="ATLAS.html">the Atlas</a>
+<p class="soft">Thirteen lessons, as of SlopOS 0.0.288 (21 December 2026). Keep <a href="ATLAS.html">the Atlas</a>
 open in a second tab: each coloured link opens it at the box the lesson talks about.</p>
 
 <nav>
@@ -393,6 +393,8 @@ tools/swap base          # a new base, the bricks kept</code></pre>
 <p>Since 0.0.239 a brick marked <code>RING3</code> runs in user mode behind page tables of its own. The test
 brick <code>hostile</code> tries seven attacks and fails each one: it cannot read another brick, write the base,
 read a port, turn interrupts off, print the base's memory, use a door it lacks, or hang the machine.</p>
+<p>Since 0.0.288 the nvme brick, which drives the laptop's own disk, runs this way too: the base shows it
+16 KiB of the disk's registers and writes the disk's PCI settings for it.</p>
 <p>Most bricks still share the CPU's most trusted mode. The wifi brick moves to ring 3 next. After that the IOMMU
 keeps each card inside its own brick's memory.</p>
 <p><a class="atlas" href="ATLAS.html#traps/t-4-1">Atlas: Where Lego bends, Bricks in one mode</a></p>

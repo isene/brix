@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.0.288 (2026-12-21)
+
+- The nvme brick runs in ring 3, the first hardware brick behind real walls.
+  - Taken over, it can no longer read or write another brick, the base, a
+    port, or any card but the disk and the port that leads to it.
+  - Still open: the disk itself writes to any memory address the brick
+    names in a command. Closing that needs the IOMMU.
+- Five new doors, which ring 3 may use: `pci_own` (take a card as the
+  brick's own, at `START` only), `pci_put` (write a PCI setting of an own
+  card), `window` (see up to 64 KiB of an own card's registers), `nap`
+  (wait some microseconds) and `bootfile` (a copy of the map the base loaded).
+- The window uses the last 16 pages of the image's room, so `make` now
+  fails 64 KiB sooner on an image that is too big.
+- A brick in ring 3 cannot be swapped while SlopOS runs yet, so nvme cannot.
+- Test: the hostile brick asks for a card after `START` and for a window,
+  and is refused both. The nvme checks now run through the new doors.
+- Idle cost: each message to nvme (every `TICK` and `DISK`, about 15 a
+  second at rest) now costs two table switches and a fault, and each door
+  call one fault more. Watts on the Dell are not measured yet.
+- A new base on trial no longer counts a ring-3 brick's way back (a fault at an address
+  in the base, on purpose) as the new base breaking. The suite's base swaps found it.
+
 ## 0.0.287 (2026-12-21)
 
 - A gpu brick: the graphics driver's first step inside SlopOS.

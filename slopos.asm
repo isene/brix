@@ -15,7 +15,10 @@ WD_TICKS equ 1000               ; a brick that runs this many 10 ms ticks at onc
 %define RESTART 1               ; in bricks.inc: start the brick again when it breaks (3 times)
 %define RING3 2                 ; in bricks.inc: the brick runs in ring 3, behind real walls
 R3_STACK equ 8192               ; a ring 3 brick's stack, at the start of its memory
-R3_DOORS equ 0x2FF              ; the doors it may go through: print to tick_want, tick_gone
+R3_DOORS equ 0xF802FF           ; the doors it may go through: print to tick_want, tick_gone,
+                                ; and pci_own to bootfile
+WIN_PAGES equ 16                ; a ring 3 brick's window on its card's registers: the pages
+WIN     equ VBASE + IMG_MAX * 0x200000 - WIN_PAGES * 4096      ; and where, past the image
 KLOG     equ 8192               ; bytes of the log of what the base and the bricks print
 MM_MAX  equ 65536               ; room for UEFI's memory map
 
@@ -531,6 +534,9 @@ r3_call:
         push r14
         push r15
         mov [r3_ksp], rsp
+        cmp dword [rdi], START  ; it may take cards as its own at START only
+        sete [r3_start]
+        call win_show
         mov rsi, rdi
         mov rdi, [brick_mem + rbx * 8]
         add rdi, R3_STACK - 32
@@ -593,6 +599,29 @@ r3_go:  lea rsi, [pml4 + 256 * 8]       ; the top half as ours: a brick may have
         mov r14, [r3_regs + 104]
         mov r15, [r3_regs + 112]
         iretq
+
+; win_show: the window shows brick ebx's card, or nothing if it has none. Ring 3 sees it
+; from the next r3_go on, which forgets what the CPU kept. Changes rax rcx rdx r8.
+win_show:
+        lea eax, [rbx + 1]
+        cmp eax, [win_for]
+        je .r
+        mov [win_for], eax
+        mov ecx, [win_n + rbx * 4]
+        mov rax, [win_phys + rbx * 8]
+        or rax, 0x17            ; there, written, for ring 3, never cached
+        lea rdx, [pt_high + (IMG_MAX * 512 - WIN_PAGES) * 8]
+        xor r8d, r8d
+.pg:    cmp r8d, ecx
+        jb .on
+        mov qword [rdx + r8 * 8], 0
+        jmp .next
+.on:    mov [rdx + r8 * 8], rax
+        add rax, 4096
+.next:  inc r8d
+        cmp r8d, WIN_PAGES
+        jb .pg
+.r:     ret
 
 ; r3_back: where a brick in ring 3 returns to. Ring 3 may not run it, so it never runs.
 r3_back:
@@ -673,9 +702,14 @@ r3_door:
         mov rdx, [r3_regs + 24]
         jmp .ok
 .phys:  cmp r8d, 4              ; phys: the address in rax
-        jne .go
+        jne .file
         mov rsi, [r3_regs]
         mov edx, 1
+        jmp .ok
+.file:  cmp r8d, 23             ; bootfile: rcx bytes of room at rdi
+        jne .go
+        mov rsi, [r3_regs + 40]
+        mov rdx, [r3_regs + 16]
 .ok:    call r3_ok
         jc r3_trap.bad
 .go:    mov rsp, [r3_ksp]
@@ -1092,6 +1126,8 @@ trial_in:
         add r12, 8
 .flt:   cmp ebx, 18             ; broken hardware is not the new base's doing
         je .old
+        test byte [r12 + 8], 3  ; from ring 3: a brick there calls a door or comes back by
+        jnz .on                 ; a fault at an address in the base, which no base broke on
         mov rax, [r12]
         cmp dword [current], 0
         jl .broke
@@ -1624,6 +1660,180 @@ b_pci:  mov eax, ebx
         out dx, eax
         mov dl, 0xFC
         in eax, dx
+        ret
+
+; own_has: is slot ebx the running brick's own (pci_own)? CF = 1 if not. Changes eax edx.
+own_has:
+        mov eax, [current]
+        test eax, eax
+        js .no
+        lea edx, [rbx + 1]
+        cmp [own_slot + rax * 8], edx
+        je .yes
+        cmp [own_slot + rax * 8 + 4], edx
+        je .yes
+.no:    stc
+        ret
+.yes:   clc
+        ret
+
+; pci_own: the running brick takes slot ebx (as pci counts) as its own card: pci_put and
+; window work on a brick's own cards only. No two bricks own one card, a brick owns two
+; at most, and a brick in ring 3 may take one only while it handles START: later, what
+; came in from outside may have taken it over. eax = 1 if the card is its own now, else 0.
+b_pci_own:
+        push rcx
+        push rdx
+        mov eax, [current]
+        test eax, eax
+        js .no
+        mov ecx, eax
+        shl ecx, 5
+        test byte [manifests + rcx + 20], RING3
+        jz .any
+        cmp byte [r3_start], 0
+        je .no
+.any:   lea edx, [rbx + 1]
+        xor ecx, ecx
+.scan:  cmp [own_slot + rcx * 4], edx
+        jne .next
+        shr ecx, 1              ; taken: by this brick, or by another
+        cmp ecx, eax
+        je .yes
+        jmp .no
+.next:  inc ecx
+        cmp ecx, 64
+        jb .scan
+        cmp dword [own_slot + rax * 8], 0
+        jne .two
+        mov [own_slot + rax * 8], edx
+        jmp .yes
+.two:   cmp dword [own_slot + rax * 8 + 4], 0
+        jne .no
+        mov [own_slot + rax * 8 + 4], edx
+.yes:   mov eax, 1
+        jmp .r
+.no:    xor eax, eax
+.r:     pop rdx
+        pop rcx
+        ret
+
+; pci_put: write ax to PCI setting ecx of slot ebx, if the card is the running brick's
+; own; else nothing is written. Changes edx.
+b_pci_put:
+        push rax
+        call own_has
+        pop rax
+        jc .r
+        push rax
+        mov eax, ebx
+        shl eax, 11
+        or eax, ecx
+        and al, 0xFC
+        bts eax, 31
+        mov edx, 0xCF8
+        out dx, eax
+        pop rax
+        mov dl, 0xFC
+        out dx, ax
+.r:     ret
+
+; window: show edx pages (WIN_PAGES at most) of the registers that PCI setting ecx (0x10
+; to 0x24) of slot ebx names, if the card is the running brick's own. rax = where they
+; show, 0 if they cannot. A brick has one window; in ring 3 it is the only way to a card,
+; and only that brick's card shows there while it runs.
+b_window:
+        push rcx
+        push rdx
+        push r8
+        push r9
+        mov r8d, edx
+        call own_has
+        jc .no
+        dec r8d
+        cmp r8d, WIN_PAGES - 1
+        ja .no
+        inc r8d
+        cmp ecx, 0x10
+        jb .no
+        cmp ecx, 0x24
+        ja .no
+        test cl, 3
+        jnz .no
+        call b_pci
+        test al, 1              ; ports, not memory
+        jnz .no
+        mov edx, eax
+        and edx, 6
+        and eax, ~0xF
+        mov r9, rax
+        cmp edx, 4              ; a 64-bit address: its top half is the next setting
+        jne .have
+        add ecx, 4
+        call b_pci
+        shl rax, 32
+        or r9, rax
+.have:  test r9, r9
+        jz .no
+        mov eax, [current]
+        mov rdx, r9
+        and rdx, -4096
+        mov [win_phys + rax * 8], rdx
+        mov [win_n + rax * 4], r8d
+        mov dword [win_for], 0
+        push rbx
+        mov ebx, eax
+        call win_show
+        pop rbx
+        and r9d, 4095
+        mov rax, WIN
+        add rax, r9
+        jmp .r
+.no:    xor eax, eax
+.r:     pop r9
+        pop r8
+        pop rdx
+        pop rcx
+        ret
+
+; nap: wait ecx microseconds (a tenth of a second at most), for a brick that may not
+; read port 0x80 itself. ecx = 0 after.
+b_nap:  push rax
+        mov eax, 100000
+        cmp ecx, eax
+        cmova ecx, eax
+        jecxz .r
+.us:    in al, 0x80             ; about a microsecond
+        dec ecx
+        jnz .us
+.r:     pop rax
+        ret
+
+; bootfile: copy a file the base loaded from the boot disk into rcx bytes of room at rdi:
+; eax = 0 for \slopmap, 1 for \slopstore. rax = its bytes, 0 if there is none or it does
+; not fit. Changes rcx rdi.
+b_bootfile:
+        push rsi
+        mov rsi, [map_at]
+        test eax, eax
+        mov rax, [map_n]
+        jz .have
+        mov rsi, [store_at]
+        mov rax, [store_n]
+.have:  test rsi, rsi
+        jz .no
+        test rax, rax
+        jz .no
+        cmp rax, rcx
+        ja .no
+        mov rcx, PHYS
+        add rsi, rcx
+        mov rcx, rax
+        cld
+        rep movsb
+        jmp .r
+.no:    xor eax, eax
+.r:     pop rsi
         ret
 
 ; phys: rax = an address in the image. rax = where that is in memory, for a card.
@@ -2773,6 +2983,11 @@ mc_len  equ $ - mc_text
         DOOR fault_go, fault.go         ; a fault that is not the linux brick's own goes on
         DOOR fault_unplug, fault.unplug ; and one that is the brick's end
         DOOR swap_gap, b_swap_gap
+        DOOR pci_own, b_pci_own
+        DOOR pci_put, b_pci_put
+        DOOR window, b_window
+        DOOR nap, b_nap
+        DOOR bootfile, b_bootfile
 %endmacro
 %ifdef BASE_AT
         align 8, db 0
@@ -3013,6 +3228,12 @@ pr_type:        resd 1          ; the type of the message it times now
 pr_t:           resq 1          ; and when that brick was called (TSC)
 pr_brick:       resq 3 * 32     ; per brick: messages, TSC ticks, the most one took
 pr_kind:        resq 2 * 40     ; per message type: messages, TSC ticks
+own_slot:       resd 2 * 32     ; per brick: the two cards it owns (pci_own), slot + 1
+win_phys:       resq 32         ; per brick: where its window's registers are,
+win_n:          resd 32         ; and how many pages of them
+win_for:        resd 1          ; the brick whose window shows now, + 1
+r3_start:       resb 1          ; 1: the brick in ring 3 handles START
+        alignb 8
 %if NBRICKS > 32
   %error "pr_brick has room for 32 bricks"
 %endif

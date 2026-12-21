@@ -23,9 +23,10 @@ ESP = build/esp
 # make clean leaves it
 DISK = disk.img
 # an image bigger in memory than slopos.asm's IMG_MAX times 2 MiB restarts the machine
-# at boot, so it fails here instead, and make drops it
+# at boot, so it fails here instead, and make drops it. The last 16 pages of that room
+# are a ring 3 brick's window (WIN_PAGES)
 FITS = s=$$(od -An -tu4 -j144 -N4 $@); m=$$(sed -n 's/^IMG_MAX equ \([0-9]*\).*/\1/p' slopos.asm); \
-	[ $$s -le $$((m * 2097152)) ] || { echo "$@ takes $$s bytes, over IMG_MAX"; exit 1; }
+	[ $$s -le $$((m * 2097152 - 65536)) ] || { echo "$@ takes $$s bytes, over IMG_MAX"; exit 1; }
 .DELETE_ON_ERROR:
 
 slopos.efi: slopos.asm types.inc bricks.inc bricks/*.asm font.inc

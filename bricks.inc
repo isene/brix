@@ -21,7 +21,7 @@ BRICK gpu, RESTART      ; Intel's graphics chip in the Dell: asleep until /dev/g
                         ; started again if it breaks
 BRICK wifi, RESTART     ; Intel's BE201 wifi card; started again if it breaks
 BRICK disk, RESTART     ; QEMU's virtio disk, for the files programs make; started again if it breaks
-BRICK nvme, RESTART     ; the laptop's own NVMe disk, for reading; started again if it breaks
+BRICK nvme, RESTART | RING3 ; the laptop's own NVMe disk, behind real walls; started again if it breaks
 BRICK sound, RESTART    ; an AC97 card, for /dev/dsp; started again if it breaks
 BRICK cavs, RESTART     ; Intel's Arrow Lake sound chip; started again if it breaks
 BRICK crypt             ; a ciphered files' place: asks for its passphrase, then stands
