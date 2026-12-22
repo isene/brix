@@ -42,11 +42,22 @@ GP_XHWSP  equ GP_DONE + 1       ; and the page the engine writes when programs' 
 GP_XPAGES equ GP_CTXS * GP_CPG + 3     ; (a page of its own for each engine)
 GP_BCS    equ 0x22000           ; the copy engine's registers
 GP_QN     equ 16                ; batches that may wait for the one that runs
+GP_SPINI  equ 300               ; the looks after a start when the chip says "done" itself
+GP_MSTR   equ 0x190010          ; the chip's interrupts: all of them on or off (bit 31),
+GP_IDW    equ 0x190018          ; which engines have one waiting,
+GP_IEN    equ 0x190030          ; which the render and copy engines may raise,
+GP_IID    equ 0x190060          ; what one engine's is (bit 31: the answer is there),
+GP_ISEL   equ 0x190070          ; the engine asked about,
+GP_IMR    equ 0x190090          ; and the render engine's mask (the copy engine's 16 on)
+GP_ICS    equ 0x100             ; an engine's "a context was put away"
+GP_IMANY  equ 64                ; interrupts one batch may bring before the brick stops them
 
-gpu_hears equ bit(START) | bit(TICK) | bit(GPU)
+gpu_hears equ bit(START) | bit(TICK) | bit(GPU) | bit(IRQ)
 gpu_sends equ bit(TEXT) | bit(GPUDONE)
-gpu_lines equ 0
+gpu_lines equ bit(16)           ; the chip's own message (MSI): a batch ended
 gpu:    mov eax, [rdi]
+        cmp eax, IRQ
+        je gp_irq
         cmp eax, TICK
         je gp_tick
         cmp eax, GPU
@@ -83,6 +94,7 @@ gp_run: cmp byte [gp_found], 0
         jmp print
 .have:  cmp byte [gp_wait], 0
         jne gp_r                ; a run is on its way
+        call gp_stat
         push rbx
         push r12
         push r13
@@ -461,6 +473,7 @@ gp_submit:
         cmp ebx, GP_XPAGES
         jb .pte
         mov dword [r12 + 0x101008], 1
+        call gp_ion
 .named: movzx ebx, byte [gp_cur]        ; the context
         imul ebx, ebx, GP_CPG
         mov eax, ebx
@@ -535,6 +548,11 @@ gp_submit:
         jnz .fl
         mfence
         mov dword [r13 + GP_RCS + 0x98], 0xFFFFFFFF
+        cmp byte [gp_irqon], 0
+        je .noi
+        mov dword [r13 + GP_RCS + 0xA8], ~GP_ICS        ; the engine may say "put away"
+        mov dword [gp_irqs], 0
+.noi:
         mov dword [r13 + GP_RCS + 0x29C], 0x00080008
         mov dword [r13 + GP_RCS + 0x9C], 0x01000000
         movzx eax, byte [gp_cur + 1]    ; each engine writes a page of its own
@@ -559,6 +577,9 @@ gp_submit:
         ; look for the end right here for a short while first. A long batch is left
         ; to the TICKs, as before.
         mov ebx, GP_SPIN
+        cmp byte [gp_irqon], 0
+        je .spin
+        mov ebx, GP_SPINI       ; the chip says when: a short look is enough
 .spin:  in al, 0x80             ; about a microsecond
         call gp_ended
         je .fast
@@ -571,7 +592,8 @@ gp_submit:
         pop r12
         pop rbx
         ret
-.fast:  mov ebx, GP_SETTLE      ; the head is saved early: give the engine the time to
+.fast:  inc dword [gp_nfast]
+        mov ebx, GP_SETTLE      ; the head is saved early: give the engine the time to
 .set:   in al, 0x80             ; save the rest of the context before the next batch
         dec ebx                 ; may change those pages
         jnz .set
@@ -603,7 +625,10 @@ gp_ended:
 ; the brick gives up, for good: an engine that stands still is not kicked again.
 gp_xtick:
         cmp byte [gp_cool], 0
-        jne gp_ok
+        je .look
+        inc dword [gp_ntick]
+        jmp gp_ok
+.look:
         clflush [gp_xmem + (GP_DONE - GP_X) * 4096]
         mfence
         mov eax, [gp_cur + 4]
@@ -644,6 +669,166 @@ gp_xtick:
         mov esi, 2              ; it may still read the program's memory
         call gp_say
         jmp gp_next
+
+; gp_irq: the chip's own message came (line 16; other cards share it). Take what the
+; chip has waiting, so it can send the next. If the batch that runs has ended, the
+; next one starts now and not at a TICK. A chip that keeps interrupting with no batch
+; ending is told to stop: the TICKs do the work again.
+gp_irq: cmp dword [rdi + 4], 16
+        jne gp_r
+        cmp byte [gp_irqon], 0
+        je gp_r
+        push rbx
+        push r12
+        mov r12, [gp_regs]
+        mov dword [r12 + GP_MSTR], 0
+        mov ebx, [r12 + GP_IDW]
+        test ebx, ebx
+        jz .mine                ; another card's
+        xor ecx, ecx
+.bit:   bt ebx, ecx
+        jnc .nb
+        mov eax, 1
+        shl eax, cl
+        mov [r12 + GP_ISEL], eax
+        mov edx, 200
+.id:    mov eax, [r12 + GP_IID]
+        bt eax, 31
+        jc .got
+        in al, 0x80
+        dec edx
+        jnz .id
+.got:   mov dword [r12 + GP_IID], 0x80000000
+.nb:    inc ecx
+        cmp ecx, 32
+        jb .bit
+        mov [r12 + GP_IDW], ebx
+        inc dword [gp_irqs]
+        cmp dword [gp_irqs], GP_IMANY
+        jb .mine
+        mov byte [gp_irqon], 0  ; too many for one batch: off, for good
+        lea rsi, [gp_mmany]
+        mov edx, gp_mmany_n
+        call print
+        pop r12
+        pop rbx
+        ret
+.mine:  mov dword [r12 + GP_MSTR], 0x80000000
+        pop r12
+        pop rbx
+        cmp byte [gp_busy], 0
+        je gp_r
+        cmp byte [gp_wait], 0   ; the look right after the start is not over, or this
+        je gp_r                 ; is the chip test
+        cmp byte [gp_found], 0
+        je gp_r
+        clflush [gp_xmem + (GP_DONE - GP_X) * 4096]
+        mfence
+        mov eax, [gp_cur + 4]
+        cmp [gp_xmem + (GP_DONE - GP_X) * 4096], eax
+        jne gp_r                ; not this batch's end (its start interrupts too)
+        push rbx
+        mov ebx, GP_SPINI       ; the number lands a moment before the context is away
+.w:     call gp_ended
+        je .done
+        in al, 0x80
+        dec ebx
+        jnz .w
+        pop rbx
+        ret
+.done:  pop rbx
+        inc dword [gp_nirq]
+        mov byte [gp_cool], 0
+        jmp gp_ok
+
+; gp_ion: let the chip interrupt with a message of its own (MSI) when an engine has put
+; a context away. gp_irqon = 1 if that went well; else the TICKs look, as before.
+; r12 = the registers, the chip awake. Changes rax rbx rcx rdx rsi r8 r9 r10.
+gp_ion: mov byte [gp_irqon], 0
+        mov ebx, 2
+        mov ecx, 4
+        call pci
+        bt eax, 20              ; it has a list of capabilities
+        jnc .r
+        mov ecx, 0x34
+        call pci
+        movzx r9d, al
+        mov r10d, 48            ; no list is longer
+.c:     and r9d, 0xFC
+        jz .r
+        mov ecx, r9d
+        call pci
+        cmp al, 5               ; MSI
+        je .yes
+        shr eax, 8
+        movzx r9d, al
+        dec r10d
+        jnz .c
+.r:     ret
+.yes:   mov r8d, r9d
+        call msi_on
+        cmp eax, -1
+        je .r
+        mov esi, edx
+        push rax
+        lea ecx, [r8 + 4]
+        call pci
+        pop rax
+        out dx, eax             ; the address,
+        mov ecx, r8d
+        call pci
+        mov r10d, 8             ; the value: at 8, or at 12 after the address's high half
+        bt eax, 23
+        jnc .v
+        lea ecx, [r8 + 8]       ; that high half: 0
+        call pci
+        xor eax, eax
+        out dx, eax
+        mov r10d, 12
+.v:     lea ecx, [r8 + r10]
+        call pci
+        mov eax, esi
+        out dx, eax
+        mov dword [r12 + GP_MSTR], 0            ; the chip's side: only "put away" of the
+        mov dword [r12 + GP_IEN], GP_ICS << 16 | GP_ICS  ; render and copy engines
+        mov dword [r12 + GP_IMR], ~(GP_ICS << 16)
+        mov dword [r12 + GP_IMR + 16], ~(GP_ICS << 16)
+        mov ecx, r8d
+        call pci
+        and eax, ~(0x7F << 16)  ; one message, not masked, and on
+        bts eax, 16
+        out dx, eax
+        mov ecx, 4              ; and no interrupt on the old line
+        call pci
+        bts eax, 10
+        out dx, ax
+        mov byte [gp_irqon], 1
+        mov dword [r12 + GP_MSTR], 0x80000000
+        ret
+
+; gp_stat: one line at a chip test: how programs' batches ended so far. Fast: seen right
+; after the start. Signal: the chip said so. Timer: a TICK found it.
+gp_stat:
+        lea rdi, [gp_line]
+        lea rsi, [gp_mstat]
+        mov ecx, gp_mstat_n
+        cld
+        rep movsb
+        mov eax, [gp_nfast]
+        call gp_hex
+        mov al, ' '
+        stosb
+        mov eax, [gp_nirq]
+        call gp_hex
+        mov al, ' '
+        stosb
+        mov eax, [gp_ntick]
+        call gp_hex
+        mov al, 10
+        stosb
+        lea rsi, [gp_line]
+        mov edx, gp_mstat_n + 27
+        jmp print
 
 ; gp_where: four lines with the 32 words of the batch around the place where the engine
 ; stands (16 before it), read through the program's tables. A word no table names shows
@@ -763,6 +948,10 @@ gp_mok:    db "gpu: STEP TWO WORKS: the engine ran a ring and a batch in its own
 gp_mok_n   equ $ - gp_mok
 gp_mlate:  db "gpu: step two did not finish; the next line says how far it came", 10
 gp_mlate_n equ $ - gp_mlate
+gp_mmany:  db "gpu: the chip interrupted too often; the timer looks for a batch's end again", 10
+gp_mmany_n equ $ - gp_mmany
+gp_mstat:  db "gpu: batches ended fast, by signal, by timer: "
+gp_mstat_n equ $ - gp_mstat
 gp_mstuck: db "gpu: a program's batch did not end; the brick runs no more of them until a restart", 10
 gp_mstuck_n equ $ - gp_mstuck
 gp_ntgt:   db " target"
@@ -845,11 +1034,16 @@ gp_cool:   resb 1               ; and its number has landed
 gp_awake:  resb 1               ; the chip is held awake for programs' batches
 gp_named:  resb 1               ; the chip's table names the contexts' pages
 gp_dead:   resb 1               ; a batch did not end: no more are run
+gp_irqon:  resb 1               ; 1: the chip says with an interrupt when a batch has ended
 gp_qh:     resb 1               ; the batches that wait: the first,
 gp_qt:     resb 1               ; where the next goes,
 gp_qn:     resb 1               ; and how many
            alignb 8
 gp_cur:    resq 3               ; the batch that runs: GPU's a, b and c
+gp_irqs:   resd 1               ; interrupts since the last batch started
+gp_nfast:  resd 1               ; programs' batches seen ended right after the start,
+gp_nirq:   resd 1               ; at the chip's interrupt,
+gp_ntick:  resd 1               ; and at a TICK
 gp_eoff:   resd 1               ; how far the last engine's registers are from the render engine's
 gp_q:      resq 3 * GP_QN
            alignb 4096

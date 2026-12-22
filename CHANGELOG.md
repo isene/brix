@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.313
+
+- The graphics chip says with an interrupt of its own (MSI) when an engine has put a
+  context away, and the gpu brick starts the next batch then. Before, a batch that
+  took over 2 ms was found at a 10 ms TICK and let go one TICK later. On the Dell
+  gaze drew 6.5 pictures a second on the chip with the CPU 75% idle.
+- The look right after a batch's start is 0.3 ms with the interrupt on (2 ms without).
+  A chip that interrupts over 64 times for one batch is told to stop, and the TICKs
+  do the work again.
+- A write to `/dev/gpu` also prints how batches ended so far: fast, by signal, by
+  timer. That line is a measurement on loan.
+- QEMU has no chip, so only the Dell can prove it; the chip test passes in QEMU.
+  Idle cost: none (the chip interrupts only while batches run).
+
 ## 0.0.312
 
 - The desktop draws with the graphics chip where the chip's facts are (`/lib/gpu/q0`):
