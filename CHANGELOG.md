@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.311
+
+- Programs may have 128 chip queues at a time, up from 32. gaze with the page drawn
+  by the chip asked for more than 32 (GTK, WebKit and each page program make several),
+  got "no room", and the page program then ended itself: "The page crashed" on every
+  page, on the Dell.
+- Cost: 10 MiB more memory set aside for the chip's contexts. Idle cost: none.
+- No test: it would need a program that makes 33 queues. The chip test still passes.
+
 ## 0.0.310
 
 - The desktop sets `INTEL_DEBUG=noccs,nofc`: Mesa uses no packed colour pictures (CCS)
