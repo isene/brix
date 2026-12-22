@@ -10,7 +10,7 @@ timer_hears equ bit(START) | bit(IRQ) | bit(KEY)
 %else
 timer_hears equ bit(START) | bit(IRQ)
 %endif
-timer_sends equ bit(TICK) | bit(TEXT) | bit(CLOCK)
+timer_sends equ bit(TICK) | bit(TEXT) | bit(CLOCK) | bit(SOON)
 timer_lines equ bit(0)
 timer:  mov eax, [rdi]
 %ifdef TEST
@@ -27,7 +27,7 @@ timer:  mov eax, [rdi]
         jne .ret
         call tm_rtc
         mov dword [tick_step], 10       ; the period starts at 10 ms; started anew,
-        mov dword [tick_w], 1           ; the longest it may grow to stays as it was set
+        mov dword [tick_wr], 0          ; the longest it may grow to stays as it was set
         mov dword [tick_ask], 10
         cmp dword [tick_max], 0
         jne .pit0
@@ -81,12 +81,23 @@ timer:  mov eax, [rdi]
         je .keep
         call tick_set
 .keep:  popfq
+        test ebx, ebx           ; a short period ended and no TICK is due: the bricks
+        jnz .tk                 ; that asked for it hear SOON
+        mov edi, SOON
+        xor esi, esi
+        xor edx, edx
+        call send
+        jmp .sent
 .tk:    test ebx, ebx
         jz .sent
         add qword [tm_ms], 10
         mov edi, TICK
         xor esi, esi
         mov rdx, [tm_ms]
+        lea rcx, [rbx - 1]      ; b = the time of the last TICK that follows this one at
+        imul rcx, rcx, 10       ; once: after a long period, the time that it is
+        add rcx, rdx
+        xor r8d, r8d
         call send
         dec ebx
         jmp .tk

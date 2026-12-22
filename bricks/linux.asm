@@ -250,7 +250,7 @@ LX_CONN  equ 33
 ; What this brick may hear and send, and the interrupt lines it may open (types.inc)
 linux_hears equ bit(START) | bit(KEY) | bit(FAULT) | bit(RESUME) | bit(SIZE) | bit(TICK) \
         | bit(SCAN) | bit(MOUSE) | bit(DONE) | bit(DRIVE) | bit(ROOM) | bit(SENT) | bit(LINK) \
-        | bit(VDONE) | bit(BATTERY) | bit(CLOCK) | bit(LIGHT) | bit(GPUDONE)
+        | bit(VDONE) | bit(BATTERY) | bit(CLOCK) | bit(LIGHT) | bit(GPUDONE) | bit(SOON)
 linux_sends equ bit(TEXT) | bit(RESUME) | bit(DRIVE) | bit(DISK) | bit(SOUND) | bit(LINK) | bit(PICTURE) | bit(POINTER) \
         | bit(VAULT) | bit(NETS) | bit(LOOK) | bit(VOLUME) | bit(LIGHT) | bit(CORE) \
         | bit(GPU)
@@ -306,7 +306,7 @@ lx_on:  dq lx_start, lx_key, linux.ret, linux.ret, linux.ret, lx_fault, lx_run
         dq linux.ret, lx_swap, lx_battery, linux.ret, lx_clockis
         dq linux.ret, lx_lightis, lx_link
         times 33 - ($ - lx_on) / 8 dq linux.ret
-        dq lx_gdone
+        dq lx_gdone, lx_soon
 
 lx_size:
         mov eax, [rdi + 4]
@@ -315,9 +315,17 @@ lx_size:
         mov [lx_rows], ax
         ret
 
+lx_soon:                        ; a wait under 10 ms is over: the same looks as at a TICK
+        call lx_fresh
+        jmp lx_tick.p0
 lx_tick:                        ; wake the programs whose time has come
         mov rax, [rdi + 8]
-        add rax, [lx_tbase]
+        mov rcx, [rdi + 16]     ; after a long period several TICKs come at once: the
+        sub rcx, rax            ; time is the last one's, or a wait would look longer
+        cmp rcx, 10000          ; than it is (a timer brick from before 0.0.316 says
+        ja .one                 ; nothing here)
+        add rax, rcx
+.one:   add rax, [lx_tbase]
         mov [lx_tlast], rax
         call lx_fresh
         cmp byte [lx_sklost], 0 ; a LINK found the queue full
@@ -371,7 +379,8 @@ lx_fresh:
 
 ; lx_tneed: no program can run: tell the timer when this brick needs its next TICK, when
 ; the first sleeper, alarm or resend is due. With nothing due the timer may take its
-; longest period. A stopped program needs none.
+; longest period. A stopped program needs none. A wait under 10 ms ends with SOON: a
+; program that sleeps 2 ms wakes after 2 ms, where the TICKs alone made it 10.
 lx_tneed:
         push rdx
         push r8
@@ -395,13 +404,15 @@ lx_tneed:
         call .min
         cmp byte [lx_sklost], 0
         je .s
-        mov r8, rax
+        lea r8, [rax + 10]
 .s:     sub r8, rax
-        mov eax, 10
-        cmova eax, r8d
+        mov eax, 1              ; due already: at once
+        cmovg rax, r8
         pop r9
         pop r8
         pop rdx
+        cmp eax, 10
+        jb tick_want
         jmp tick_own
 .min:   test r9, r9             ; 0: not set
         jz .m

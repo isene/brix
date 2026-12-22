@@ -34,6 +34,7 @@ GP_VA     equ 0x100000          ; where that space shows the batch; the target f
 GP_CTX    equ 5                 ; the context's number: never 0, which the chip takes as none
 GP_TRIES  equ 100               ; TICKs the engine gets (about a second)
 GP_SPIN   equ 2000              ; looks for a batch's end right after its start (about 2 ms)
+GP_SOON   equ 1                 ; then it looks every ms (SOON), and at each TICK
 GP_SETTLE equ 200               ; then this long for the context to be saved (about 0.2 ms)
 GP_CPG    equ 26                ; pages of each: 24 the chip saves, the ring, one spare
 GP_X      equ GP_PAGES          ; where they start among the brick's pages in the chip's table
@@ -43,12 +44,14 @@ GP_XPAGES equ GP_CTXS * GP_CPG + 3     ; (a page of its own for each engine)
 GP_BCS    equ 0x22000           ; the copy engine's registers
 GP_QN     equ 16                ; batches that may wait for the one that runs
 
-gpu_hears equ bit(START) | bit(TICK) | bit(GPU)
+gpu_hears equ bit(START) | bit(TICK) | bit(GPU) | bit(SOON)
 gpu_sends equ bit(TEXT) | bit(GPUDONE)
 gpu_lines equ 0
 gpu:    mov eax, [rdi]
         cmp eax, TICK
         je gp_tick
+        cmp eax, SOON
+        je gp_soon
         cmp eax, GPU
         je gp_ask
         cmp eax, START
@@ -567,7 +570,7 @@ gp_submit:
         jnz .spin
         mov byte [gp_wait], GP_TRIES
         mov byte [gp_cool], 0
-        mov eax, 10
+        mov eax, GP_SOON
         call tick_want
         pop r12
         pop rbx
@@ -600,6 +603,22 @@ gp_ended:
         cmp eax, 8 * 4
 .r:     ret
 
+; gp_soon: a program's batch runs longer than the first looks took: look again every
+; GP_SOON ms, where the TICKs alone looked every 10 ms. The TICKs count the tries.
+gp_soon:
+        cmp byte [gp_busy], 0
+        je gp_r
+        call gp_ended
+        je .ended
+        mov eax, GP_SOON
+        jmp tick_want
+.ended: inc dword [gp_nsoon]
+        mov ecx, GP_SETTLE
+.set:   in al, 0x80
+        dec ecx
+        jnz .set
+        jmp gp_ok
+
 ; gp_xtick: a program's batch runs: has its number landed? The TICK after that the
 ; engine has put the context away, and the next batch may start. After GP_TRIES looks
 ; the brick gives up, for good: an engine that stands still is not kicked again.
@@ -618,7 +637,7 @@ gp_xtick:
         jmp .want
 .not:   dec byte [gp_wait]
         jz .late
-.want:  mov eax, 10
+.want:  mov eax, GP_SOON
         jmp tick_want
 .late:  mov byte [gp_dead], 1
         lea rsi, [gp_mstuck]
@@ -651,7 +670,8 @@ gp_xtick:
         jmp gp_next
 
 ; gp_stat: one line at a write to /dev/gpu: how programs' batches ended so far. Fast:
-; seen right after the start. Timer: a TICK found it. A measurement on loan.
+; seen right after the start. Soon: at a look a ms or more later. TICK: a TICK found
+; it. A measurement on loan.
 gp_stat:
         lea rdi, [gp_line]
         lea rsi, [gp_mstat]
@@ -662,12 +682,16 @@ gp_stat:
         call gp_hex
         mov al, ' '
         stosb
+        mov eax, [gp_nsoon]
+        call gp_hex
+        mov al, ' '
+        stosb
         mov eax, [gp_ntick]
         call gp_hex
         mov al, 10
         stosb
         lea rsi, [gp_line]
-        mov edx, gp_mstat_n + 18
+        mov edx, gp_mstat_n + 27
         jmp print
 
 ; gp_where: four lines with the 32 words of the batch around the place where the engine
@@ -788,7 +812,7 @@ gp_mok:    db "gpu: STEP TWO WORKS: the engine ran a ring and a batch in its own
 gp_mok_n   equ $ - gp_mok
 gp_mlate:  db "gpu: step two did not finish; the next line says how far it came", 10
 gp_mlate_n equ $ - gp_mlate
-gp_mstat:  db "gpu: batches ended fast, by timer: "
+gp_mstat:  db "gpu: batches ended fast, soon, by TICK: "
 gp_mstat_n equ $ - gp_mstat
 gp_mstuck: db "gpu: a program's batch did not end; the brick runs no more of them until a restart", 10
 gp_mstuck_n equ $ - gp_mstuck
@@ -878,6 +902,7 @@ gp_qn:     resb 1               ; and how many
            alignb 8
 gp_cur:    resq 3               ; the batch that runs: GPU's a, b and c
 gp_nfast:  resd 1               ; programs' batches seen ended right after the start,
+gp_nsoon:  resd 1               ; within ms after that (SOON)
 gp_ntick:  resd 1               ; and at a TICK
 gp_eoff:   resd 1               ; how far the last engine's registers are from the render engine's
 gp_q:      resq 3 * GP_QN

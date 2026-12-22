@@ -2393,9 +2393,11 @@ b_apic_rd:
         pop rdx
         ret
 
-; tick_want: a brick needs its next TICK within eax ms (10 or more). The timer's period
-; grows to tick_max ms when no brick asks for less; this cuts a longer one short at once.
-; With the PIT or the HPET ticking, the period is always 10 ms. Changes nothing.
+; tick_want: a brick needs the timer within eax ms. The timer's period grows to tick_max
+; ms when no brick asks for less; this cuts a longer one short at once. A TICK comes for
+; each 10 ms that passed. Under 10 ms the timer brick says SOON when the time is up and
+; no TICK is due; the period goes back to 10 ms or more by itself. With the PIT or the
+; HPET ticking, the period is always 10 ms. Changes nothing.
 b_tick_want:
         mov byte [tick_oth], 1  ; tick_own may not lengthen the period now
         cmp byte [tick_apic], 0
@@ -2496,21 +2498,35 @@ b_tick_gone:
 tick_run:
         mov ecx, 0x390
         call apic_rd            ; the counts left of it
+        mov ecx, eax
+        mov eax, [tick_step]
+        push rcx
+        call tick_cnts          ; of this many
+        pop rcx
         mov edx, [tick_frac]    ; what the last cut left over
-        mov ecx, [tick_w]
-        imul ecx, [tick_cnt]    ; of this many
-        sub ecx, eax
-        mov eax, 0
-        jbe .r
-        lea rax, [rcx + rcx * 4]
+        sub rax, rcx
+        jbe .none
+        lea rax, [rax + rax * 4]
         add rax, rax            ; the counts gone, times 10,
         add rax, rdx
         xor edx, edx
         mov ecx, [tick_cnt]
         div rcx                 ; are this many ms
-.r:     ret
+        ret
+.none:  xor eax, eax
+        ret
 
-; tick_set: the timer's period becomes eax ms (in whole tens, 10 at least) from now. What
+; tick_cnts: rax = the APIC timer's counts in eax ms. Changes rcx, rdx.
+tick_cnts:
+        mov eax, eax
+        mov ecx, [tick_cnt]
+        imul rax, rcx
+        xor edx, edx
+        mov ecx, 10
+        div rcx
+        ret
+
+; tick_set: the timer's period becomes eax ms (1 at least) from now. What
 ; has passed of the running period goes to tick_due, so no time is lost. Interrupts off.
 ; When the running period has just ended and its interrupt waits, that one comes first.
 ; Changes rax, rcx, rdx.
@@ -2519,9 +2535,6 @@ b_tick_set:
         call .due
         pop rax
         jnz .r
-        xor edx, edx
-        mov ecx, 10
-        div ecx
         test eax, eax
         jnz .w
         inc eax
@@ -2530,11 +2543,8 @@ b_tick_set:
         mov [tick_frac], edx
         add [tick_due], eax
         pop rax
-        mov [tick_w], eax
-        lea ecx, [rax + rax * 4]
-        add ecx, ecx
-        mov [tick_step], ecx
-        imul eax, [tick_cnt]
+        mov [tick_step], eax
+        call tick_cnts
         mov ecx, 0x380
         call apic_wr
         call .due               ; it ended in the moment between: its interrupt will add
@@ -2591,7 +2601,13 @@ irq:    push rax
 .m:     out 0x20, al
 .t:     test esi, esi           ; the timer: count where it found the CPU, for /proc/stat
         jnz .back
-        mov ecx, [tick_w]       ; a long tick counts as the 10 ms ticks it stands for
+        mov eax, [tick_step]    ; a long tick counts as the 10 ms ticks it stands for,
+        add eax, [tick_wr]      ; a short one waits until 10 ms have come together
+        xor edx, edx
+        mov ecx, 10
+        div ecx
+        mov [tick_wr], edx
+        mov ecx, eax
         add [cpu_ticks], rcx
         lea rax, [bus_loop.nap]
         cmp [rsp + 88], rax     ; asleep in the loop, after HLT
@@ -3176,7 +3192,7 @@ tick_apic:      resb 1          ; 1 once the timer brick lets the APIC's own tim
 tick_oth:       resb 1          ; 1: a brick other than linux asked since the last timer interrupt
                 alignb 4
 tick_step:      resd 1          ; the timer's period now, in ms: 10, or more while all is quiet
-tick_w:         resd 1          ; the same in tens
+tick_wr:        resd 1          ; ms of short periods that no 10 ms tick has counted yet
 tick_max:       resd 1          ; the longest period it may have (/dev/tick; 100 at start): 10 keeps it fixed
 tick_ask:       resd 1          ; the shortest wait a brick asked for since the last tick
 tick_due:       resd 1          ; ms that passed and are not sent as TICKs yet

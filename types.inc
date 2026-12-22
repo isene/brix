@@ -1,4 +1,4 @@
-%define VERSION "0.0.315"      ; SlopOS's version: the shell says it, and uname -v
+%define VERSION "0.0.316"      ; SlopOS's version: the shell says it, and uname -v
 
 ; The message types. Each brick hears the types its manifest names (at the end of this file).
 ; A message is 32 bytes: dd type, dd n, then three data words a, b, c.
@@ -12,7 +12,8 @@ FAULT   equ 5   ; a brick broke and was unplugged: n = CPU fault (256: it hung),
                 ; c = 1 if the base started it again
 RESUME  equ 6   ; the linux brick runs its program a bit further (it sends this to itself)
 SIZE    equ 7   ; how much text the screen fits: n = columns, a = rows
-TICK    equ 8   ; the timer ticked: a = milliseconds since boot
+TICK    equ 8   ; the timer ticked: a = milliseconds since boot, b = the same for the last
+                ; of the TICKs that come at once after a long period
 SCAN    equ 9   ; n = a raw scan code from the PS/2 keyboard (set 1)
 PICTURE equ 10  ; show a picture: n = bytes per line, a = where (physical, one block), b =
                 ; width, then height (dd each). Lent while shown; the screen draws no text
@@ -79,7 +80,9 @@ GPU     equ 32  ; the linux brick asks the graphics brick to try the chip (/dev/
                 ; and the run's number in the high half; b = where the batch lies in the
                 ; program's graphics space; c = that space's top table (physical)
 GPUDONE equ 33  ; the graphics brick's answer: n = 0 the batch ran, 1 it did not, 2 the engine
-                ; stood still; a = as it was asked. Types go up to 62; 63 is the base's own
+                ; stood still; a = as it was asked
+SOON    equ 34  ; the timer: a wait under 10 ms that a brick asked for (tick_want) is over, and
+                ; no TICK is due. Types go up to 62; 63 is the base's own
 GP_CTXS equ 128 ; the contexts programs' batches run in: one for each queue a program makes
 LINK    equ 30  ; between the linux brick, which has the sockets, and the tcpip brick, which has
                 ; the connections: n = one of the LK_ below, a = which socket, or an address

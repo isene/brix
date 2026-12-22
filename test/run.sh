@@ -913,6 +913,15 @@ s, t = map(int, sys.argv[1:3])
 sys.exit(not (20 <= s < 45 and t < 60))' ${sw#SW } 2>/dev/null \
     && ok "twenty short sleeps wake the CPU about once each, and a stopped program not at all (${sw#SW }: wake-ups in 2 s, in 3 s)" \
     || bad "twenty short sleeps wake the CPU about once each, and a stopped program not at all (${sw:-nothing}: wake-ups in 2 s, in 3 s)"
+# A sleep under 10 ms ends on time: the timer says SOON, with no wait for the next TICK.
+type_line "dash -c 'read a x < /proc/uptime; naps x; read b x < /proc/uptime; echo N\"\"P \$a \$b end'"
+seen_re "NP [0-9.]+ [0-9.]+ end"
+np=$(lines | grep -a '^NP ' | tail -1)
+python3 -c 'import sys
+a, b = map(float, sys.argv[1:3])
+sys.exit(not (0.15 < b - a < 0.6))' ${np#NP } 2>/dev/null \
+    && ok "a hundred sleeps of 2 ms take about 0.2 s, not a second (${np#NP }: uptime before and after)" \
+    || bad "a hundred sleeps of 2 ms take about 0.2 s, not a second (${np:-nothing}: uptime before and after)"
 type_line "dash -c 'while read a b c; do echo I\"\"N \$a \$b \$c; done < /proc/interrupts'"
 seen_re "IN 0: [0-9]+ timer" && seen_re "IN 1: [0-9]+ keyboard" \
     && ok "/proc/interrupts counts each interrupt line and names its brick" \

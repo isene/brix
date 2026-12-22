@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.316
+
+- Short waits end on time. The timer could wake the CPU only on a 10 ms grid, so a
+  program that slept 2 ms slept 10. A brick may now ask the timer for 1 to 9 ms, and
+  the timer says `SOON` when that time is up. A hundred sleeps of 2 ms took over
+  1 s; they take 0.2 s.
+- The linux brick asks so when the first program due wakes in under 10 ms. The gpu
+  brick looks for a batch's end every ms after its first 2 ms, where it looked every
+  10 ms. The count line of `/dev/gpu` has three numbers now: fast, soon, by TICK.
+- After a long timer period several TICKs come at once, and the linux brick's clock
+  lagged until the last one. Each TICK now names the last one's time. Twenty sleeps
+  of 100 ms woke the CPU 28 times; they wake it 20 times.
+- Idle cost: none. A wait under 10 ms cost one wake-up before and costs one now.
+
 ## 0.0.315
 
 - The chip's interrupt of 0.0.313 and 0.0.314 is taken out. The trial on the Dell
