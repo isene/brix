@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.301
+
+- A page drawn by the graphics chip no longer crashes WebKit's page program. Two
+  causes, both found with WebKit's test browser in QEMU:
+  - a batch may now name up to 1024 sync entries (was 8; the page program sent more
+    and got "wrong argument");
+  - the call SYNCOBJ_TIMELINE_WAIT is answered, as SYNCOBJ_WAIT with up to 64 objects.
+- No test in the suite: it has no WebKit. The lab run in QEMU is the check so far.
+- Idle cost: none.
+
 ## 0.0.300
 
 - Room for 256 sync objects (was 16) and 32 graphics address spaces (was 8), for all

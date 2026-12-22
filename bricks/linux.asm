@@ -18553,6 +18553,7 @@ lx_drmcalls:
         LXCALL 0xC01064C1, lx_gstofd    ; SYNCOBJ_HANDLE_TO_FD
         LXCALL 0xC01064C2, lx_gsfromfd  ; SYNCOBJ_FD_TO_HANDLE
         LXCALL 0xC02864C3, lx_gswait    ; SYNCOBJ_WAIT
+        LXCALL 0xC03064CA, lx_gstwait   ; SYNCOBJ_TIMELINE_WAIT
         LXCALL 0xC01064C4, lx_gsreset   ; SYNCOBJ_RESET
         LXCALL 0xC01064C5, lx_gssignal  ; SYNCOBJ_SIGNAL
         dd -1
@@ -18981,10 +18982,12 @@ lx_gbind:                       ; VM_BIND: an object's pages at an address (op 0
 lx_gsyncs:
         test ecx, ecx
         jz lx_zero
-        cmp ecx, 8
+        cmp ecx, 1024           ; as many as Linux takes
         ja lx_einval
         UPTR rsi, lx_efault
-        lea rax, [rsi + 8 * 48]
+        lea eax, [rcx + rcx * 2]
+        shl eax, 4
+        add rax, rsi            ; the list's end
         UPTR rax, lx_efault
 .s:     cmp dword [rsi + 8], 0
         jne .n
@@ -19329,17 +19332,25 @@ lx_gsset:
         call lx_wake
         jmp lx_zero
 
+; SYNCOBJ_TIMELINE_WAIT: the same call with a list of points after the list of objects.
+; These objects have one point each, so the points are not read.
+lx_gstwait:
+        GARG 48
+        mov r10, rdx            ; r10: where the list of objects is named
+        add rdx, 8              ; rdx: the other words, as SYNCOBJ_WAIT has them
+        jmp lx_gswait.go
 lx_gswait:                      ; SYNCOBJ_WAIT: until all of them are told, or a time
         GARG 40
-        mov ecx, [rdx + 16]
+        mov r10, rdx
+.go:    mov ecx, [rdx + 16]
         dec ecx
-        cmp ecx, 8
+        cmp ecx, 64
         jae lx_einval
-        mov rsi, [rdx]
+        mov rsi, [r10]
         UPTR rsi, lx_efault
-        lea rax, [rsi + 32]
+        lea rax, [rsi + 256]
         UPTR rax, lx_efault
-.again: mov rsi, [rdx]
+.again: mov rsi, [r10]
         mov r8d, [rdx + 16]
 .h:     mov eax, [rsi]
         lea rdi, [lx_gsyn]
@@ -19364,7 +19375,9 @@ lx_gswait:                      ; SYNCOBJ_WAIT: until all of them are told, or a
         cmp rax, [lx_now]
         jbe .late
         push rdx
+        push r10
         call lx_nap
+        pop r10
         pop rdx
         jmp .again
 .late:  mov rax, -62
