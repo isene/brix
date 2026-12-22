@@ -786,6 +786,7 @@ lx_kev: mov byte [lx_inev], 1   ; lx_run: the readers first
 ; ---- Start ----
 
 lx_start:
+        call lx_pat
         push rbx                ; random bytes come from the CPU's own maker (RDRAND)
         mov eax, 1              ; when CPUID says it has one
         cpuid
@@ -2163,6 +2164,7 @@ wk_go:  lea r14, [rsp - WK_SZ]
         wrmsr
         fninit
         ldmxcsr [lx_mx]
+        call lx_pat
         mov ecx, 0x1B           ; its local APIC on, for the interrupt that calls home
         rdmsr
         bt eax, 10
@@ -2379,6 +2381,16 @@ lx_wklist:                      ; calls that change no memory map and end no thr
         dw 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 15, 17, 18, 19, 20, 23, 24, 35, 39
         dw 44, 45, 46, 47, 72, 96, 186, 201, 202, 228, 230, 232, 233, 257, 262, 270
         dw 271, 281, 318, 0xFFFF
+
+; lx_pat: on this core a page marked "write through" (bit 3 alone) gathers writes and
+; sends them to memory in whole lines, past the cache ("write combining"). No page
+; here used that mark before. A program fills a chip object's memory so: fast, and the
+; chip, which reads memory itself, sees it. Changes rax rcx rdx.
+lx_pat: mov ecx, 0x277
+        rdmsr
+        mov ah, 1
+        wrmsr
+        ret
 
 lx_sleep:                       ; wait until something happens
         xor eax, eax
@@ -3770,8 +3782,11 @@ lx_mmap:                        ; mmap(addr, n, prot, flags, fd, offset)
         cmp rsi, rax
         ja lx_einval
         xor r9d, r9d
-        mov byte [lx_shuc], 1   ; the program's view of it goes around the cache too
-        call lx_shmo
+        mov byte [lx_shuc], 1   ; the program's view of it goes around the cache too:
+        cmp dword [rdi + G_B], 2        ; not cached at all, or, when Mesa asked for it,
+        jne .view                       ; gathering its writes (it only fills such a one)
+        mov byte [lx_shuc], 3
+.view:  call lx_shmo
         mov byte [lx_shuc], 0
         ret
 
@@ -9813,8 +9828,11 @@ lx_shmo:
         bts [lx_free], rcx
 .set:   or rdx, 0x87 | SHARED
         cmp byte [lx_shuc], 1
-        jne .st
+        jne .wc
         or rdx, 0x18            ; not cached
+.wc:    cmp byte [lx_shuc], 3
+        jne .st
+        or rdx, 0x08            ; gathers writes (lx_pat)
 .st:    mov [rax], rdx
         invlpg [rdi]
         inc dword [r8 + MO_REFS]
@@ -18670,6 +18688,8 @@ lx_gcreate:                     ; GEM_CREATE: size in; handle out
         mov [rdi + G_A], r8
         mov dword [r8 + MO_REFS], 1     ; the object's own hold on its memory
         mov [r8 + MO_SIZE], rcx
+        movzx ecx, word [rdx + 32]      ; how Mesa wants to see it: 1 cached, 2 gathering
+        mov [rdi + G_B], ecx            ; writes
         add eax, 0x100          ; pictures have the low numbers
         mov [rdx + 28], eax
         jmp lx_zero
@@ -19101,6 +19121,7 @@ lx_gqdestroy:                   ; EXEC_QUEUE_DESTROY: not while its batch runs
         jmp lx_zero
 
 lx_gexec:                       ; EXEC: run the batch at an address of the queue's space
+        sfence                  ; what the program wrote through a gathering view: to memory
         GARG 56
         cmp word [rdx + 32], 1
         je .again
@@ -20339,7 +20360,7 @@ lx_gsyn:        resb LX_GSYN * 16       ; and sync objects
 lx_grun:        resd 1          ; the last run's number
 lx_gqeng:       resb GP_CTXS            ; each queue's engine: 0 render, 1 copy
                 alignb 4
-lx_shuc:        resb 1          ; lx_shmo maps a chip object: 1 not cached, 2 cached
+lx_shuc:        resb 1          ; lx_shmo maps a chip object: 1 not cached, 2 cached, 3 gathering writes
 lx_gqb:         resb 12         ; DEVICE_QUERY's path
 lx_gleak:       resb 1          ; the engine stood still once: nothing more is freed
                 alignb 8

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.309
+
+- A program fills a chip object's memory with gathered writes ("write combining"), as
+  on Linux, where Mesa asks for that. The view went around the CPU's cache entirely,
+  so every byte took its own trip to memory: a web page's pictures went to the chip
+  very slowly, and a scrolled page on the Dell was jumpy.
+- Each core sets PAT entry 1 for it; no page used that entry before. EXEC ends the
+  gathering with SFENCE. An object Mesa wants cached keeps the slow, safe view.
+- The suite passes and a web page runs in QEMU. The speed needs the Dell. Idle cost:
+  none.
+
 ## 0.0.308
 
 - A batch that did not end shows where the engine stands: four more "gpu:" lines with
