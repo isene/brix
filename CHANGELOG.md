@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.307
+
+- The gpu brick waits about 0.2 ms after a batch's end before it starts the next.
+  Since 0.0.304 it went on as soon as the ring's head was saved, but the engine saves
+  the rest of the context after the head. On the Dell a batch stood still after some
+  15 s of a page drawn by the chip; this is the likely cause, not a proven one.
+- At a TICK the brick waits one TICK more again, as before 0.0.304.
+- No test reaches this: QEMU has no chip. Idle cost: none.
+
 ## 0.0.306
 
 - The log names a graphics call that failed: "drm no CALL ERRNO ...", until now only

@@ -34,6 +34,7 @@ GP_VA     equ 0x100000          ; where that space shows the batch; the target f
 GP_CTX    equ 5                 ; the context's number: never 0, which the chip takes as none
 GP_TRIES  equ 100               ; TICKs the engine gets (about a second)
 GP_SPIN   equ 2000              ; looks for a batch's end right after its start (about 2 ms)
+GP_SETTLE equ 200               ; then this long for the context to be saved (about 0.2 ms)
 GP_CPG    equ 26                ; pages of each: 24 the chip saves, the ring, one spare
 GP_X      equ GP_PAGES          ; where they start among the brick's pages in the chip's table
 GP_DONE   equ GP_X + GP_CTXS * GP_CPG   ; the page each run's number lands in when it ends,
@@ -570,7 +571,11 @@ gp_submit:
         pop r12
         pop rbx
         ret
-.fast:  pop r12
+.fast:  mov ebx, GP_SETTLE      ; the head is saved early: give the engine the time to
+.set:   in al, 0x80             ; save the rest of the context before the next batch
+        dec ebx                 ; may change those pages
+        jnz .set
+        pop r12
         pop rbx
         jmp gp_ok
 
@@ -599,8 +604,6 @@ gp_ended:
 gp_xtick:
         cmp byte [gp_cool], 0
         jne gp_ok
-        call gp_ended           ; ended and put away: no need to wait one TICK more
-        je gp_ok
         clflush [gp_xmem + (GP_DONE - GP_X) * 4096]
         mfence
         mov eax, [gp_cur + 4]
