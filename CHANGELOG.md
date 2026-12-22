@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.300
+
+- Room for 256 sync objects (was 16) and 32 graphics address spaces (was 8), for all
+  programs together. gaze with its helper programs ran out of sync objects on the
+  Dell: a call failed with "no such thing" and Mesa then stopped the program.
+- No test reaches this: the suite has no program that makes that many.
+- Idle cost: none. 4 KB more memory.
+
 ## 0.0.299
 
 - The chip now keeps each queue's drawing state from one batch to the next. Before,

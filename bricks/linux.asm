@@ -18567,8 +18567,8 @@ lx_drmcalls:
 ; Limits for now: an object is never freed before its program ends; an address space
 ; has 511 tables (about 1 GiB named); the end of a batch is seen within 10 ms.
 LX_GOBJ  equ 512                ; objects
-LX_GVMS  equ 8                  ; address spaces
-LX_GSYN  equ 16                 ; sync objects
+LX_GVMS  equ 32                 ; address spaces
+LX_GSYN  equ 256                ; sync objects
 G_A      equ 0                  ; dq, 0 if free. Object: its MO_ entry. Space: its 2 MiB of
                                 ; tables (physical). Queue: dd its space. Sync object: dd 1
 G_BUSY   equ 4                  ; queue: dd a batch of it runs
