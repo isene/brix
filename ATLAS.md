@@ -99,7 +99,7 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | quiet | 1,985 | cards no brick drives: asleep from the start; RC6 for Intel graphics (0x7Dxx); NVIDIA power cut (D3cold) on one laptop's firmware; started again if it breaks |
 | dell | 600 | a Dell's embedded controller: the battery (`LOOK` asks, `BATTERY` answers), the lid, and the backlight while it is closed |
 | ish | 523 | Intel's sensor hub: greets it as Linux does, so the Dell's touch row follows the light; answers "is the system awake?" |
-| gpu | 857 | Intel's graphics chip in the Dell: asleep until `/dev/gpu` is written, then one ring and one batch on the render engine, and a log line on how it went. Since 0.0.289 it also runs a program's own batch, on the render engine or (0.0.293) the copy engine, asked for by the linux brick |
+| gpu | 1,051 | Intel's graphics chip in the Dell: asleep until `/dev/gpu` is written, then one ring and one batch on the render engine, and a log line on how it went. Since 0.0.289 it also runs a program's own batch, on the render engine or (0.0.293) the copy engine, asked for by the linux brick |
 | wifi | 3,635 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); then a network card to tcpip, as net is |
 | disk | 219 | QEMU's virtio disk: `DISK` asks, `DONE` answers |
 | sound | 191 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back, `VOLUME` says how loud |
@@ -113,7 +113,7 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 | hostile | 77 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
 
-The base and the bricks come to 44,888 lines of assembly. The linux brick is
+The base and the bricks come to 45,082 lines of assembly. The linux brick is
 46% of them.
 
 ### A key press, step by step
