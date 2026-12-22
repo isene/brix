@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.302
+
+- frame reads a picture the chip drew through the CPU's cache now, as on Linux. The
+  view went around the cache, and frame reads each picture twice (to find the rows
+  that changed, then to copy them): scrolling a page drawn by the chip was very slow
+  on the Dell. frame already drops its cache lines for the rows before it reads.
+- A program's own view of a chip object still goes around the cache.
+- A crash line ends with the CPU's code for the fault: bit 1 the page was there,
+  bit 2 it was a write. frame broke once on the Dell while a page scrolled.
+- No test reaches the speed: QEMU has no chip. Idle cost: none.
+
 ## 0.0.301
 
 - A page drawn by the graphics chip no longer crashes WebKit's page program. Two

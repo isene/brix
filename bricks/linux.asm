@@ -2501,6 +2501,7 @@ lx_caught:
         mov esi, [rsp]
         mov r13, [rsp + 16]     ; where it was
         mov r14, cr2            ; and what a page fault touched
+        mov r15d, [rsp + 8]     ; and the CPU's code for it: 1 the page was there, 2 a write
         lea rsp, [lx_kstack_top]
         push rsi
         lea rdi, [lx_ftxt]      ; " broke: CPU fault 14 at 0x... ip 0x...", as Linux
@@ -2520,6 +2521,10 @@ lx_caught:
         mov rax, r13
         mov ecx, 12
         call lx_hex
+        lea rsi, [lx_fcode]
+        call lx_cat
+        mov eax, r15d
+        call lx_dec
         mov byte [rdi], 0
         mov rdi, rbx
         lea rsi, [lx_ftxt]
@@ -9738,10 +9743,10 @@ lx_shmap:
         test r9d, 0x1FFFFF
         jnz lx_einval
         mov r8, [rax + F_A]
-        cmp qword [rax + F_B], 1        ; a chip object's file: around the cache, as
-        jne lx_shmo                     ; the chip writes it past this CPU's cache
-        mov byte [lx_shuc], 1
-        call lx_shmo
+        cmp qword [rax + F_B], 1        ; a chip object's file: the chip writes it past
+        jne lx_shmo                     ; this CPU's cache
+        mov byte [lx_shuc], 2   ; cached, as Linux maps such a file: frame reads whole
+        call lx_shmo            ; pictures from it, and drops its cache lines first
         mov byte [lx_shuc], 0
         ret
 ; lx_shmo: the same for r8 = a MO_ entry, such as a picture's memory.
@@ -9797,8 +9802,8 @@ lx_shmo:
         and ecx, 0x7FFFFFF
         bts [lx_free], rcx
 .set:   or rdx, 0x87 | SHARED
-        cmp byte [lx_shuc], 0
-        je .st
+        cmp byte [lx_shuc], 1
+        jne .st
         or rdx, 0x18            ; not cached
 .st:    mov [rax], rdx
         invlpg [rdi]
@@ -19802,6 +19807,7 @@ dh_nsline:      db "nameserver ", 0
 lx_broke:       db " broke: CPU fault ", 0
 lx_fat:         db " at 0x", 0
 lx_fip:         db " ip 0x", 0
+lx_fcode:       db " code ", 0
 lx_rdyes:       db "linux: random bytes come from the CPU (RDRAND)", 10
 lx_rdyes_n      equ $ - lx_rdyes
 lx_rdno:        db "linux: no RDRAND; random bytes come from the clock, which is weak", 10
@@ -20297,7 +20303,7 @@ lx_gsyn:        resb LX_GSYN * 16       ; and sync objects
 lx_grun:        resd 1          ; the last run's number
 lx_gqeng:       resb GP_CTXS            ; each queue's engine: 0 render, 1 copy
                 alignb 4
-lx_shuc:        resb 1          ; lx_shmo maps an object made for the chip: not cached
+lx_shuc:        resb 1          ; lx_shmo maps a chip object: 1 not cached, 2 cached
 lx_gqb:         resb 12         ; DEVICE_QUERY's path
 lx_gleak:       resb 1          ; the engine stood still once: nothing more is freed
                 alignb 8
@@ -20451,7 +20457,7 @@ lx_notdir:      resb 1          ; and named a file, which it then did not find
 lx_hwrand:      resb 1          ; 1: the CPU has RDRAND
 lx_nbuf:        resb 112        ; a socket name
 lx_line:        resb 128        ; a message being put together
-lx_ftxt:        resb 64         ; a crash line's text
+lx_ftxt:        resb 96         ; a crash line's text
 lx_fcr2:        resq 1          ; what a page fault touched
 lx_msrfix:      resq 1          ; where to go on if the next rdmsr faults, 0 for nowhere
 lx_bp1:         resq 1          ; /dev/boot's first sector on the disk
