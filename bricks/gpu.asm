@@ -464,17 +464,28 @@ gp_submit:
         shl eax, 12
         lea rdx, [gp_xmem]
         add rdx, rax                    ; its pages
-        lea rsi, [gp_image]             ; its registers, anew each run: the engine loads
-        lea rdi, [rdx + 4096]           ; all of them from here
-        mov ecx, 128
-        cld
-        rep movsd
         push r13
         xor r13d, r13d                  ; r13: how far the engine's registers are from
         cmp byte [gp_cur + 1], 0        ; the render engine's
-        je .rcs
-        mov r13d, GP_BCS - GP_RCS       ; the copy engine: the same page with its own
-        lea rdi, [rdx + 4096 + 2 * 4]   ; register numbers, and an end after the tables
+        je .eng
+        mov r13d, GP_BCS - GP_RCS
+.eng:   cmp byte [gp_cur + 2], 0
+        jne .new
+        ; A queue that ran before: the chip saved all its state in these pages when the
+        ; batch ended, and loads it again now. A program counts on that: it sets its
+        ; drawing state once, not in every batch. Only the ring starts anew.
+        mov dword [rdx + 4096 + 3 * 4], 0x00090008
+        mov dword [rdx + 4096 + 5 * 4], 0
+        jmp .rcs
+.new:   lea rsi, [gp_image]             ; a queue's first batch: its registers from here,
+        lea rdi, [rdx + 4096]           ; and nothing else loaded
+        mov ecx, 128
+        cld
+        rep movsd
+        test r13d, r13d
+        jz .rcs
+        lea rdi, [rdx + 4096 + 2 * 4]   ; the copy engine: the same page with its own
+                                        ; register numbers, and an end after the tables
         mov ecx, 15
 .b1:    add [rdi], r13d
         add rdi, 8
@@ -571,6 +582,25 @@ gp_xtick:
         mov edx, gp_mstuck_n
         call print
         call gp_dump
+        lea rdi, [gp_line]      ; and which batch: queue and engine, its number, what landed
+        mov dword [rdi], 'gpu:'
+        mov byte [rdi + 4], ' '
+        add rdi, 5
+        mov eax, [gp_cur]
+        call gp_hex
+        mov al, ' '
+        stosb
+        mov eax, [gp_cur + 4]
+        call gp_hex
+        mov al, ' '
+        stosb
+        mov eax, [gp_xmem + (GP_DONE - GP_X) * 4096]
+        call gp_hex
+        mov al, 10
+        stosb
+        lea rsi, [gp_line]
+        mov edx, 32
+        call print
         mov rdx, [gp_cur]
         mov esi, 2              ; it may still read the program's memory
         call gp_say

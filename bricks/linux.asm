@@ -19102,13 +19102,18 @@ lx_gexec:                       ; EXEC: run the batch at an address of the queue
         call lx_gsyncs
         test rax, rax
         jnz .r
-        mov [r10 + G_B], r8d
+        xor eax, eax
+        cmp dword [r10 + G_B], 0
+        jne .ran
+        mov eax, 0x10000        ; the queue's first batch: its context starts empty
+.ran:   mov [r10 + G_B], r8d
         mov dword [r10 + G_BUSY], 1
-        lea rax, [lx_gqs]
-        sub r10, rax
+        lea rcx, [lx_gqs]
+        sub r10, rcx
         shr r10, 4              ; its context in the gpu brick
         shl r8, 32
         or r8, r10
+        or r8, rax
         movzx eax, byte [lx_gqeng + r10]
         shl eax, 8              ; and its engine
         or r8, rax

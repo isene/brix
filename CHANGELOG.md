@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.299
+
+- The chip now keeps each queue's drawing state from one batch to the next. Before,
+  the gpu brick told the chip to load nothing but a few registers at every batch, so
+  the state was whatever the engine had last: another queue's, or none after a sleep.
+- A program sets its drawing state once and counts on it. This is the likely cause of
+  the GTK dialog that came out at double width with blank columns on the Dell.
+- A queue's first batch still starts from an empty context. The linux brick marks it.
+- When a batch does not end, the log has one more line: queue and engine, the batch's
+  number, and the number that landed.
+- No test reaches this: QEMU has no graphics chip. The Dell run is the check.
+- Idle cost: none.
+
 ## 0.0.298
 
 - The gpu brick no longer reads the chip's own page table before it takes places there.
