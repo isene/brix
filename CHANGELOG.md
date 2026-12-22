@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.304
+
+- The gpu brick finds a batch's end within microseconds, not at the next timer TICK.
+  It looked only every 10 ms, and waited one TICK more before the next batch, so the
+  chip ran under 50 batches a second. A scrolled page needs several per picture: on
+  the Dell scrolling was jumpy.
+- Right after a batch starts the brick now looks for about 2 ms. A longer batch is
+  left to the TICKs, and there the extra TICK is gone too.
+- It knows the engine has put the context away when the ring's head is saved as the
+  ring's end, so the next batch starts at once.
+- No test reaches this: QEMU has no chip. Idle cost: none (it looks only while a
+  batch runs).
+
 ## 0.0.303
 
 - frame waits for the chip before it reads a picture. Its "I read now" call on the

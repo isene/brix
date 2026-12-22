@@ -12,8 +12,9 @@
 ; asks (the xe calls on /dev/dri/card0): a = one of GP_CTXS contexts, and the run's number
 ; in the high half; b = where the batch lies in the program's graphics address space;
 ; c = that space's top table (physical), which the linux brick builds. The brick runs one
-; such batch at a time and answers GPUDONE. It looks for the end at each TICK (every
-; 10 ms while a batch runs): an interrupt will replace that look.
+; such batch at a time and answers GPUDONE. It looks for the end for about 2 ms right
+; after the start, then at each TICK (every 10 ms while a batch runs): an interrupt will
+; replace those looks.
 ; Facts from Intel's documents as Linux's i915 names them; no code of it.
 
 GP_IO     equ 0xFFFF850000000000 ; where the chip's registers show, uncached (PML4 slot 266)
@@ -32,6 +33,7 @@ GP_PT     equ 31
 GP_VA     equ 0x100000          ; where that space shows the batch; the target follows it
 GP_CTX    equ 5                 ; the context's number: never 0, which the chip takes as none
 GP_TRIES  equ 100               ; TICKs the engine gets (about a second)
+GP_SPIN   equ 2000              ; looks for a batch's end right after its start (about 2 ms)
 GP_CPG    equ 26                ; pages of each: 24 the chip saves, the ring, one spare
 GP_X      equ GP_PAGES          ; where they start among the brick's pages in the chip's table
 GP_DONE   equ GP_X + GP_CTXS * GP_CPG   ; the page each run's number lands in when it ends,
@@ -552,6 +554,15 @@ gp_submit:
         mov dword [r13 + GP_RCS + 0x51C], 0
         mov dword [r13 + GP_RCS + 0x550], 1
         pop r13
+        ; Most batches end within a millisecond, and the timer's TICK is 10 ms away:
+        ; look for the end right here for a short while first. A long batch is left
+        ; to the TICKs, as before.
+        mov ebx, GP_SPIN
+.spin:  in al, 0x80             ; about a microsecond
+        call gp_ended
+        je .fast
+        dec ebx
+        jnz .spin
         mov byte [gp_wait], GP_TRIES
         mov byte [gp_cool], 0
         mov eax, 10
@@ -559,6 +570,28 @@ gp_submit:
         pop r12
         pop rbx
         ret
+.fast:  pop r12
+        pop rbx
+        jmp gp_ok
+
+; gp_ended: has the batch that runs ended, and has the engine put its context away? ZF
+; set when both. The run's number has landed, and the ring's head, which the brick set
+; to 0 in the context's pages, is saved there as the ring's end. Changes rax, rdx.
+gp_ended:
+        clflush [gp_xmem + (GP_DONE - GP_X) * 4096]    ; read memory, not the cache
+        movzx eax, byte [gp_cur]
+        imul eax, eax, GP_CPG * 4096
+        lea rdx, [gp_xmem + 4096]
+        add rdx, rax
+        clflush [rdx]
+        mfence
+        mov eax, [gp_cur + 4]
+        cmp [gp_xmem + (GP_DONE - GP_X) * 4096], eax
+        jne .r
+        mov eax, [rdx + 5 * 4]
+        and eax, 0x1FFFFC
+        cmp eax, 8 * 4
+.r:     ret
 
 ; gp_xtick: a program's batch runs: has its number landed? The TICK after that the
 ; engine has put the context away, and the next batch may start. After GP_TRIES looks
@@ -566,6 +599,8 @@ gp_submit:
 gp_xtick:
         cmp byte [gp_cool], 0
         jne gp_ok
+        call gp_ended           ; ended and put away: no need to wait one TICK more
+        je gp_ok
         clflush [gp_xmem + (GP_DONE - GP_X) * 4096]
         mfence
         mov eax, [gp_cur + 4]
