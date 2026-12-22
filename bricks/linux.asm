@@ -5841,7 +5841,17 @@ lx_kill:                        ; kill(pid, signal): the handler the program set
         mov edx, 32
         call lx_halt
         jmp lx_zero
-.end:   cmp rax, [lx_cur]
+.end:   cmp esi, 15             ; a signal ends it: say so, as a fault's end is said.
+        je .quiet               ; SIGTERM is the plain way to stop a program
+        push rax
+        push rsi
+        mov rdi, rax
+        mov edx, esi
+        lea rsi, [lx_sigend]
+        call lx_note
+        pop rsi
+        pop rax
+.quiet: cmp rax, [lx_cur]
         je lx_die
         mov rdx, [lx_cur]       ; a thread of the caller's own program: the caller ends
         test rdx, rdx           ; with it, and must not run on (no caller: a timer's signal)
@@ -19822,6 +19832,7 @@ lx_nostart_len  equ $ - lx_nostart
 lx_pre:         db "linux: ", 0
 dh_nsline:      db "nameserver ", 0
 lx_broke:       db " broke: CPU fault ", 0
+lx_sigend:      db " ended by signal ", 0
 lx_fat:         db " at 0x", 0
 lx_fip:         db " ip 0x", 0
 lx_fcode:       db " code ", 0

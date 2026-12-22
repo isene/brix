@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.305
+
+- The log says when a signal ends a program: "linux: NAME ended by signal N", for
+  every signal but SIGTERM. Only a CPU fault left a line before. On the Dell the page
+  program of gaze dies when a page drawn by the chip is scrolled, with no line at all.
+- Idle cost: none.
+
 ## 0.0.304
 
 - The gpu brick finds a batch's end within microseconds, not at the next timer TICK.
