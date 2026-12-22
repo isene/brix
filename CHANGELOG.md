@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.315
+
+- The chip's interrupt of 0.0.313 and 0.0.314 is taken out. The trial on the Dell
+  drew a page for 60 s, but the chip's interrupts did not arrive (line 16 did not
+  rise), and the laptop froze hard a little later, when the chip went to rest. The
+  same had happened on 0.0.313. The gpu brick is that of 0.0.312 again.
+- Kept, on loan: a write to `/dev/gpu` prints how programs' batches ended so far,
+  fast or by timer. On the Dell 1740 ended fast and 1125 at a TICK in one minute.
+- Idle cost: none.
+
 ## 0.0.314
 
 - The chip's interrupt of 0.0.313 is off until asked for: `echo irq > /dev/gpu`
