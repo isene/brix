@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.303
+
+- frame waits for the chip before it reads a picture. Its "I read now" call on the
+  picture's file (DMA_BUF_IOCTL_SYNC) was answered at once, so frame could read rows
+  the chip had not drawn yet. On the Dell a scrolled page showed grey rows, a
+  checkerboard and dashes of an older picture.
+- The call now waits until every batch handed in has run. Which batch draws into
+  which object is not known, so it waits for all; they take milliseconds.
+- No test reaches this: QEMU has no chip. Idle cost: none.
+
 ## 0.0.302
 
 - frame reads a picture the chip drew through the CPU's cache now, as on Linux. The

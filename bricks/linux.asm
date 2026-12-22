@@ -18745,7 +18745,7 @@ lx_dmactl:
         cmp qword [rax + F_B], 1
         jne .no
         cmp esi, 0x40086200     ; DMA_BUF_IOCTL_SYNC
-        je lx_zero
+        je .sync
         cmp esi, 0x40086203     ; IMPORT_SYNC_FILE
         je lx_zero
         cmp esi, 0xC0086202     ; EXPORT_SYNC_FILE: one that is always ready
@@ -18763,6 +18763,23 @@ lx_dmactl:
 .r:     ret
 .no:    mov rax, -25            ; ENOTTY
         ret
+; frame is about to read a picture: wait until the chip has run every batch handed in,
+; or frame reads rows the chip has not drawn yet. Which batch draws into which object is
+; not known here, so it waits for all of them; they take milliseconds.
+.sync:  GARG 8
+        test dword [rdx], 4     ; the end of a read: nothing to wait for
+        jnz lx_zero
+.w:     lea rax, [lx_gqs]
+        mov ecx, GP_CTXS
+.b:     cmp dword [rax + G_BUSY], 0
+        jne .nap
+        add rax, 16
+        dec ecx
+        jnz .b
+        jmp lx_zero
+.nap:   xor eax, eax
+        call lx_nap
+        jmp .w
 
 lx_gmmapoff:                    ; GEM_MMAP_OFFSET: handle in; the offset mmap takes out
         GARG 40
