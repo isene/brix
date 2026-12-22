@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.310
+
+- The desktop sets `INTEL_DEBUG=noccs,nofc`: Mesa uses no packed colour pictures (CCS)
+  and no quick clears. On the Dell a page program's batch stood still after some
+  seconds of a real web page, at a flush right after such a clear. Linux's driver
+  prepares the chip for those; this one does not yet.
+- With the two words the same page ran for 60 s of scrolling with no batch standing
+  still, and the page program used a fifth of the CPU time.
+- Test: the setting is in the session's environment. Idle cost: none.
+
 ## 0.0.309
 
 - A program fills a chip object's memory with gathered writes ("write combining"), as

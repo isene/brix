@@ -507,6 +507,9 @@ grep -aq 'PATH=/bin:/usr/bin:/home/slop/bin' build/greet-session && grep -aq 'PA
 grep -aq 'WEBKIT_DISABLE_COMPOSITING_MODE=1' build/greet-session && grep -aq 'WEBKIT_DISABLE_COMPOSITING_MODE=1' "$T/desk.efi" \
     && ok "WebKit paints a page straight to its window, with no GL on one core, so it draws fast" \
     || bad "WebKit paints a page straight to its window, with no GL on one core, so it draws fast"
+grep -aq 'INTEL_DEBUG=noccs,nofc' build/greet-session && grep -aq 'INTEL_DEBUG=noccs,nofc' "$T/desk.efi" \
+    && ok "Mesa uses no packed colour pictures and no quick clears, on which the chip stands still" \
+    || bad "Mesa uses no packed colour pictures and no quick clears, on which the chip stands still"
 type_line "slots"
 seen_re "fds: 12[0-5]" && has "slots has all the open files one program may have, 128" \
     && seen_re "slots: (9[6-9][0-9]|10[0-2][0-9])" && has "slots found every slot for programs and threads taken, all 1024" \
