@@ -24,7 +24,21 @@ _start:
         mov eax, 80                     ; chdir to the home folder
         lea rdi, [home]
         syscall
-        lea rdi, [path_frame]
+        lea rbx, [envp]                 ; rbx = the settings: drawn by the CPU,
+        mov eax, 21                     ; or by the graphics chip where its facts
+        lea rdi, [chipfacts]            ; are (access: is the file there?) and no
+        xor esi, esi                    ; ~/.cpudraw says otherwise
+        syscall
+        test eax, eax
+        jnz .cpu
+        mov eax, 21
+        lea rdi, [cpudraw]
+        xor esi, esi
+        syscall
+        test eax, eax
+        jz .cpu
+        lea rbx, [envp_chip]
+.cpu:   lea rdi, [path_frame]
         lea rsi, [argv_frame]
         call spawn
         mov r12d, eax                   ; r12 = frame
@@ -67,7 +81,7 @@ bye:    mov eax, 60
         mov edi, 1
         syscall
 
-; spawn: rdi = path, rsi = argv. Returns the child's number in eax (or below 0).
+; spawn: rdi = path, rsi = argv, rbx = the settings. Returns the child's number in eax (or below 0).
 spawn:  mov r8, rdi
         mov r9, rsi
         mov eax, 57                     ; fork
@@ -76,7 +90,7 @@ spawn:  mov r8, rdi
         jnz .r
         mov rdi, r8
         mov rsi, r9
-        lea rdx, [envp]
+        mov rdx, rbx
         mov eax, 59                     ; execve
         syscall
         mov eax, 60                     ; it did not start
@@ -91,6 +105,8 @@ a_frame:    db "frame", 0
 a_display:  db "--display", 0
 path_tile:  db "/bin/tile", 0
 a_tile:     db "tile", 0
+chipfacts:  db "/lib/gpu/q0", 0             ; what the chip is like: only where the driver knows it
+cpudraw:    db "/home/slop/.cpudraw", 0     ; the way back: with this file, all is drawn by the CPU
 e0:  db "HOME=/home/slop", 0
 e1:  db "PATH=/bin:/usr/bin:/home/slop/bin", 0   ; ~/bin too, as on Linux
 e2:  db "TERM=xterm-256color", 0
@@ -107,10 +123,13 @@ e12: db "LIBGL_ALWAYS_SOFTWARE=1", 0
 e13: db "XCURSOR_PATH=/usr/share/chasm/xcursors", 0   ; frame's hand over a link
 e14: db "WEBKIT_DISABLE_COMPOSITING_MODE=1", 0   ; WebKit paints straight to the window: no GL on one core
 e15: db "INTEL_DEBUG=noccs,nofc", 0   ; Mesa: no packed colour pictures, no quick clears (the chip hangs on them here)
+e16: db "GSK_RENDERER=gl", 0     ; with the chip: GTK and WebKit draw through Mesa's iris
+e17: db "MESA_LOADER_DRIVER_OVERRIDE=iris", 0
 align 8
 argv_frame: dq a_frame, a_display, 0
 argv_tile:  dq a_tile, 0
 envp:       dq e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, 0
+envp_chip:  dq e0, e1, e2, e3, e4, e5, e16, e7, e8, e9, e10, e11, e13, e15, e17, 0
 ignore:     dq 1, 0, 0, 0                   ; SIG_IGN, no flags, no mask
 
 section .bss

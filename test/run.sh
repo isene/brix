@@ -510,6 +510,9 @@ grep -aq 'WEBKIT_DISABLE_COMPOSITING_MODE=1' build/greet-session && grep -aq 'WE
 grep -aq 'INTEL_DEBUG=noccs,nofc' build/greet-session && grep -aq 'INTEL_DEBUG=noccs,nofc' "$T/desk.efi" \
     && ok "Mesa uses no packed colour pictures and no quick clears, on which the chip stands still" \
     || bad "Mesa uses no packed colour pictures and no quick clears, on which the chip stands still"
+grep -aq '/lib/gpu/q0' build/greet-session && grep -aq 'GSK_RENDERER=gl' build/greet-session && grep -aq '/home/slop/.cpudraw' build/greet-session \
+    && ok "the desktop draws with the graphics chip where the chip's facts are, and ~/.cpudraw is the way back" \
+    || bad "the desktop draws with the graphics chip where the chip's facts are, and ~/.cpudraw is the way back"
 type_line "slots"
 seen_re "fds: 12[0-5]" && has "slots has all the open files one program may have, 128" \
     && seen_re "slots: (9[6-9][0-9]|10[0-2][0-9])" && has "slots found every slot for programs and threads taken, all 1024" \

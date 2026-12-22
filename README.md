@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.311-blue)
+![Version](https://img.shields.io/badge/version-0.0.312-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -516,8 +516,11 @@ as Linux does. The loader opens libc, puts its pieces in place with
 
 On the desktop, `zenity --info` shows a GTK4 dialog: zenity is a
 Debian program with 129 shared libraries (GTK4, libadwaita, cairo,
-pango, fontconfig and more), 90 MB in all. SlopOS has no GL, so the
-desktop tells GTK to draw with cairo (`GSK_RENDERER=cairo`).
+pango, fontconfig and more), 90 MB in all. In QEMU there is no graphics
+chip, so the desktop tells GTK to draw with cairo (`GSK_RENDERER=cairo`).
+On a laptop whose chip the driver knows (the files in `/lib/gpu`), the
+desktop draws through Mesa on the chip instead; a file `~/.cpudraw`
+brings the CPU drawing back at the next login.
 
 ![zenity, a GTK4 program, on SlopOS](img/zenity.png)
 

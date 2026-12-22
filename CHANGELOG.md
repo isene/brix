@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.312
+
+- The desktop draws with the graphics chip where the chip's facts are (`/lib/gpu/q0`):
+  GTK and WebKit go through Mesa's iris driver. On the Dell a page that scrolls itself
+  in gaze took 3.28 W on the chip against 10.33 W on the CPU, equally smooth by eye.
+- Elsewhere (QEMU has no chip) all is drawn by the CPU as before. A file `~/.cpudraw`
+  brings the CPU drawing back at the next login.
+- Test: the choice is in the session launcher. Cost: two file lookups at login. Idle
+  cost: none.
+
 ## 0.0.311
 
 - Programs may have 128 chip queues at a time, up from 32. gaze with the page drawn
