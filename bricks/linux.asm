@@ -18476,7 +18476,9 @@ lx_drm: lea r11, [lx_drmcalls]
         je .found
         add r11, 12
         jmp .find
-%ifdef DRMASK
+; A call that fails is named in the log ("drm no CALL ERRNO ..."): Mesa ends its program
+; on some of them without a word. A lab build names all; else a wait that timed out and
+; a question with no answer are left out, and 16 lines a boot are the most.
 .found: push rsi
         push rdx
         call [r11 + 4]
@@ -18484,6 +18486,15 @@ lx_drm: lea r11, [lx_drmcalls]
         pop rsi
         test rax, rax
         jns .fine
+%ifndef DRMASK
+        cmp eax, -62            ; ETIME
+        je .fine
+        cmp sil, 0x40           ; DEVICE_QUERY
+        je .fine
+        cmp byte [lx_drmn], 16
+        jae .fine
+        inc byte [lx_drmn]
+%endif
         push rax
         push rbx
         mov rbx, rdx
@@ -18531,9 +18542,6 @@ lx_drm: lea r11, [lx_drmcalls]
         pop rbx
         pop rax
 .fine:  ret
-%else
-.found: jmp [r11 + 4]
-%endif
 lx_drmcalls:
         LXCALL 0xC04064A0, lx_dres      ; GETRESOURCES
         LXCALL 0xC05064A7, lx_dconn     ; GETCONNECTOR
@@ -20380,6 +20388,7 @@ lx_drives:      resq DK_DRIVES  ; each disk's sectors, as its DRIVE said, until 
 lx_dparts:      resq 8          ; the table of partitions being looked through
 lx_dpart:       resd 1          ; the next one in it
 lx_ddrive:      resd 1          ; the disk in use, 0 for none
+lx_drmn:        resb 1          ; the failed DRM calls named in the log so far
 lx_dlost:       resd 1          ; the disk in use when its brick broke and was started again
 lx_dlist:       resb 1          ; 1 at start, until all the disks have said so
 lx_fbusy:       resb 1          ; 1 while a save runs

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.306
+
+- The log names a graphics call that failed: "drm no CALL ERRNO ...", until now only
+  in a lab build. On the Dell a browser's page program ends itself (signal 6) after
+  a page drawn by the chip has loaded; Mesa does that when a call fails.
+- A wait that timed out and a question with no answer are left out, and 16 lines a
+  boot are the most.
+- No test: the suite has no failing graphics call. Idle cost: none.
+
 ## 0.0.305
 
 - The log says when a signal ends a program: "linux: NAME ended by signal N", for
