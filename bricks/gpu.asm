@@ -83,6 +83,15 @@ gp_start:
 ; gp_ask: GPU: n = 1 tries the chip, n = 2 runs a program's batch.
 gp_ask: cmp dword [rdi + 4], 2
         je gp_exec
+        cmp dword [rdi + 4], 3  ; "irq" was written to /dev/gpu: the chip may interrupt
+        jne .t                  ; from the next batch on. Off until asked: a trial
+        cmp byte [gp_irqwant], 0
+        jne gp_r
+        mov byte [gp_irqwant], 1
+        lea rsi, [gp_mwant]
+        mov edx, gp_mwant_n
+        jmp print
+.t:
         cmp dword [rdi + 4], 1
         jne gp_r
 ; gp_run: /dev/gpu was written. Wake the chip, build the pages, name them in the chip's
@@ -473,8 +482,11 @@ gp_submit:
         cmp ebx, GP_XPAGES
         jb .pte
         mov dword [r12 + 0x101008], 1
+.named: cmp byte [gp_irqwant], 1
+        jne .nm
+        mov byte [gp_irqwant], 2
         call gp_ion
-.named: movzx ebx, byte [gp_cur]        ; the context
+.nm: movzx ebx, byte [gp_cur]        ; the context
         imul ebx, ebx, GP_CPG
         mov eax, ebx
         shl eax, 12
@@ -682,31 +694,38 @@ gp_irq: cmp dword [rdi + 4], 16
         push r12
         mov r12, [gp_regs]
         mov dword [r12 + GP_MSTR], 0
-        mov ebx, [r12 + GP_IDW]
-        test ebx, ebx
-        jz .mine                ; another card's
+        mov eax, [r12 + GP_MSTR]        ; what waits: bits 0 and 1 are the engines' two
+        and eax, 0x7FFFFFFF             ; lists; any other is not this brick's to take
+        jz .mine                        ; another card's
+        test eax, ~3
+        jnz .off
+        xor esi, esi                    ; the two lists, 4 bytes apart
+.dw:    mov ebx, [r12 + GP_IDW + rsi]
         xor ecx, ecx
 .bit:   bt ebx, ecx
         jnc .nb
         mov eax, 1
         shl eax, cl
-        mov [r12 + GP_ISEL], eax
+        mov [r12 + GP_ISEL + rsi], eax
         mov edx, 200
-.id:    mov eax, [r12 + GP_IID]
+.id:    mov eax, [r12 + GP_IID + rsi]
         bt eax, 31
         jc .got
         in al, 0x80
         dec edx
         jnz .id
-.got:   mov dword [r12 + GP_IID], 0x80000000
+.got:   mov dword [r12 + GP_IID + rsi], 0x80000000
 .nb:    inc ecx
         cmp ecx, 32
         jb .bit
-        mov [r12 + GP_IDW], ebx
+        mov [r12 + GP_IDW + rsi], ebx
+        add esi, 4
+        cmp esi, 8
+        jb .dw
         inc dword [gp_irqs]
         cmp dword [gp_irqs], GP_IMANY
         jb .mine
-        mov byte [gp_irqon], 0  ; too many for one batch: off, for good
+.off:   mov byte [gp_irqon], 0  ; too many for one batch, or not an engine's: off, for good
         lea rsi, [gp_mmany]
         mov edx, gp_mmany_n
         call print
@@ -791,6 +810,13 @@ gp_ion: mov byte [gp_irqon], 0
         out dx, eax
         mov dword [r12 + GP_MSTR], 0            ; the chip's side: only "put away" of the
         mov dword [r12 + GP_IEN], GP_ICS << 16 | GP_ICS  ; render and copy engines
+        xor eax, eax                            ; and nothing from the chip's other parts
+        mov [r12 + GP_IEN + 4], eax             ; (video engines, firmware, power, ...)
+        mov [r12 + GP_IEN + 8], eax
+        mov [r12 + GP_IEN + 12], eax
+        mov [r12 + GP_IEN + 16], eax
+        mov [r12 + GP_IEN + 20], eax
+        mov [r12 + GP_IEN + 24], eax
         mov dword [r12 + GP_IMR], ~(GP_ICS << 16)
         mov dword [r12 + GP_IMR + 16], ~(GP_ICS << 16)
         mov ecx, r8d
@@ -948,8 +974,10 @@ gp_mok:    db "gpu: STEP TWO WORKS: the engine ran a ring and a batch in its own
 gp_mok_n   equ $ - gp_mok
 gp_mlate:  db "gpu: step two did not finish; the next line says how far it came", 10
 gp_mlate_n equ $ - gp_mlate
-gp_mmany:  db "gpu: the chip interrupted too often; the timer looks for a batch's end again", 10
+gp_mmany:  db "gpu: the chip's interrupt is off again; the timer looks for a batch's end", 10
 gp_mmany_n equ $ - gp_mmany
+gp_mwant:  db "gpu: the chip may interrupt from the next batch on", 10
+gp_mwant_n equ $ - gp_mwant
 gp_mstat:  db "gpu: batches ended fast, by signal, by timer: "
 gp_mstat_n equ $ - gp_mstat
 gp_mstuck: db "gpu: a program's batch did not end; the brick runs no more of them until a restart", 10
@@ -1034,6 +1062,7 @@ gp_cool:   resb 1               ; and its number has landed
 gp_awake:  resb 1               ; the chip is held awake for programs' batches
 gp_named:  resb 1               ; the chip's table names the contexts' pages
 gp_dead:   resb 1               ; a batch did not end: no more are run
+gp_irqwant: resb 1              ; 1: asked for (a write of "irq" to /dev/gpu), 2: tried
 gp_irqon:  resb 1               ; 1: the chip says with an interrupt when a batch has ended
 gp_qh:     resb 1               ; the batches that wait: the first,
 gp_qt:     resb 1               ; where the next goes,

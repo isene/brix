@@ -12152,7 +12152,10 @@ lx_hwio:
         push rdx
         mov edi, GPU
         mov esi, 1
-        call send
+        cmp rdx, 4              ; "irq" and its line end: the chip may interrupt (a trial)
+        jne .gtry
+        mov esi, 3
+.gtry:  call send
         pop rdx
         jmp .did
 .cores: test r9d, r9d           ; /dev/cores: a write of 1 lets a second core run the

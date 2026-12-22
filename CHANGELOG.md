@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.314
+
+- The chip's interrupt of 0.0.313 is off until asked for: `echo irq > /dev/gpu`
+  switches it on from the next batch. With 0.0.313 the Dell froze hard soon after the
+  login (its light blinked a fault code); no log of that boot was saved, so the
+  cause is a guess.
+- The guess: the chip had other interrupts waiting than the engines', nobody took
+  them, and the chip interrupted without end. Now the brick switches the chip's other
+  interrupt sources off first, takes both of the engines' lists, and switches the
+  interrupt off for good if anything else waits.
+- Without the trial the brick works as in 0.0.312. Idle cost: none.
+
 ## 0.0.313
 
 - The graphics chip says with an interrupt of its own (MSI) when an engine has put a
