@@ -639,10 +639,63 @@ gp_xtick:
         lea rsi, [gp_line]
         mov edx, 32
         call print
+        call gp_where
         mov rdx, [gp_cur]
         mov esi, 2              ; it may still read the program's memory
         call gp_say
         jmp gp_next
+
+; gp_where: four lines with the 32 words of the batch around the place where the engine
+; stands (16 before it), read through the program's tables. A word no table names shows
+; as BAD0BAD0. For a batch that did not end: which command was it?
+gp_where:
+        push rbx
+        push r12
+        push r13
+        push r14
+        mov rbx, [gp_cur + 8]           ; no chip: the batch's start
+        mov r12, [gp_regs]
+        test r12, r12
+        jz .go
+        mov eax, [gp_eoff]
+        add r12, rax
+        mov ebx, [r12 + GP_RCS + 0x5C]  ; the high half of where it stands,
+        shl rbx, 32
+        mov eax, [r12 + GP_RCS + 0x74]  ; and the low
+        or rbx, rax
+        and rbx, ~3
+        sub rbx, 64
+.go:    mov r13d, 4
+.line:  lea rdi, [gp_line]
+        mov dword [rdi], 'gpu:'
+        add rdi, 4
+        mov r14d, 8
+.w:     mov al, ' '
+        stosb
+        push rdi
+        mov rax, rbx
+        call gp_simva
+        pop rdi
+        mov edx, 0xBAD0BAD0
+        jc .put
+        mov edx, [rax]
+.put:   mov eax, edx
+        call gp_hex
+        add rbx, 4
+        dec r14d
+        jnz .w
+        mov al, 10
+        stosb
+        lea rsi, [gp_line]
+        mov edx, 77
+        call print
+        dec r13d
+        jnz .line
+        pop r14
+        pop r13
+        pop r12
+        pop rbx
+        ret
 
 %ifdef TEST
 ; gp_sim: no chip (QEMU): read the batch as the chip would, through the program's tables.
@@ -670,6 +723,8 @@ gp_sim: mov rsi, [gp_cur + 8]
 .n:     dec ecx
         jnz .c
         jmp gp_fail
+%endif
+
 ; gp_simva: rax = an address in the program's graphics space. rax = where that is, or
 ; carry set if no table names it. Changes rdx rdi r8 r9.
 gp_simva:
@@ -699,7 +754,6 @@ gp_simva:
         ret
 .no:    stc
         ret
-%endif
 
 gp_mnone:  db "gpu: no Intel graphics chip this brick knows", 10
 gp_mnone_n equ $ - gp_mnone
@@ -730,6 +784,9 @@ gp_names:
         GP_NAME " csb ", GP_RCS + 0x3A0
         GP_NAME " ccid ", GP_RCS + 0x180
         GP_NAME " fault ", 0xCEC4
+        GP_NAME " acthd_hi ", GP_RCS + 0x5C
+        GP_NAME " instdone ", GP_RCS + 0x6C
+        GP_NAME " bbaddr ", GP_RCS + 0x140
         db 0
 
 ; The ring: store 1 at the target (by the chip's table), run the batch in its own space,

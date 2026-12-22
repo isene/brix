@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.308
+
+- A batch that did not end shows where the engine stands: four more "gpu:" lines with
+  the 32 words of the batch around that place, read through the program's tables. The
+  line of registers also has the high half of the place, INSTDONE and the batch's
+  address.
+- On the Dell a page program's batch stands still at the same place each time, so one
+  certain command stops the engine. The wait of 0.0.307 did not change that.
+- Checked in QEMU with a lab build. No test in the suite: it has no chip. Idle cost:
+  none.
+
 ## 0.0.307
 
 - The gpu brick waits about 0.2 ms after a batch's end before it starts the next.
