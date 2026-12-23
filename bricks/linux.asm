@@ -4255,7 +4255,8 @@ lx_newproc:
         mov qword [rdx + P_ALARM], 0    ; a child starts with no alarm
         mov qword [rdx + P_SSZ], 0      ; and no stack for its handlers
         mov qword [rdx + P_AINT], 0
-        mov dword [rdx + P_HELD], 0
+        mov qword [rdx + P_SIGO], 0     ; past P_FX: a program killed in rt_sigsuspend
+        mov dword [rdx + P_HELD], 0     ; left its mask to the next one in this place
         inc dword [lx_nextpid]
         mov eax, [lx_nextpid]
         mov [rdx + P_PID], eax
@@ -4358,6 +4359,17 @@ lx_end: call lx_wkhome          ; not while it runs on the second core
         push r13
         mov rbx, rdi
         mov r12d, esi
+        cmp [lx_fbown], rbx     ; it held the disk (lx_fbset): let go for it
+        jne .nofb
+        mov qword [lx_fbown], 0
+        cmp byte [lx_fbusy], 0  ; it let go itself long ago
+        je .nofb
+        cmp byte [lx_braw], 0
+        jne .fbw
+        mov byte [lx_fbusy], 0
+        jmp .nofb
+.fbw:   mov byte [lx_fbgone], 1 ; when the disk has answered (lx_bdone)
+.nofb:
         push qword [lx_ending]  ; its files close now, and lx_hup leaves it be
         mov [lx_ending], rbx
         xor r13d, r13d          ; its files
@@ -5488,6 +5500,8 @@ lx_futex:                       ; futex(addr, op, val, timeout): wait on a word,
         jz .lim
         imul rax, [lx_epoch], 1000
         sub rbx, rax
+        jg .lim
+        mov ebx, 1              ; a time before the boot: past already, not "never"
 .lim:   or rbx, 1               ; never 0, which means no limit
 .go:    mov rax, [lx_cur]
         mov [rax + P_FUTEX], rdi
@@ -6043,8 +6057,29 @@ lx_execve:                      ; execve(path, words, settings): replace the pro
         pop rsi                 ; from here on the old program is gone
         lea rsp, [lx_kstack_top]
         push rsi
-        mov rbx, [lx_cur]       ; files marked close-on-exec close
-        xor r12d, r12d
+        mov rbx, [lx_cur]
+        mov eax, [rbx + P_PID]  ; the program's other threads end, as on Linux: they
+        cmp eax, [rbx + P_TGID] ; ran on in the memory the new program is loaded into
+        jne .solo
+        push r13
+        lea r13, [lx_procs]
+.kt:    cmp r13, rbx
+        je .kn
+        mov eax, [r13 + P_STATE]
+        dec eax
+        cmp eax, 1              ; RUN or SLEEP
+        ja .kn
+        mov eax, [r13 + P_TGID]
+        cmp eax, [rbx + P_TGID]
+        jne .kn
+        mov rdi, r13
+        xor esi, esi
+        call lx_end
+.kn:    add r13, P_SIZE
+        cmp r13, [lx_pend]
+        jb .kt
+        pop r13
+.solo:  xor r12d, r12d          ; files marked close-on-exec close
 .cx:    cmp byte [rbx + P_CLOEX + r12], 0
         je .cn
         mov byte [rbx + P_CLOEX + r12], 0
@@ -6744,7 +6779,8 @@ lx_nanosleep:                   ; nanosleep(req, rem)
         xor r9d, r9d
 lx_sleepfor:                    ; rdi = a timespec, r9 = ms to take off it
         mov rax, [rdi + 8]
-        xor edx, edx
+        add rax, 999999         ; rounded up: a nap under 1 ms sleeps 1 ms, where it
+        xor edx, edx            ; came back at once and kept the CPU awake in a loop
         mov ecx, 1000000
         div rcx
         imul rcx, [rdi], 1000
@@ -7289,7 +7325,8 @@ lx_fcntl:                       ; fcntl(fd, cmd, arg)
 .getfl: mov eax, [rax + F_FLAGS]
         or eax, 2               ; O_RDWR
         ret
-.setfl: and edx, 0x800
+.setfl: and edx, 0xC00          ; O_NONBLOCK and O_APPEND (0x800 alone dropped O_APPEND,
+                                ; and the next write went over old bytes)
         mov [rax + F_FLAGS], edx
         jmp lx_zero
 .dupfd: mov edx, edx            ; the number is 32 bits: the rest of rdx is the program's
@@ -7930,6 +7967,10 @@ lx_rename:                      ; rename(old, new): files only
         je lx_zero              ; the same file
         test rax, rax
         jz .move
+        cmp rax, lx_fent
+        je .move
+        cmp dword [rax + 16], DIR       ; onto a folder's name: EISDIR, as on Linux (the
+        je lx_eisdir                    ; folder lost its name, its files their folder)
         mov byte [rax + 24], 0  ; the file it replaces goes
 .move:  mov rax, rcx             ; a built-in file moves to memory first
         shr rax, 32
@@ -9650,6 +9691,8 @@ lx_timerset:                    ; timerfd_settime(fd, flags, new, old)
         jg .set
         mov eax, 1              ; already past: fires now
 .set:   mov [r8 + F_POS], rax
+        mov eax, 61             ; a thread asleep in poll or epoll_wait on this timer has
+        call lx_wakek           ; the old time as its limit: it looks again
         jmp lx_zero
 
 ; lx_tsms: rdi = a struct timespec. rax = it in ms, rounded up. Keeps rsi, rdi, r8.
@@ -12413,7 +12456,7 @@ lx_bootio:
         mov r13, rdx
         mov r14, r8
         mov r15d, r9d
-        mov byte [lx_fbusy], 1  ; no save starts meanwhile
+        call lx_fbset           ; no save starts meanwhile
         cmp qword [lx_bp1n], 0
         jne .have
         xor eax, eax            ; first the partition table, in sector 0
@@ -12498,7 +12541,7 @@ lx_nvio:
         push r13
         mov r12, rsi
         mov r13, rdx
-        mov byte [lx_fbusy], 1  ; no save starts meanwhile
+        call lx_fbset           ; no save starts meanwhile
         lea rax, [lx_bbk]
         call phys
         mov rcx, rax            ; b = the memory, the disk's until DONE
@@ -12575,7 +12618,7 @@ lx_dkio:
         add rax, 5
         call lx_nap
         jmp .next
-.go:    mov byte [lx_fbusy], 1  ; no save starts meanwhile
+.go:    call lx_fbset           ; no save starts meanwhile
         mov eax, r14d
         and eax, 511
         mov [lx_stoff], eax     ; where in its first sector this step starts
@@ -12691,8 +12734,24 @@ lx_bask:
         or eax, 1               ; ZF = 0
         ret
 ; lx_bdone: the disk did /dev/boot's sectors (eax = 0 if it went well).
+; lx_fbset: a program's disk call holds the disk (lx_fbusy), and lx_fbown says whose it
+; is. If that program ends before it lets go (killed in the wait, or its buffer has no
+; memory), lx_end lets go for it: at once, or when the disk's answer has come
+; (lx_fbgone). Before, lx_fbusy stayed 1: no save until a restart, and sync never ended.
+lx_fbset:
+        push rax
+        mov byte [lx_fbusy], 1
+        mov rax, [lx_cur]
+        mov [lx_fbown], rax
+        pop rax
+        ret
+
 lx_bdone:
-        mov byte [lx_braw], 0
+        cmp byte [lx_fbgone], 0
+        je .live
+        mov byte [lx_fbgone], 0
+        mov byte [lx_fbusy], 0
+.live:  mov byte [lx_braw], 0
         mov [lx_bst], eax
         mov byte [lx_bgot], 1
         jmp lx_wake
@@ -13859,7 +13918,10 @@ lx_pbac:                        ; AC/online: 1 while a charger is in
 lx_pps:                         ; /proc/ps: a line per program (not per thread): its pid,
         push rbx                ; its parent's, R, S or Z, its MiB, its CPU ticks, its name
         lea rbx, [lx_procs]
-.p:     mov eax, [rbx + P_STATE]
+.p:     lea rax, [lx_ptxt + 8192 - 80]
+        cmp rdi, rax            ; the text's room is full: some 250 programs fit
+        jae .full
+        mov eax, [rbx + P_STATE]
         test eax, eax
         jz .n
         mov eax, [rbx + P_PID]
@@ -13898,7 +13960,7 @@ lx_pps:                         ; /proc/ps: a line per program (not per thread):
         mov rax, [lx_pend]
         cmp rbx, rax
         jb .p
-        pop rbx
+.full:  pop rbx
         ret
 lx_pst: db "?RSZ"
 
@@ -15881,6 +15943,7 @@ lx_vask:
         cmp byte [lx_vwait], 0
         jne .send
         mov byte [lx_fbusy], 1  ; no save starts while the answer is waited for
+        mov qword [lx_fbown], 0 ; held by no program's disk call
         lea rax, [lx_vchk]
 .send:  call lx_dcopen.ask
 .w:     cmp dword [lx_vres], 0
@@ -16330,6 +16393,7 @@ lx_flush:
         je linux.ret
 %endif
         mov byte [lx_fbusy], 1
+        mov qword [lx_fbown], 0 ; the timed save: no program's disk call holds it
         mov dword [lx_fp], 0
         mov eax, 0x40           ; the pieces to write: those that changed and, with two
         mov rcx, [lx_ram_used]  ; regions, those the region written to lacks, when anything
@@ -19067,6 +19131,8 @@ lx_gbind:                       ; VM_BIND: an object's pages at an address (op 0
         call lx_gget
         jz .noent
         mov r15, [rdi + G_A]
+        cmp rbx, [r15 + MO_SIZE] ; first alone: the sum below could wrap past 2^64
+        ja .inval
         lea rax, [rbx + r14]
         cmp rax, [r15 + MO_SIZE]
         ja .inval
@@ -20506,6 +20572,8 @@ lx_drmn:        resb 1          ; the failed DRM calls named in the log so far
 lx_dlost:       resd 1          ; the disk in use when its brick broke and was started again
 lx_dlist:       resb 1          ; 1 at start, until all the disks have said so
 lx_fbusy:       resb 1          ; 1 while a save runs
+lx_fbgone:      resb 1          ; its holder ended while the disk worked: lx_bdone lets go
+lx_fbown:       resq 1          ; the program whose disk call set lx_fbusy, if one did
 lx_fp:          resd 1          ; the next piece it looks at
 lx_dplace:      resq 1          ; the sectors of the files' place
 lx_droff:       resq 1          ; where the region in use starts in it: 0 or DK_REG

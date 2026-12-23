@@ -633,6 +633,7 @@ r3_back:
 ; very place it ran is a call: of r3_back, it has returned; of a door it may use, r3_door.
 ; Anything else, it broke.
 r3_trap:
+        cld                     ; a brick may come back with the direction flag set
         mov [r3_regs], rax
         mov [r3_regs + 8], rbx
         mov [r3_regs + 16], rcx
@@ -1654,7 +1655,8 @@ log_add:
 ; pci: eax = PCI setting ecx (a dword) of slot ebx on bus 0. dx = the data port.
 b_pci:  mov eax, ebx
         shl eax, 11
-        or eax, ecx
+        movzx edx, cl           ; the setting is one byte: more would name another card
+        or eax, edx
         bts eax, 31
         mov edx, 0xCF8
         out dx, eax
@@ -1721,6 +1723,8 @@ b_pci_own:
 ; pci_put: write ax to PCI setting ecx of slot ebx, if the card is the running brick's
 ; own; else nothing is written. Changes edx.
 b_pci_put:
+        cmp ecx, 0xFF           ; a setting past the card's 256 would name another card
+        ja .r
         push rax
         call own_has
         pop rax
@@ -2648,7 +2652,9 @@ fault:  cmp qword [rsp], 18     ; a machine check: the CPU itself found a fault
         test byte [rsp + 24], 3 ; in ring 3, at a high address: a brick there, which
         jz .r0                  ; calls a door, comes back, or broke
         test byte [rsp + 23], 0x80
-        jnz r3_trap
+        jz .r0
+        cmp byte [r3_in], 0     ; only while a brick runs there: a Linux program that
+        jne r3_trap             ; jumps to a high address is no brick
 .r0:    cmp qword [rsp], 14     ; a page fault: a brick may give the page and go on
         jne .go
         cmp qword [pf_hook], 0
@@ -2664,6 +2670,8 @@ fault:  cmp qword [rsp], 18     ; a machine check: the CPU itself found a fault
         jz .unplug
         jmp rcx
 .unplug:
+        call r3_out             ; a fault in ring 0 while a brick's tables were in use
+        mov eax, [current]      ; (its syscall instruction lands in the linux brick)
         mov esi, [rsp]
         mov rcx, [rsp + 16]
 .out:   mov byte [unplugged + rax], 1   ; eax = the brick, esi = why, rcx = where

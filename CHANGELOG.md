@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.0.326
+
+Fixes from a read-through of the linux brick, the gpu brick and the base. Each was
+checked in the code first. None has a test of its own yet; the suite covers the paths.
+
+- A program that ends during a disk call (`/dev/stick`, `/dev/boot`) no longer leaves
+  the disk held. Before, no save ran until a restart, and `sync` never ended.
+- `execve` from a program's main thread ends its other threads first.
+- `fcntl(F_SETFL)` keeps O_APPEND.
+- `rename` of a file onto a folder's name says EISDIR.
+- A Linux program that faults at a high address is no longer taken for a ring 3 brick.
+- A fault in ring 0 while a ring 3 brick's tables are in use goes back to the usual ones.
+- `pci_put` and `pci` refuse a setting over 0xFF.
+- `timerfd_settime` wakes a thread that sleeps in poll on that timer.
+- `/proc/ps` stops when its text is full (about 250 programs).
+- A chip bind with an offset past the object is refused before the sum can wrap.
+- A futex wait with a real-time limit before the boot times out at once.
+- A sleep under 1 ms sleeps 1 ms; it came back at once before.
+- The chip's own test does not start while a program's batch runs.
+- Idle cost: none. The timer wake adds one pass over the sleepers per `timerfd_settime`.
+
 ## 0.0.325
 
 On the Dell, 0.0.324 drew 58.8 pictures a second at 13.15 W. The gpu brick took 14.8

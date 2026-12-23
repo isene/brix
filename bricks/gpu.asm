@@ -105,6 +105,8 @@ gp_run: cmp byte [gp_found], 0
 .have:  call gp_stat
         cmp byte [gp_wait], 0
         jne gp_r                ; a run is on its way
+        cmp byte [gp_busy], 0
+        jne gp_r                ; a program's batch runs: the test would take its engine
         push rbx
         push r12
         push r13
