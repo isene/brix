@@ -1723,6 +1723,8 @@ lx_wkpoll:
         cmp qword [rax + WK_THR], 0
         je .b
         call lx_wkmove
+        cmp qword [rax + WK_AWAY], 0 ; lx_wkmove brought it home and counted it
+        je .n
         cmp qword [rax + WK_THR], 0
         jne .n
 .b:     and dword [rdx + P_FLAGS], ~LX_AWAY
@@ -3389,6 +3391,35 @@ lx_slot:
         lea rax, [rax + rcx * 8]
 .r:     ret
 
+; lx_phys: rax = a program's table of page directories (a P_PD), rdi = an address in
+; its room. rax = where that byte is in the machine's memory, or 0 if it has none.
+; Changes rcx.
+lx_phys:
+        mov rcx, rdi
+        shr rcx, 30
+        cmp rcx, 512
+        jae .z
+        mov rax, [rax + rcx * 8]
+        test rax, rax
+        jz .r
+        and rax, -4096
+        mov rcx, PHYS
+        add rax, rcx
+        mov rcx, rdi
+        shr rcx, 21
+        and ecx, 511
+        mov rax, [rax + rcx * 8]
+        test al, 1
+        jz .z
+        mov rcx, 0x000FFFFFFFE00000
+        and rax, rcx
+        mov rcx, rdi
+        and ecx, 0x1FFFFF
+        add rax, rcx
+        ret
+.z:     xor eax, eax
+.r:     ret
+
 ; lx_map: rdi = an address in the current program's room. Give its 2 MiB piece memory
 ; if it has none. rax = 0 if the machine has no memory left, or the program has its
 ; whole share. Changes rax rcx rdx.
@@ -3814,12 +3845,25 @@ lx_mfixed:
         mov rax, LX_STK
         cmp r11, rax
         ja lx_einval
+        test r10d, 0x20         ; a file: is the fd one? Before anything is zeroed, or
+        jnz .ok                 ; a bad fd cost the old bytes
         push rdi
+        mov edi, r8d
+        call lx_fd
+        pop rdi
+        test rax, rax
+        jz lx_ebadf
+        cmp dword [rax + F_TYPE], FT_FILE
+        jne lx_ebadf
+.ok:    push rdi
         call lx_owner           ; it changes rax rcx rdx
         cmp [rcx + P_BRK], r11
         jae .in
         mov [rcx + P_BRK], r11  ; later mmaps go past it
 .in:    call ho_cut             ; a hole there is one no more
+        push r8
+        call lx_drop            ; a shared piece there is let go: zeroing it would zero
+        pop r8                  ; it for every program that shares it
         call lx_clear           ; zeroed, as mmap gives it
         test r10d, 0x20         ; MAP_ANONYMOUS: done
         jnz .r
@@ -4216,6 +4260,8 @@ lx_newproc:
         ja .un
         cmp [rcx + P_PD], rax
         je .n
+        cmp [rcx + P_FILES], rdi ; nor one whose fd table a program still uses (a
+        je .n                   ; CLONE_FILES child whose parent ended)
 .un:    add rcx, P_SIZE
         mov rdx, [lx_pend]
         cmp rcx, rdx
@@ -5468,9 +5514,19 @@ lx_futex:                       ; futex(addr, op, val, timeout): wait on a word,
         mov eax, esi
         and eax, 0x7F           ; without FUTEX_PRIVATE_FLAG and FUTEX_CLOCK_REALTIME
         cmp eax, 1              ; FUTEX_WAKE
-        je lx_fwake
+        je lx_fwakeu
         cmp eax, 10             ; FUTEX_WAKE_BITSET
-        je lx_fwake
+        je lx_fwakeu
+        cmp eax, 3              ; FUTEX_REQUEUE and CMP_REQUEUE: all that wait on the
+        je .req                 ; word wake, and look again. musl's
+        cmp eax, 4              ; pthread_cond_broadcast has no other way: with ENOSYS
+        jne .nreq               ; the later waiters could sleep for ever
+        UPTR rdi, lx_efault
+        cmp [rdi], r9d          ; CMP_REQUEUE: only if the word still says so
+        jne lx_eagain
+.req:   mov edx, 0x7FFFFFFF
+        jmp lx_fwakeu
+.nreq:
         test eax, eax           ; FUTEX_WAIT: the timeout counts from now
         je .wait
         cmp eax, 9              ; FUTEX_WAIT_BITSET: the timeout is a clock time
@@ -5533,8 +5589,21 @@ lx_futex:                       ; futex(addr, op, val, timeout): wait on a word,
         ret
 
 ; lx_fwake: rdi = a futex word, edx = how many may wake. rax = how many did.
+; lx_fwakeu: the same from the futex call, esi = its op. Without FUTEX_PRIVATE_FLAG the
+; word may lie in memory two programs share: there the waiter's word is the same when
+; it is the same byte of the machine's memory. Before, such a waiter never woke.
+lx_fwakeu:
+        xor r10d, r10d
+        test esi, 128
+        jnz lx_fwake.in
+        mov rax, [lx_cur]
+        mov rax, [rax + P_PD]
+        call lx_phys
+        mov r10, rax
+        jmp lx_fwake.in
 lx_fwake:
-        mov r8, [lx_cur]
+        xor r10d, r10d          ; r10 = the word's place in the machine's memory, or 0
+.in:    mov r8, [lx_cur]
         mov r8, [r8 + P_PD]
         xor eax, eax
         lea rcx, [lx_procs]
@@ -5543,11 +5612,27 @@ lx_fwake:
         jae .d
         cmp dword [rcx + P_STATE], 0
         je .n
+        cmp [rcx + P_PD], r8
+        jne .oth
         cmp [rcx + P_FUTEX], rdi
         jne .n
-        cmp [rcx + P_PD], r8
+        jmp .hit
+.oth:   test r10, r10           ; another program's thread: only for a shared word
+        jz .n
+        cmp qword [rcx + P_FUTEX], 0
+        je .n
+        push rax
+        push rcx
+        push rdi
+        mov rdi, [rcx + P_FUTEX]
+        mov rax, [rcx + P_PD]
+        call lx_phys
+        cmp rax, r10
+        pop rdi
+        pop rcx
+        pop rax
         jne .n
-        mov qword [rcx + P_FUTEX], 0
+.hit:   mov qword [rcx + P_FUTEX], 0
         inc eax
         cmp dword [rcx + P_STATE], SLEEP        ; only the threads it wakes run
         jne .n
@@ -6079,7 +6164,13 @@ lx_execve:                      ; execve(path, words, settings): replace the pro
         cmp r13, [lx_pend]
         jb .kt
         pop r13
-.solo:  xor r12d, r12d          ; files marked close-on-exec close
+.solo:  mov rsi, [rbx + P_FILES] ; an fd table shared with another slot (CLONE_FILES):
+        cmp rsi, rbx            ; the new program gets its own copy, as on Linux. Before,
+        je .mine                ; nothing marked close-on-exec closed, and the two went
+        mov rdi, rbx            ; on sharing
+        call lx_fdcopy
+        mov [rbx + P_FILES], rbx
+.mine:  xor r12d, r12d          ; files marked close-on-exec close
 .cx:    cmp byte [rbx + P_CLOEX + r12], 0
         je .cn
         mov byte [rbx + P_CLOEX + r12], 0
@@ -7219,9 +7310,47 @@ lx_close:                       ; close(fd)
         mov rcx, [rcx + P_FILES]
         mov edx, edi
         mov qword [rcx + P_FD + rdx * 8], 0
-        mov rdi, rax
+        cmp dword [rax + F_REFS], 1
+        jne .put
+        call lx_epgone          ; the file goes: no epoll set watches its fd any more
+.put:   mov rdi, rax
         call lx_fput
         xor eax, eax
+        ret
+
+; lx_epgone: rcx = a table of fds, edx = an fd whose file closes. The program's epoll
+; sets forget it. Before, the next file on that number got EEXIST from EPOLL_CTL_ADD,
+; and the set reported it with the old file's data. Keeps all registers.
+lx_epgone:
+        push rax
+        push rsi
+        push rdi
+        push r8
+        inc edx                 ; kept as fd + 1 in a set
+        xor esi, esi
+.f:     mov rdi, [rcx + P_FD + rsi * 8]
+        test rdi, rdi
+        jz .n
+        cmp dword [rdi + F_TYPE], FT_EPOLL
+        jne .n
+        mov rdi, [rdi + F_A]
+        imul rdi, rdi, EP_N * 16
+        add rdi, lx_epool
+        mov r8d, EP_N
+.e:     cmp [rdi], edx
+        jne .en
+        mov dword [rdi], 0
+.en:    add rdi, 16
+        dec r8d
+        jnz .e
+.n:     inc esi
+        cmp esi, LX_FDS
+        jb .f
+        dec edx
+        pop r8
+        pop rdi
+        pop rsi
+        pop rax
         ret
 
 lx_crange:                      ; close_range(first, last, flags): close fds first to
@@ -7360,6 +7489,7 @@ lx_find:
         mov eax, [rax + P_RLEN]
 .in:    push rbx
         mov word [lx_slash], 0  ; and lx_notdir
+        mov byte [lx_toolong], 0
         mov rsi, rdi
         lea rbx, [lx_pbuf]      ; rbx: where the path built so far ends
         add rax, rbx
@@ -7413,7 +7543,7 @@ lx_find:
 .add:   lea rax, [rbx + rcx + 2]
         lea rdx, [lx_pbuf + 256]
         cmp rax, rdx
-        ja .none                ; too long
+        ja .long                ; too long
         mov byte [rbx], '/'
         lea rdi, [rbx + 1]
         rep movsb
@@ -7473,6 +7603,13 @@ lx_find:
         ret
 .no:    xor eax, eax
         pop rbx
+        ret
+.long:  mov byte [lx_toolong], 1 ; lx_pbuf has half a path: nothing may be made by
+        xor eax, eax            ; that name (lx_mkent, rename say ENAMETOOLONG)
+        pop rbx
+        ret
+lx_etoolong:
+        mov rax, -36
         ret
 
 ; lx_fdpath: the whole path in lx_pbuf is /proc/self/fd/N/more, and fd N is an open file
@@ -7650,6 +7787,17 @@ lx_open:                        ; open(path, flags, mode)
         test esi, 0x200         ; O_TRUNC: drop the old file, make a new one
         jz .file
         mov byte [rax + 24], 0
+        push rax
+        push rcx
+        push rdx
+        push rdi
+        push r9
+        call lx_gone            ; its memory goes back, unless it is still open
+        pop r9
+        pop rdi
+        pop rdx
+        pop rcx
+        pop rax
         mov eax, [rax + 16]     ; with the old one's mode
         jmp .mkm
 .rd:    test esi, 0x10000       ; O_DIRECTORY
@@ -7962,7 +8110,8 @@ lx_rename:                      ; rename(old, new): files only
         pop rcx
         pop rax
         jnz .dir
-.nf:
+.nf:    cmp byte [lx_toolong], 0
+        jne lx_etoolong
         cmp rax, rcx
         je lx_zero              ; the same file
         test rax, rax
@@ -7971,7 +8120,10 @@ lx_rename:                      ; rename(old, new): files only
         je .move
         cmp dword [rax + 16], DIR       ; onto a folder's name: EISDIR, as on Linux (the
         je lx_eisdir                    ; folder lost its name, its files their folder)
-        mov byte [rax + 24], 0  ; the file it replaces goes
+        mov byte [rax + 24], 0  ; the file it replaces goes, and its memory with it
+        push rcx
+        call lx_gone
+        pop rcx
 .move:  mov rax, rcx             ; a built-in file moves to memory first
         shr rax, 32
         cmp eax, LX_RAMHI
@@ -7998,6 +8150,8 @@ lx_rename:                      ; rename(old, new): files only
 ; lx_mkent: a new file or folder (mode eax) named lx_pbuf, in a folder that
 ; exists. rax = its entry, 0 when the folder is missing, -28 when memory is full.
 lx_mkent:
+        cmp byte [lx_toolong], 0
+        jne lx_etoolong
         cmp dword [lx_fusen], 0
         je .own
         push rax
@@ -8132,6 +8286,8 @@ lx_move:
 .fn:    add rax, F_SIZE
         dec ecx
         jnz .f
+        mov rax, rbx            ; the old place has no name and no open file now: its
+        call lx_gone            ; memory goes back
         mov rax, r12
         jmp .out
 .full:  xor eax, eax
@@ -9317,8 +9473,10 @@ lx_sendmsg:                     ; sendmsg(fd, msg, flags): its buffers, and the 
         cmp r15, rax
         cmova r15, rax
         add rbx, 16
+        mov eax, [lx_passseq]
+        push rax                ; the last fd queued before this call's
 .fd:    test r15, r15
-        jz .data
+        jz .datap
         mov edi, [rbx]
         call lx_fd
         test rax, rax
@@ -9329,6 +9487,35 @@ lx_sendmsg:                     ; sendmsg(fd, msg, flags): its buffers, and the 
 .nfd:   add rbx, 4
         dec r15
         jmp .fd
+.datap: mov edi, r12d           ; the bytes, with fds queued: when the write fails
+        mov rsi, [r13 + 16]     ; (EAGAIN on a full socket) the fds come off the queue
+        mov rdx, [r13 + 24]     ; again, or the program's next try sent them twice
+        mov r8, [r13]
+        UPTR r8, .fp
+        call lx_writev.from
+        jmp .wd
+.fp:    mov rax, -14
+.wd:    pop rcx
+        test rax, rax
+        jns .out
+        push rax
+        lea rbx, [lx_pass]
+        lea r15d, [r14 + 1]
+        mov r12d, ecx
+.u:     cmp [rbx + PS_CHAN], r15d
+        jne .un
+        mov eax, [rbx + PS_SEQ]
+        sub eax, r12d
+        jle .un                 ; queued before this call
+        mov dword [rbx + PS_CHAN], 0
+        mov rdi, [rbx + PS_FILE]
+        call lx_fput
+.un:    add rbx, PS_SIZE
+        lea rax, [lx_pass + LX_PASS * PS_SIZE]
+        cmp rbx, rax
+        jb .u
+        pop rax
+        jmp .out
 .data:  mov edi, r12d
         mov rsi, [r13 + 16]
         mov rdx, [r13 + 24]
@@ -9882,6 +10069,12 @@ lx_shmo:
         shr rcx, 21             ; a private piece left above the break goes back
         and ecx, 0x7FFFFFF
         bts [lx_free], rcx
+        push rax
+        push rdx
+        call lx_owner           ; one piece less in its share, or the share filled up
+        dec dword [rcx + P_HELD] ; a little each time until the program was stopped
+        pop rdx
+        pop rax
 .set:   or rdx, 0x87 | SHARED
         cmp byte [lx_shuc], 1
         jne .wc
@@ -14555,7 +14748,25 @@ lx_pktput:
         mov eax, r12d
         call lx_sleepch
         jmp .size
-.put:   push r15
+.put:   mov rcx, r14            ; every page of every buffer is read once first: one
+        mov rdx, r13            ; with no memory behind it ends the sender here, before
+.t:     test rcx, rcx           ; the size is in the ring. Half a packet there sent the
+        jz .tok                 ; reader past the ring's end
+        mov rsi, [rdx]
+        mov rax, [rdx + 8]
+        test rax, rax
+        jz .tn
+        lea rax, [rsi + rax - 1]
+.tp:    movzx edi, byte [rsi]
+        add rsi, 0x1000
+        and rsi, -0x1000
+        cmp rsi, rax
+        jbe .tp
+        movzx edi, byte [rax]
+.tn:    add rdx, 16
+        dec rcx
+        jmp .t
+.tok:   push r15
         mov ecx, r12d
         mov rsi, rsp
         mov edx, 4
@@ -14660,24 +14871,43 @@ lx_pipe2:                       ; pipe2(fds, flags)
         mov eax, FT_PIPER
         call lx_fnew
         test rax, rax
-        jz .nf
+        jz .nf1
         test r14, r14
-        jz .nf
+        jz .nf1
         mov [rax + F_A], r13
         mov [r14 + F_A], r13
         mov esi, r12d
         call lx_install
         test eax, eax
-        js .out
+        js .w
         mov [rbx], eax
         mov rax, r14
         mov esi, r12d
         call lx_install
         test eax, eax
-        js .out
+        js .rd
         mov [rbx + 4], eax
         xor eax, eax
         jmp .out
+.w:     push rax                ; no fd for the reader (lx_install freed it): the
+        mov rdi, r14            ; writer goes too
+        call lx_fput
+        pop rax
+        jmp .out
+.rd:    push rax                ; no fd for the writer: the reader's fd closes
+        mov edi, [rbx]
+        call lx_close
+        pop rax
+        jmp .out
+.nf1:   test rax, rax           ; no free open file: what was made is given back, or
+        jz .a                   ; a loop of failed calls used up every channel
+        mov dword [rax + F_TYPE], 0
+.a:     test r14, r14
+        jz .b
+        mov dword [r14 + F_TYPE], 0
+.b:     mov eax, r13d
+        shl eax, 4
+        mov qword [lx_chans + rax + CH_R], 0
 .nf:    mov rax, -23
 .out:   pop r14
         pop r13
@@ -14725,12 +14955,17 @@ lx_ptmx:
         mov eax, FT_PTM
         call lx_fnew
         test rax, rax
-        jz .nf
+        jz .nofile
         mov [rax + F_A], r12
         pop rsi
         pop r12
         pop rbx
         jmp lx_install
+.nofile:
+        mov word [rbx + PT_USED], 0 ; no free open file: the terminal and both its
+        mov eax, [rbx + PT_S2M]     ; channels are free again
+        shl eax, 4
+        mov qword [lx_chans + rax + CH_R], 0
 .undo:  mov eax, [rbx + PT_M2S]
         shl eax, 4
         mov qword [lx_chans + rax + CH_R], 0
@@ -15448,7 +15683,7 @@ lx_connect:                     ; connect(fd, addr, len)
         mov eax, FT_SOCK        ; the server's end, for accept
         call lx_fnew
         test rax, rax
-        jz .busy
+        jz .nofile
         mov [rax + F_A], r14
         mov [rax + F_B], rcx
         mov edx, [r13 + LS_N]
@@ -15457,6 +15692,12 @@ lx_connect:                     ; connect(fd, addr, len)
         call lx_wake
         xor eax, eax
         jmp .out
+.nofile:
+        mov rax, [rbx + F_A]    ; no free open file: the socket is not connected, and
+        shl eax, 4              ; both channels are free again
+        mov qword [lx_chans + rax + CH_R], 0
+        mov qword [rbx + F_A], -1
+        mov qword [rbx + F_B], -1
 .undo:  mov eax, r14d
         shl eax, 4
         mov qword [lx_chans + rax + CH_R], 0
@@ -15497,7 +15738,7 @@ lx_socketpair:                  ; socketpair(domain, type, protocol, fds)
         mov dword [lx_chans + rax + CH_W], 1
         call chan_new
         test eax, eax
-        js .nf
+        js .u1
         mov r14d, eax
         shl eax, 4
         mov dword [lx_chans + rax + CH_R], 1
@@ -15505,29 +15746,48 @@ lx_socketpair:                  ; socketpair(domain, type, protocol, fds)
         mov eax, FT_SOCK
         call lx_fnew
         test rax, rax
-        jz .nf
+        jz .u2e
         mov [rax + F_A], r13
         mov [rax + F_B], r14
         mov [rax + F_PKT], r15d
         mov esi, r12d
         call lx_install
         test eax, eax
-        js .out
+        js .u2
         mov [rbx], eax
         mov eax, FT_SOCK
         call lx_fnew
         test rax, rax
-        jz .nf
+        jz .u3e
         mov [rax + F_A], r14
         mov [rax + F_B], r13
         mov [rax + F_PKT], r15d
         mov esi, r12d
         call lx_install
         test eax, eax
-        js .out
+        js .u3
         mov [rbx + 4], eax
         xor eax, eax
         jmp .out
+; A step failed: what the steps before it took is given back, or a loop of failed
+; calls used up every channel and open file.
+.u3e:   mov rax, -23
+.u3:    push rax                ; the first socket's fd closes
+        mov edi, [rbx]
+        call lx_close
+        pop rax
+.u2:    mov ecx, r14d           ; both channels are free again
+        shl ecx, 4
+        mov qword [lx_chans + rcx + CH_R], 0
+        mov ecx, r13d
+        shl ecx, 4
+        mov qword [lx_chans + rcx + CH_R], 0
+        jmp .out
+.u2e:   mov rax, -23
+        jmp .u2
+.u1:    mov ecx, r13d
+        shl ecx, 4
+        mov qword [lx_chans + rcx + CH_R], 0
 .nf:    mov rax, -23
 .out:   pop r15
         pop r14
@@ -16014,6 +16274,10 @@ lx_fault:
         cmp dword [rdi + 8], timer_id
         je lx_tmfault
 %endif
+%ifdef gpu_id
+        cmp dword [rdi + 8], gpu_id
+        je lx_gfault
+%endif
         mov eax, [rdi + 8]
         cmp eax, [lx_bwho]
         je lx_btfault
@@ -16039,6 +16303,33 @@ lx_fault:
         test rcx, rcx
         jz lx_doff
         jmp rcx
+
+; lx_gfault: the graphics chip's brick broke. Each batch on its way ends as one whose
+; engine stood still, or every wait for it lasted for ever. Nothing the chip may still
+; read is freed after that (lx_gleak).
+lx_gfault:
+        push rbx
+        lea rbx, [lx_gqs]
+.q:     cmp dword [rbx + G_BUSY], 0
+        je .n
+        sub rsp, 16
+        mov dword [rsp + 4], 2
+        mov rax, rbx
+        lea rcx, [lx_gqs]
+        sub rax, rcx
+        shr rax, 4
+        mov [rsp + 8], eax
+        mov eax, [rbx + G_B]
+        mov [rsp + 12], eax
+        mov rdi, rsp
+        call lx_gdone
+        add rsp, 16
+.n:     add rbx, 16
+        lea rax, [lx_gqs + GP_CTXS * 16]
+        cmp rbx, rax
+        jb .q
+        pop rbx
+        ret
 
 ; lx_scfault: the screen brick broke. Started again, it shows text; the picture a program
 ; showed and the pointer go to it once more.
@@ -19021,10 +19312,14 @@ lx_gvmdestroy:                  ; VM_DESTROY: not while a batch runs in it
 .n:     add rax, 16
         dec ecx
         jnz .q
+        cmp byte [lx_gleak], 0  ; the engine stood still once and may still read these
+        jne .mark               ; tables: the space is no program's, its memory stays
         mov rax, [rdi + G_A]
         shr rax, 21
         bts [lx_free], rax
         mov qword [rdi + G_A], 0
+        jmp lx_zero
+.mark:  mov dword [rdi + G_OWN], -1
         jmp lx_zero
 lx_gbusy:
         mov rax, -16
@@ -19327,6 +19622,7 @@ lx_gexec:                       ; EXEC: run the batch at an address of the queue
         mov eax, 0x10000        ; the queue's first batch: its context starts empty
 .ran:   mov [r10 + G_B], r8d
         mov dword [r10 + G_BUSY], 1
+        push r10
         lea rcx, [lx_gqs]
         sub r10, rcx
         shr r10, 4              ; its context in the gpu brick
@@ -19342,7 +19638,23 @@ lx_gexec:                       ; EXEC: run the batch at an address of the queue
         mov edi, GPU
         mov esi, 2
         call send
-        xor eax, eax
+        pop rcx
+        test eax, eax
+        jns .sent
+        sub rsp, 16             ; the message queue was full, so the batch is lost: end
+        mov dword [rsp + 4], 1  ; it as a GPUDONE "did not run" would, or the next EXEC
+        mov eax, [rcx + G_B]    ; and frame's SYNC wait for it for ever
+        mov [rsp + 12], eax
+        lea rax, [lx_gqs]
+        sub rcx, rax
+        shr rcx, 4
+        mov [rsp + 8], ecx
+        mov rdi, rsp
+        call lx_gdone
+        add rsp, 16
+        mov rax, -11
+        ret
+.sent:  xor eax, eax
 .r:     ret
 
 ; lx_gdone: GPUDONE: a batch ended (n = 0), did not run (1), or the engine stood still
@@ -19568,8 +19880,14 @@ lx_gswait:                      ; SYNCOBJ_WAIT: until all of them are told, or a
         UPTR rsi, lx_efault
         lea rax, [rsi + 256]
         UPTR rax, lx_efault
-.again: mov rsi, [r10]
+.again: mov rsi, [r10]          ; read and checked again after each sleep: another
+        UPTR rsi, lx_efault     ; thread may have changed both meanwhile
+        lea rax, [rsi + 256]
+        UPTR rax, lx_efault
         mov r8d, [rdx + 16]
+        lea eax, [r8 - 1]
+        cmp eax, 64
+        jae lx_einval
 .h:     mov eax, [rsi]
         lea rdi, [lx_gsyn]
         mov ecx, LX_GSYN
@@ -20673,6 +20991,7 @@ lx_termios:     resb 36
 lx_pbuf:        resb 256        ; a whole path, made by lx_find
 lx_slash:       resb 1          ; lx_find's path ended in /
 lx_notdir:      resb 1          ; and named a file, which it then did not find
+lx_toolong:     resb 1          ; lx_find's path was over 255 bytes
 lx_hwrand:      resb 1          ; 1: the CPU has RDRAND
 lx_nbuf:        resb 112        ; a socket name
 lx_line:        resb 128        ; a message being put together

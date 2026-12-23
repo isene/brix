@@ -264,7 +264,13 @@ gp_wake:
 ; gp_tick: while a run waits: are the three numbers there? After GP_TRIES looks it gives
 ; up. Either way it says so, with what the engine's registers hold, and lets the chip sleep.
 gp_tick:
-        cmp byte [gp_busy], 0
+        cmp byte [gp_lostf], 0
+        je .nl
+        mov byte [gp_lostf], 0
+        mov rdx, [gp_lost]
+        mov esi, [gp_lostn]
+        call gp_say
+.nl:    cmp byte [gp_busy], 0
         jne gp_xtick
         cmp byte [gp_wait], 0
         je gp_r
@@ -453,7 +459,19 @@ gp_no:  mov esi, 1
 gp_say: mov edi, GPUDONE
         xor ecx, ecx
         xor r8d, r8d
-        jmp send
+        push rsi
+        push rdx
+        call send
+        pop rdx
+        pop rsi
+        test eax, eax
+        jns .r
+        mov [gp_lost], rdx      ; the message queue was full: said again at the next
+        mov [gp_lostn], esi     ; TICK, or the program waits for its batch for ever
+        mov byte [gp_lostf], 1
+        mov eax, 10
+        jmp tick_want
+.r:     ret
 
 ; gp_submit: hand the batch in gp_cur to the engine, in its context.
 gp_submit:
@@ -984,6 +1002,10 @@ gp_fnow:   resd 1               ; the chip's speed at the last batch's end, and 
 gp_fmax:   resd 1
 gp_spin:   resd 1               ; looks for a batch's end right after its start
 gp_fask:   resd 1               ; the speed to ask of the chip at each batch's start, 0: none
+gp_lost:   resq 1               ; a GPUDONE the full queue lost: its run,
+gp_lostn:  resd 1               ; how it went,
+gp_lostf:  resb 1               ; and 1 while it waits to be said again
+           alignb 4
 gp_nsoon:  resd 1               ; within ms after that (SOON)
 gp_ntick:  resd 1               ; and at a TICK
 gp_eoff:   resd 1               ; how far the last engine's registers are from the render engine's

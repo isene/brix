@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.0.327
+
+Twenty more fixes from the read-through, each checked in the code first. None has a
+test of its own; the suite covers the paths.
+
+- `pipe2`, `socketpair`, `connect` and `/dev/ptmx` give back what they took when a
+  later step fails. Before, a loop of failed calls used up every channel and open file.
+- `mmap` at a fixed place checks the fd before it zeroes anything, and lets a shared
+  piece go where it zeroed it for every program that shared it.
+- A shared map over a private piece lowers the owner's count of pieces.
+- A packet write reads all its buffers before the size goes into the ring.
+- `close` takes the fd out of the program's epoll sets.
+- `execve` with a shared fd table (CLONE_FILES) gets its own copy; a slot whose fd
+  table is still in use is not handed out.
+- A path over 255 bytes says ENAMETOOLONG where a file of half that name was made.
+- A file replaced by `rename`, emptied by O_TRUNC or moved gives its old memory back.
+- `sendmsg` takes its queued fds back when the write fails.
+- futex: a wake reaches waiters in another program on a shared word; REQUEUE and
+  CMP_REQUEUE wake all waiters where they said ENOSYS.
+- Graphics: a batch or a GPUDONE lost on a full message queue no longer leaves a
+  waiter for ever; the same when the chip's brick breaks. SYNCOBJ_WAIT checks its list
+  again after each sleep. VM_DESTROY keeps the tables once an engine stood still.
+- With 2 in `/dev/cores`: a thread that came home is counted once.
+- Idle cost: none. `close` of a file's last fd adds one pass over the program's fds.
+
 ## 0.0.326
 
 Fixes from a read-through of the linux brick, the gpu brick and the base. Each was
