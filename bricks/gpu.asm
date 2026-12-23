@@ -12,7 +12,7 @@
 ; asks (the xe calls on /dev/dri/card0): a = one of GP_CTXS contexts, and the run's number
 ; in the high half; b = where the batch lies in the program's graphics address space;
 ; c = that space's top table (physical), which the linux brick builds. The brick runs one
-; such batch at a time and answers GPUDONE. It looks for the end for about 2 ms right
+; such batch at a time and answers GPUDONE. It looks for the end for some 0.2 ms right
 ; after the start, then at each TICK (every 10 ms while a batch runs): an interrupt will
 ; replace those looks.
 ; Facts from Intel's documents as Linux's i915 names them; no code of it.
@@ -33,7 +33,8 @@ GP_PT     equ 31
 GP_VA     equ 0x100000          ; where that space shows the batch; the target follows it
 GP_CTX    equ 5                 ; the context's number: never 0, which the chip takes as none
 GP_TRIES  equ 100               ; TICKs the engine gets (about a second)
-GP_SPIN   equ 2000              ; looks for a batch's end right after its start (about 2 ms)
+GP_SPIN   equ 100               ; looks for a batch's end right after its start (some 0.2 ms): while
+                                ; it looks, no program gets a system call done
 GP_SOON   equ 1                 ; then it looks every ms (SOON), and at each TICK
 GP_SETTLE equ 200               ; then this long for the context to be saved (about 0.2 ms)
 GP_CPG    equ 26                ; pages of each: 24 the chip saves, the ring, one spare
@@ -415,7 +416,16 @@ gp_fail:
         mov rdx, [gp_cur]
         call gp_no
         jmp gp_next
-gp_ok:  mov rdx, [gp_cur]
+gp_ok:  mov rax, [gp_regs]      ; on loan: how fast the chip ran, in steps of 16.67 MHz
+        test rax, rax
+        jz .say
+        mov eax, [rax + 0xC60]
+        and eax, 0x1FF
+        mov [gp_fnow], eax
+        cmp eax, [gp_fmax]
+        jbe .say
+        mov [gp_fmax], eax
+.say:   mov rdx, [gp_cur]
         xor esi, esi
         call gp_say
         jmp gp_next
@@ -692,6 +702,35 @@ gp_stat:
         stosb
         lea rsi, [gp_line]
         mov edx, gp_mstat_n + 27
+        call print
+        lea rdi, [gp_line]      ; and the chip's speed at a batch's end: the last, the
+        lea rsi, [gp_mfreq]     ; most, what is asked of it, and what it can do
+        mov ecx, gp_mfreq_n
+        rep movsb
+        mov eax, [gp_fnow]
+        call gp_hex
+        mov al, ' '
+        stosb
+        mov eax, [gp_fmax]
+        call gp_hex
+        mov al, ' '
+        stosb
+        xor eax, eax
+        xor edx, edx
+        mov rcx, [gp_regs]
+        jrcxz .none
+        mov eax, [rcx + 0xA008]
+        mov edx, [rcx + 0x138000]
+.none:  push rdx
+        call gp_hex
+        mov al, ' '
+        stosb
+        pop rax
+        call gp_hex
+        mov al, 10
+        stosb
+        lea rsi, [gp_line]
+        mov edx, gp_mfreq_n + 36
         jmp print
 
 ; gp_where: four lines with the 32 words of the batch around the place where the engine
@@ -814,6 +853,8 @@ gp_mlate:  db "gpu: step two did not finish; the next line says how far it came"
 gp_mlate_n equ $ - gp_mlate
 gp_mstat:  db "gpu: batches ended fast, soon, by TICK: "
 gp_mstat_n equ $ - gp_mstat
+gp_mfreq:  db "gpu: chip speed last, most, asked, range: "
+gp_mfreq_n equ $ - gp_mfreq
 gp_mstuck: db "gpu: a program's batch did not end; the brick runs no more of them until a restart", 10
 gp_mstuck_n equ $ - gp_mstuck
 gp_ntgt:   db " target"
@@ -902,6 +943,8 @@ gp_qn:     resb 1               ; and how many
            alignb 8
 gp_cur:    resq 3               ; the batch that runs: GPU's a, b and c
 gp_nfast:  resd 1               ; programs' batches seen ended right after the start,
+gp_fnow:   resd 1               ; the chip's speed at the last batch's end, and the most
+gp_fmax:   resd 1
 gp_nsoon:  resd 1               ; within ms after that (SOON)
 gp_ntick:  resd 1               ; and at a TICK
 gp_eoff:   resd 1               ; how far the last engine's registers are from the render engine's

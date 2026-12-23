@@ -18812,19 +18812,27 @@ lx_dmactl:
 .r:     ret
 .no:    mov rax, -25            ; ENOTTY
         ret
-; frame is about to read a picture: wait until the chip has run every batch handed in,
-; or frame reads rows the chip has not drawn yet. Which batch draws into which object is
-; not known here, so it waits for all of them; they take milliseconds.
+; frame is about to read a picture: wait until the chip has run every batch handed in
+; so far, or frame reads rows the chip has not drawn yet. Which batch draws into which
+; object is not known here, so it waits for all of those; they take milliseconds. A
+; batch handed in after this call draws a later picture: waiting for those too kept
+; frame asleep two thirds of the time while a page scrolled.
 .sync:  GARG 8
         test dword [rdx], 4     ; the end of a read: nothing to wait for
         jnz lx_zero
-.w:     lea rax, [lx_gqs]
+        mov eax, [lx_grun]
+        push rax                ; the last batch handed in so far
+.w:     mov eax, [lx_gfin]
+        sub eax, [rsp]
+        jns .ran                ; it has ended, and so have all before it
+        lea rax, [lx_gqs]
         mov ecx, GP_CTXS
 .b:     cmp dword [rax + G_BUSY], 0
         jne .nap
         add rax, 16
         dec ecx
         jnz .b
+.ran:   pop rax
         jmp lx_zero
 .nap:   xor eax, eax
         call lx_nap
@@ -19209,6 +19217,7 @@ lx_gdone:
         mov byte [lx_gleak], 1
 .ok:    movzx eax, byte [rdi + 8]
         mov edx, [rdi + 12]
+        mov [lx_gfin], edx      ; batches end in the order they were handed in
         cmp eax, GP_CTXS
         jae .s
         shl eax, 4
@@ -19229,8 +19238,9 @@ lx_gdone:
         dec eax
         jnz .y
         call lx_gsweep
-        jmp lx_wake
-
+        mov eax, 62             ; only who may wait for the chip looks again: waking all
+        jmp lx_wakek            ; the 100 threads of a desktop for each batch cost a third
+                                ; of the CPU while a page scrolled
 lx_gcap:                        ; GET_CAP: dumb buffers (1), sync objects (0x13), sharing (5)
         GARG 16
         xor eax, eax
@@ -20387,6 +20397,8 @@ lx_kevs:        resb 128 * 24   ; input events from the keyboard
 lx_free:        resq 32768 / 64 ; a bit per free 2 MiB of memory
 lx_rings:       resq LX_CHANS / 32  ; where the channels' bytes are, 2 MiB each
 lx_now:         resq 1          ; ms since boot
+lx_gfin:        resd 1          ; the run's number of the last batch the chip ended
+                alignb 8
 lx_tbase:       resq 1          ; added to each TICK's time: lx_now when the timer broke
 lx_total:       resq 1          ; how many 2 MiB pieces there were at start
 lx_epoch:       resq 1          ; seconds since 1970 at boot

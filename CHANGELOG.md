@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.0.317
+
+Three waits that a measuring run on the Dell showed, while a page scrolled in gaze
+on the chip (15 pictures a second, the first core idle 40% of the time):
+
+- The gpu brick looked for a batch's end in a loop for 2 ms and more. Meanwhile no
+  program got a system call done: the brick had the first core 41% of the time.
+  It looks for some 0.2 ms now, and the timer's SOON does the rest each ms.
+- Each batch's end woke every sleeping thread, some 100 on a desktop, 60 times a
+  second. Only threads that may wait for the chip wake now.
+- frame, about to read a picture, waited until the chip had no batch at all, also
+  those handed in after its call. It slept two thirds of the time. It waits for
+  the batches handed in before its call now.
+- On loan: the count line of `/dev/gpu` has a second line with the chip's speed at
+  a batch's end (last, most), what is asked of it, and its range.
+- No test reaches these: QEMU has no chip. Idle cost: none.
+
 ## 0.0.316
 
 - Short waits end on time. The timer could wake the CPU only on a 10 ms grid, so a
