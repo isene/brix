@@ -1171,10 +1171,14 @@ lx_nets:
         xor r8d, r8d
         jmp send
 
-; lx_inwake: a key, a pointer move or a finger came: the screen is in use, then lx_wake.
+; lx_inwake: a key, a pointer move or a finger came: the screen is in use. Channel 60 is
+; theirs: a program that reads the keys, or polls a file that is no pipe or socket, looks
+; again. The threads asleep on a lock, a clock or one pipe (some 70 on a desktop) do not,
+; where each finger report woke them all, 100 times a second.
 lx_inwake:
         call lx_used
-        jmp lx_wake
+        mov eax, 60
+        jmp lx_wakek
 
 ; lx_used: someone uses the laptop now. A dimmed or dark screen gets its level back.
 ; Keeps every register.
@@ -14144,7 +14148,8 @@ lx_battery:
         mov [lx_batn], rax
         mov rax, [lx_now]
         mov [lx_batat], rax
-        jmp lx_wake
+        mov eax, 59             ; only the reader in lx_batnew waits for this
+        jmp lx_wakek
 
 ; lx_batnew: before a battery file is read: numbers older than a second are asked for
 ; anew with LOOK, and the program sleeps until they come. After half a second without an
@@ -14170,6 +14175,8 @@ lx_batnew:
         jz .got
         cmp [lx_now], rbp
         jae .got
+        mov rax, 1 << 59        ; BATTERY's channel
+        mov [lx_wmask], rax
         mov rax, rbp
         call lx_nap
         call lx_sigready

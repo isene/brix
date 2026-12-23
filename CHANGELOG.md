@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.331
+
+- A key, a pointer move or a finger report wakes only the programs that read the
+  keys or poll a device. Before, each one woke every sleeping thread, 100 times a
+  second while a finger moved.
+- A battery reading wakes only the program that asked for it.
+
 ## 0.0.330
 
 - On battery the screen dims to a tenth after 3 minutes with no key, pointer move,
