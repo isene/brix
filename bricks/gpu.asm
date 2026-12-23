@@ -36,6 +36,9 @@ GP_TRIES  equ 100               ; TICKs the engine gets (about a second)
 GP_SPIN   equ 100               ; looks for a batch's end right after its start (some 0.2 ms): while
                                 ; it looks, no program gets a system call done
 GP_SOON   equ 1                 ; then it looks every ms (SOON), and at each TICK
+GP_SPEED  equ 81                ; the speed asked of the chip from boot: 1350 MHz in steps of
+                                ; 16.67 MHz (Dell, 0.0.320: 50 pictures a second, and the least
+                                ; energy per picture; with none asked the chip ran at 200 MHz)
 GP_SETTLE equ 200               ; then this long for the context to be saved (about 0.2 ms)
 GP_CPG    equ 26                ; pages of each: 24 the chip saves, the ring, one spare
 GP_X      equ GP_PAGES          ; where they start among the brick's pages in the chip's table
@@ -70,6 +73,7 @@ gp_start:
         cmp eax, 0x7D518086
         jne .out
         mov byte [gp_found], 1
+        mov dword [gp_fask], GP_SPEED
 .out:   pop rbx
         ret
 

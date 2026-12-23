@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.321
+
+On the Dell, 0.0.320 drew 13 pictures a second with no speed asked of the chip, 43 at
+800 MHz, and 50 at both 1350 and 2250 MHz. At rest the ask cost nothing (2.69 W).
+
+- The gpu brick asks the chip for 1350 MHz from boot (`GP_SPEED`, 81 steps), at each
+  batch's start as before. A write of `s` and a number to `/dev/gpu` still changes it,
+  and `s0` stops the asking. Cost at rest: none, as no batch runs then.
+- The touchpad brick counts reports that are no touchpad report. After 8 in a row it
+  sets touchpad mode again and says so (five times at most). On the Dell the pointer
+  once stood still while the pad still sent reports; a pad that resets itself sends
+  mouse reports, which the brick dropped without a word. Not yet seen to be the cause.
+  The test image plays eight such reports and looks for the line.
+
 ## 0.0.320
 
 The chip's speed line of 0.0.317 gave the cause of the low picture rate on the Dell:

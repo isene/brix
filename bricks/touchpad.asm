@@ -1360,6 +1360,32 @@ tpd_read:
 .r:     stc
         ret
 
+; tpd_odd: a report that is no touchpad report (an empty one is the pad's word that it
+; reset itself; a mouse report means it is a mouse again, and frame gets nothing). After 8
+; in a row the pad is put in touchpad mode again; the first five times are said, with the
+; report's number and length. r12 = the registers.
+tpd_odd:
+        inc byte [tpd_oddn]
+        cmp byte [tpd_oddn], 8
+        jb .r
+        mov byte [tpd_oddn], 0
+        cmp byte [tpd_odds], 5
+        jae .m
+        inc byte [tpd_odds]
+        mov eax, [tpd_in]
+        and eax, 0xFFFFFF
+        mov [tpd_why], eax
+        lea rdi, [tpd_text]
+        lea rsi, [tpd_oddm]
+        mov ecx, tpd_oddm_n
+        call tpd_put
+        call tpd_whyhex
+.m:
+%ifndef TEST
+        jmp tpd_modes
+%endif
+.r:     ret
+
 ; tpd_decode: one report in tpd_in (its length, its number, its data) to the linux brick:
 ; MOUSE with n = the fingers down (bit f for finger f: tip and no palm), the button at bit
 ; 8 and bit 31; a = the first four fingers' x, 16 bits each, b their y, c = the fifth's x
@@ -1367,10 +1393,11 @@ tpd_read:
 tpd_decode:
         movzx eax, word [tpd_in]
         cmp eax, 3
-        jb .r
+        jb tpd_odd
         movzx eax, byte [tpd_in + 2]
         cmp al, [tpd_trid]
-        jne .r
+        jne tpd_odd
+        mov byte [tpd_oddn], 0
         push rbx
         push r12
         push r13
@@ -2183,6 +2210,11 @@ tpd_key:
         lea rax, [tpd_fake + 4 * 32]
         cmp rbx, rax
         jb .f
+        mov ebx, 8              ; then eight mouse reports, as a pad that reset itself sends
+.o:     mov dword [tpd_in], 0x00010004
+        call tpd_decode
+        dec ebx
+        jnz .o
 .r:     pop rbx
         ret
 
@@ -2346,6 +2378,8 @@ tpd_failm: db "touchpad: stopped at step "
 tpd_failm_n equ $ - tpd_failm
 tpd_placem: db "its I2C controller had no address, so it gets "
 tpd_placem_n equ $ - tpd_placem
+tpd_oddm:  db "touchpad: 8 reports in a row were no touchpad report; touchpad mode is set again"
+tpd_oddm_n equ $ - tpd_oddm
 tpd_lostm: db "touchpad: a report did not come"
 tpd_lostm_n equ $ - tpd_lostm
 
@@ -2408,6 +2442,8 @@ tpd_siz:   resb 25              ; and bits
 tpd_ccsiz: resb 1               ; the finger count
 tpd_btsiz: resb 1               ; the button
 tpd_trid:  resb 1               ; the touchpad report's number
+tpd_oddn:  resb 1               ; reports in a row that were no touchpad report,
+tpd_odds:  resb 1               ; and how often that was said
 tpd_nf:    resb 1               ; its fingers
 tpd_mrid:  resb 1               ; the settings reports: the mode,
 tpd_srid:  resb 1               ; the surface switch,

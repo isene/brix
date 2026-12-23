@@ -1323,6 +1323,9 @@ has "touchpad: the firmware was told the pad runs on I2C, answer 00002081" \
 has "touchpad: a pretend controller took both bytes, the last with STOP" \
     && ok "a touchpad transfer sends its bytes when the controller's queue has room (0.0.252-0.0.260 sent none)" \
     || bad "a touchpad transfer sends its bytes when the controller's queue has room (0.0.252-0.0.260 sent none)"
+has "touchpad: 8 reports in a row were no touchpad report; touchpad mode is set again (00010004)" \
+    && ok "eight reports in a row that are no touchpad report set touchpad mode again, and that is said" \
+    || bad "eight reports in a row that are no touchpad report set touchpad mode again, and that is said"
 seen_re "touchpad: a controller with no address would go at [0-9A-F]{9}000" \
     && ok "the touchpad brick finds an address no card on bus 0 uses, for a controller the firmware left without one" \
     || bad "the touchpad brick finds an address no card on bus 0 uses, for a controller the firmware left without one"
