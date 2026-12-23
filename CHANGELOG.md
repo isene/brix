@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.332
+
+- At rest the timer sleeps up to 500 ms, where it slept 100. On the Dell that is 3
+  wake-ups a second for 13, and 2.60 W for 2.71 W. A brick that needs the timer
+  sooner still gets it. The brightness keys and a USB keyboard's first key can come
+  up to half a second late. `echo 100 > /dev/tick` is the old way.
+
 ## 0.0.331
 
 - A key, a pointer move or a finger report wakes only the programs that read the
