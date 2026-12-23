@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.324
+
+On the Dell, 0.0.323 with frame 0.1.68 drew 57.3 pictures a second (48.1 before), at
+13.51 W. In a third of the samples 58 to 77 threads were set to run at once, and the
+linux brick took 22.8 of the 60 seconds.
+
+- A write to an eventfd wakes only the programs that wait in poll or read an eventfd.
+  It woke every sleeper: a browser's threads wake each other through eventfds all the
+  time, and each write set all threads asleep on a lock or a clock to run for nothing.
+
 ## 0.0.323
 
 On the Dell, 0.0.322 drew the same 48 pictures a second as 0.0.321 for 7.07 W in

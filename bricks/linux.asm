@@ -9598,7 +9598,9 @@ lx_evwrite:                     ; add to the count, and wake whoever waits for i
         sub rcx, lx_ofiles      ; count: Bun wakes its network thread so and never reads it
         shr ecx, 7
         and byte [lx_fseen + rcx * 2], ~0x41 & 0xFF     ; POLLIN, POLLRDNORM
-        call lx_wake
+        mov eax, 61             ; who polls, or reads an eventfd, looks again; the threads
+        call lx_wakek           ; asleep on a lock or a clock do not (lx_wake woke them all:
+                                ; 70 threads for each word between a browser's threads)
         mov eax, 8
         ret
 
