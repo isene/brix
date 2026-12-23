@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.322
+
+The samples of 0.0.321 on the Dell (gaze scrolling, chip at 1350 MHz): frame slept in
+poll 94% of the time, yet in 250 of 396 samples every program that waits in poll was
+set to run at once. The linux brick took 23 of the 60 seconds.
+
+- A chip batch's end no longer wakes programs that wait in poll. Since 0.0.317 it woke
+  those that wait for the chip, and also every poll on a file that is no pipe or
+  socket: some 25 programs, 190 times a second, each looking again for nothing.
+  Nothing poll reports changes when a batch ends.
+- The touchpad brick sets touchpad mode again five times at most (0.0.321 had no
+  limit, only its log line had one).
+
 ## 0.0.321
 
 On the Dell, 0.0.320 drew 13 pictures a second with no speed asked of the chip, 43 at

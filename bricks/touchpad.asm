@@ -1369,8 +1369,8 @@ tpd_odd:
         cmp byte [tpd_oddn], 8
         jb .r
         mov byte [tpd_oddn], 0
-        cmp byte [tpd_odds], 5
-        jae .m
+        cmp byte [tpd_odds], 5  ; five times at most, so that a pad that will not take
+        jae .r                  ; the mode cannot keep the first core busy
         inc byte [tpd_odds]
         mov eax, [tpd_in]
         and eax, 0xFFFFFF
@@ -1380,7 +1380,6 @@ tpd_odd:
         mov ecx, tpd_oddm_n
         call tpd_put
         call tpd_whyhex
-.m:
 %ifndef TEST
         jmp tpd_modes
 %endif

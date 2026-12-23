@@ -18073,8 +18073,9 @@ lx_poll:                        ; poll(fds, n, ms)
 .nap:   mov rdx, [lx_wacc]      ; channel wakes reach it only for its own channels
         cmp byte [lx_wany], 0
         je .ch
-        xor edx, edx            ; another kind of file: any change may matter
-        jmp .mk
+        mov r11, ~(1 << 62)     ; another kind of file: any channel may matter, but
+        or rdx, r11             ; a chip batch's end (62) changes nothing poll reports.
+        jmp .mk                 ; Each one woke every poller, 190 times a second (0.0.321)
 .ch:    test rdx, rdx
         jnz .mk
         bts rdx, 63             ; no file at all: time and signals wake it
