@@ -89,7 +89,12 @@ cr_ask: mov eax, [rdi + 4]
         mov rdx, [cr_sec]
         mov r8d, [cr_len]
         mov edi, DISK
-        jmp send
+        call send
+        test eax, eax
+        jz .sent
+        mov byte [cr_busy], 0   ; the message queue was full: say no, or every later
+        jmp cr_no               ; request was refused and linux waited for ever
+.sent:  ret
 .open:  mov rdx, [rdi + 16]
         test rdx, rdx
         jz .new

@@ -71,11 +71,18 @@ serial:                         ; rdi = the message
         dec ecx
         jnz .byte
 .done:  ret
-.out:   mov ah, al              ; al = the byte; wait until the port can take it
-        mov edx, COM1 + 5
+.out:   mov ah, al              ; al = the byte; wait until the port can take it,
+        mov edx, COM1 + 5       ; and drop the byte when a port that is not there
+        push rcx                ; never can
+        mov ecx, 100000
 .wait:  in al, dx
         test al, 0x20
-        jz .wait
+        jnz .take
+        dec ecx
+        jnz .wait
+        pop rcx
+        ret
+.take:  pop rcx
         mov al, ah
         mov edx, COM1
         out dx, al

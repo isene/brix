@@ -203,6 +203,15 @@ tp_sent:
 .card:  mov dword [tp_neton], 1
         mov rax, [rdi + 8]
         mov [tp_mac], rax
+        push rdi                ; a new network: the hosts of the last one are not here,
+        lea rdi, [tp_nbs]       ; even when the address is the same
+        mov ecx, LK_NB * 16
+        xor eax, eax
+        cld
+        rep stosb
+        mov dword [tp_gwmac], -1
+        mov word [tp_gwmac + 4], -1
+        pop rdi
         call tp_addr
         call tp_rdrand
         mov [tp_dhxid], eax
@@ -1671,7 +1680,11 @@ net_tcpin:
 .ack:   test r14d, r14d         ; bytes or a FIN, new or not: say what we have
         jnz .send
         test byte [r13 + 13], 1
-        jz .more
+        jnz .send
+        mov eax, [r13 + 4]      ; no bytes and a number that is not the next one: the
+        bswap eax               ; other end asks whether we are still here
+        cmp eax, [rbx + TC_RCV]
+        je .more
 .send:  call tcp_ack
 .more:  call tcp_out
         call tcp_done

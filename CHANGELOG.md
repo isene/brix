@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.0.328
+
+Fixes from the second review round, which read 0.0.327.
+
+- A program that died in a read of the disk or a stick could leave the next save
+  with no end. The first fix for this looked at the wrong flag.
+- wifi: a network name over 32 bytes is refused. Key message 3 is taken only after
+  a message 1 of the same join, and only with that message's nonce.
+- wifi: a frame the base refused is no longer counted as lent.
+- crypt: a disk request the base refused no longer leaves the brick busy for ever.
+- tcpip: a new network forgets the last one's hosts and gateway, and a keepalive
+  question gets its answer.
+- A FUSE file name that is too long is refused. A read of an eventfd wakes on
+  eventfd writes only.
+- Small: a TEXT message with no length, a serial port that is not there, the sensor
+  hub's reset count, a CPU that gives no random number.
+
 ## 0.0.327
 
 Twenty more fixes from the read-through, each checked in the code first. None has a

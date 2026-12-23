@@ -418,6 +418,7 @@ ih_prop:
         mov qword [ih_due], 0
         jmp ih_put
 .end:   mov byte [ih_state], IH_ON
+        mov byte [ih_resets], 0 ; it came up: the ten count resets in a row
         ret
 
 ; ih_put: queue the message at rsi: its doorbell, then its bytes. ih_push sends it.

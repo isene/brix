@@ -4410,8 +4410,8 @@ lx_end: call lx_wkhome          ; not while it runs on the second core
         mov qword [lx_fbown], 0
         cmp byte [lx_fbusy], 0  ; it let go itself long ago
         je .nofb
-        cmp byte [lx_braw], 0
-        jne .fbw
+        cmp byte [lx_bout], 0   ; the disk still works on lx_bbk for it (/dev/boot,
+        jne .fbw                ; /dev/nvme, /dev/store, /dev/stick)
         mov byte [lx_fbusy], 0
         jmp .nofb
 .fbw:   mov byte [lx_fbgone], 1 ; when the disk has answered (lx_bdone)
@@ -9808,7 +9808,8 @@ lx_evread:                      ; read the count and set it to 0, waiting for on
         jnz lx_eagain
         push rax
         push rsi
-        call lx_sleep
+        mov eax, 61             ; lx_evwrite wakes this channel: any other wake left
+        call lx_sleepch         ; it asleep, where it ran and looked for nothing
         pop rsi
         pop rax
         jmp .again
@@ -11359,6 +11360,8 @@ fuse_name:
 ; fuse_creat: lx_open makes a file. In a FUSE program's folder that program makes and
 ; opens it; anywhere else lx_open goes on. esi = the flags.
 fuse_creat:
+        cmp byte [lx_toolong], 0 ; lx_pbuf has half a path: nothing is made by it
+        jne lx_etoolong
         push rsi
         call fuse_under
         pop rsi
@@ -12747,6 +12750,7 @@ lx_nvio:
         call send
         test eax, eax
         jnz .fail
+        mov byte [lx_bout], 1   ; the disk works on lx_bbk until its DONE
 .w:     cmp byte [lx_bgot], 0
         jne .got
         call lx_sleep
@@ -12885,9 +12889,10 @@ lx_dkio:
         mov edi, DISK
         call send
         test eax, eax
-        jz .dw
+        jz .ds
         mov byte [lx_stwait], 0 ; ZF is off: it was not sent
         ret
+.ds:    mov byte [lx_bout], 1
 .dw:    cmp byte [lx_bgot], 0
         jne .dg
         call lx_sleep
@@ -12916,6 +12921,7 @@ lx_bask:
         call send
         test eax, eax
         jnz .no
+        mov byte [lx_bout], 1
 .w:     cmp byte [lx_bgot], 0
         jne .got
         call lx_sleep
@@ -12940,11 +12946,13 @@ lx_fbset:
         ret
 
 lx_bdone:
+        mov byte [lx_bout], 0
         cmp byte [lx_fbgone], 0
         je .live
         mov byte [lx_fbgone], 0
         mov byte [lx_fbusy], 0
-.live:  mov byte [lx_braw], 0
+        mov byte [lx_stwait], 0 ; nobody is left to clear it: the next save's DONE
+.live:  mov byte [lx_braw], 0   ; must not come here
         mov [lx_bst], eax
         mov byte [lx_bgot], 1
         jmp lx_wake
@@ -20890,6 +20898,7 @@ lx_drmn:        resb 1          ; the failed DRM calls named in the log so far
 lx_dlost:       resd 1          ; the disk in use when its brick broke and was started again
 lx_dlist:       resb 1          ; 1 at start, until all the disks have said so
 lx_fbusy:       resb 1          ; 1 while a save runs
+lx_bout:        resb 1          ; a program's disk call has a request out: lx_bdone ends it
 lx_fbgone:      resb 1          ; its holder ended while the disk worked: lx_bdone lets go
 lx_fbown:       resq 1          ; the program whose disk call set lx_fbusy, if one did
 lx_fp:          resd 1          ; the next piece it looks at

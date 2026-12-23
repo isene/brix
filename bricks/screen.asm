@@ -86,6 +86,9 @@ screen:
         push r12
         lea rbx, [rdi + 8]
         mov r12d, [rdi + 4]
+        lea eax, [r12 - 1]      ; 1 to 24 bytes fit in a message
+        cmp eax, 23
+        ja .tx0
         call screen_here        ; hide the cursor
 .ch:    movzx eax, byte [rbx]
         inc rbx
@@ -95,6 +98,9 @@ screen:
         pop r12
         pop rbx
         jmp screen_cursor
+.tx0:   pop r12
+        pop rbx
+        ret
 .done:  ret
 
 ; Wipe everything, cursor to the top left.
