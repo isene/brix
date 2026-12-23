@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.323
+
+On the Dell, 0.0.322 drew the same 48 pictures a second as 0.0.321 for 7.07 W in
+place of 12.82 W, with the first core 80% idle. What held it at 50 was frame's clock.
+
+- `programs/frame` is frame 0.1.68. SlopOS's screen sends no "picture shown" event,
+  so frame gives waiting GL pictures a tick from its clock. The 16 ms ran from when
+  the wait began; a page that draws for 4 ms got a picture every 20 ms. They now run
+  from the last tick: 62 a second at most.
+
 ## 0.0.322
 
 The samples of 0.0.321 on the Dell (gaze scrolling, chip at 1350 MHz): frame slept in
