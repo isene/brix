@@ -84,6 +84,7 @@ _start:
 .conf:  mov dword [msg], NETS
         mov [msg + 4], ecx
         mov [msg + 8], rsi
+        mov qword [msg + 16], 0         ; not switched off
         mov byte [wf_have], 1           ; a card was found, and it sleeps
         mov byte [wf_state], 0
         lea rdi, [msg]

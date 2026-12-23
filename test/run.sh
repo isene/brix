@@ -593,6 +593,10 @@ type_line "dash -c 'wifi; echo WF\$?; cat /dev/wifi; echo WG\$?'"
 has "on no network" && seen "WF0" && seen "WG0" \
     && ok "with no wifi card, wifi says it is on no network and /dev/wifi reads empty" \
     || bad "with no wifi card, wifi says it is on no network and /dev/wifi reads empty"
+type_line "dash -c 'echo off > /dev/wifi; { read a; read b; } < /dev/wifi; echo \"WO[\$a][\$b]\"; echo on > /dev/wifi; read c < /dev/wifi; echo \"WP[\$c]\"'"
+seen "WO[][off]" && seen "WP[]" \
+    && ok "a write of off to /dev/wifi switches wifi off: it reads an empty line and off, until another write" \
+    || bad "a write of off to /dev/wifi switches wifi off: it reads an empty line and off, until another write"
 # GTK 4's library, 12 MB: sha256sum once needed 17 times a file's size, more than half
 # of this machine's 256 MB, and was ended
 G4=/usr/lib/x86_64-linux-gnu/libgtk-4.so.1

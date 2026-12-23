@@ -4,8 +4,9 @@
 #   wifi NAME [PASSWORD]  save that network first in /etc/wifi and join it now
 #                         (with no PASSWORD, the one /etc/wifi has for NAME is kept)
 #   wifi again            read /etc/wifi anew and join (after you changed it)
+#   wifi off              leave the network; the card sleeps until wifi again or a join
 # /dev/wifi gives the name of the network the card is on; a write to it makes the wifi
-# brick read /etc/wifi anew and join.
+# brick read /etc/wifi anew and join; a write of "off" makes it leave and sleep.
 on() {
     n=
     read -r n < /dev/wifi 2> /dev/null
@@ -25,6 +26,11 @@ if [ $# = 0 ]; then
         done
         [ -n "$heard" ] && echo "heard:$heard"
     }
+    exit 0
+fi
+if [ "$1" = off ] && [ $# = 1 ]; then
+    echo off > /dev/wifi
+    echo "wifi is off; wifi again switches it on"
     exit 0
 fi
 if [ "$1" != again ]; then

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.319
+
+- Wifi has an off switch. A write of `off` to `/dev/wifi` (or `wifi off`) makes the
+  card leave its network and sleep, with no tries by itself, until another write
+  (`wifi again`, a join). `/dev/wifi` then reads an empty line and `off`.
+- roam 0.1.13 uses it: `d` (leave) and `w` (radio) switch wifi off, `w` or Enter
+  on a network switches it on. Metered marks, VPN and `--watch` stay out: SlopOS
+  counts no data per network and runs no VPN.
+
+`make test` checks the switch with no card. With a card the brick stops as it does
+for a new `/etc/wifi`; that part is not tested on the air. Idle cost: none.
+
 ## 0.0.318
 
 - `script` (util-linux) never ended after its program had: it stayed asleep, the

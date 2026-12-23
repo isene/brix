@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.318-blue)
+![Version](https://img.shields.io/badge/version-0.0.319-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -147,7 +147,7 @@ gained, and what is still open.
 | `POINTER` | Draw the mouse pointer on the picture: `n` is its bytes per row, the data words where it is (0 for none), where it goes, and its size |
 | `VAULT` | The linux brick asks the crypt brick, for a ciphered files' place: `n` is the disk times 4, plus 0 to read, 1 to write or 2 to open it; the data words are as `DISK`'s |
 | `VDONE` | The crypt brick did what `VAULT` asked: `n` is 0 if it went well, the first data word the disk |
-| `NETS` | The linux brick has read the files: `n` is the bytes of `/etc/wifi` (0 if there is none), the first data word where they are. The wifi brick starts its card then |
+| `NETS` | The linux brick has read the files: `n` is the bytes of `/etc/wifi` (0 if there is none), the first data word where they are. The wifi brick starts its card then. With the second data word 1, wifi is switched off: the card leaves its network and sleeps |
 | `BATTERY` | The laptop's battery, from the dell brick, at START and after each `LOOK`: `n` is 1, plus 2 with a charger in, 4 if it loses charge, 8 if it gains; the first data word holds mAh now, mAh when full, mA and mV, the third the brick |
 | `LOOK` | The linux brick asks the laptop's brick to read the battery |
 | `VOLUME` | How loud the sound card plays: the first data word is 0 (silent) to 0x7FFFFFFF (the samples as they are). It follows the `ROOM` a sound card starts with, and a write to `/dev/volume` |
@@ -332,14 +332,16 @@ scan heard. `wifi NAME PASSWORD` saves that network first in
 `/etc/wifi` and joins it at once; `wifi NAME` alone keeps the password
 the file has for it. Of the networks in reach SlopOS
 joins the one the file names first, however weak; `wifi again` joins anew after you
-changed the file by hand. `/dev/wifi` gives the network's name and, on a second line,
-its signal in dBm; it is empty while the machine is on no network. The bar's net
+changed the file by hand. `wifi off` leaves the network, and the card sleeps until
+`wifi again` or a join. `/dev/wifi` gives the network's name and, on a second line,
+its signal in dBm; it is empty while the machine is on no network, and an empty line
+and `off` while wifi is switched off. The bar's net
 segment (chasm-bits `net`, as `bits-net`) reads it, and asks `curl` for the outside
 address and the speed once each time the network changes.
 [roam](https://github.com/isene/roam) does the same in a list: the
 networks the last scan heard, Enter to join one (it asks for a
 password the first time), `f` to forget one, `r` to scan anew when on
-no network. It is roam built with
+no network, `d` or `w` to switch wifi off and `w` to switch it on. It is roam built with
 `--no-default-features`, which reads these files where Linux's build
 asks NetworkManager.
 

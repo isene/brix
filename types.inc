@@ -1,4 +1,4 @@
-%define VERSION "0.0.318"      ; SlopOS's version: the shell says it, and uname -v
+%define VERSION "0.0.319"      ; SlopOS's version: the shell says it, and uname -v
 
 ; The message types. Each brick hears the types its manifest names (at the end of this file).
 ; A message is 32 bytes: dd type, dd n, then three data words a, b, c.
@@ -58,7 +58,8 @@ VAULT   equ 21  ; the linux brick asks the crypt brick, for a ciphered files' pl
                 ; (a = the place's first sector, c = the brick whose disk it is)
 VDONE   equ 22  ; the crypt brick did what VAULT asked: n = 0 if it went well, a = which disk
 NETS    equ 23  ; the linux brick has read the files: n = the bytes of /etc/wifi (0: there is
-                ; none), a = where they are (physical). The wifi brick starts its card then
+                ; none), a = where they are (physical). The wifi brick starts its card then.
+                ; b = 1: wifi is switched off; the card leaves its network and sleeps
 SWAP    equ 24  ; a brick swapped in with its memory kept (tools/swap): it points the base's
                 ; hooks (pf_hook, tick_hook, catchers, its MSRs) at its new code
 BATTERY equ 25  ; the laptop's brick (dell): the battery, at START and after each LOOK: n = 1, plus

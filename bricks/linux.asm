@@ -1166,7 +1166,7 @@ lx_nets:
         call phys
         mov rdx, rax
 .send:  mov edi, NETS
-        xor ecx, ecx
+        movzx ecx, byte [lx_woff]       ; b = 1: switched off, join nothing
         xor r8d, r8d
         jmp send
 
@@ -11991,9 +11991,17 @@ lx_hwio:
         pop rdx
         pop rdi
         jmp .text
-.wifi:  test r9d, r9d           ; /dev/wifi: a write (of anything) tells the wifi brick
-        jz .wread               ; /etc/wifi anew, and it joins again
-        push rdx
+.wifi:  test r9d, r9d           ; /dev/wifi: a write tells the wifi brick /etc/wifi anew,
+        jz .wread               ; and it joins again. A write of "off" makes it leave
+        mov byte [lx_woff], 0   ; and sleep until the next other write
+        cmp rdx, 3
+        jb .wjoin
+        cmp word [rsi], 'of'
+        jne .wjoin
+        cmp byte [rsi + 2], 'f'
+        jne .wjoin
+        mov byte [lx_woff], 1
+.wjoin: push rdx
         call lx_nets
         pop rdx
         jmp .did
@@ -12012,7 +12020,12 @@ lx_hwio:
         add rdi, 2
         call lx_dec
         jmp .v4
-.wnone: pop rdx
+.wnone: cmp byte [lx_woff], 0
+        je .wnot
+        mov dword [rdi], 0x66666F0A     ; switched off: an empty line, then "off"
+        add rdi, 4
+        jmp .v4
+.wnot:  pop rdx
         pop rdi
         jmp .zero
 .vol:   test r9d, r9d           ; /dev/volume: " 30", or " 30[off]" when it is muted, as a
@@ -20606,6 +20619,7 @@ lx_atb2:        resb 256        ; and renameat's second one
 lx_cmask:       resb LX_NSYS    ; and which of its arguments are addresses
 lx_wnet:        resb 33         ; the wifi network's name, as /dev/wifi gives it,
 lx_wnetn:       resb 1          ; and its length: 0 when the card is on none
+lx_woff:        resb 1          ; 1: "off" was written to /dev/wifi: the card sleeps
 lx_bigr:        resq LX_CHANS - LX_BIGC ; where the big channels' rings are, 0 until first used
                 alignb 4
                 alignb 8

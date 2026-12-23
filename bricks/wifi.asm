@@ -154,12 +154,24 @@ wf_start:
 
 ; wf_conf: the linux brick has read the files (NETS: n = the bytes of /etc/wifi, 0 if
 ; there is none, a = where they are, physical). Keep them, at most WF_CFGMAX. Then, with
-; firmware, wake the card and start that, else let it sleep on. A NETS counts only while
+; firmware, wake the card and start that, else let it sleep on. With b = 1 the card is
+; switched off: it leaves its network and sleeps. A NETS counts only while
 ; the brick waits for one: at boot, and when it tries again after a lost network.
 wf_conf:
         cmp byte [wf_have], 0
         je wifi.r               ; no card
+        mov al, [rdi + 16]      ; b = 1: switched off (a write of "off" to /dev/wifi).
+        mov [wf_off], al        ; Leave the network and sleep until a NETS without it
+        test al, al
+        jz .on
+        mov dword [wf_again], 0
+        mov dword [wf_gap], 0
         cmp byte [wf_state], 0
+        je wifi.r
+        mov byte [wf_redo], 0
+        mov byte [wf_state], WF_END
+        ret
+.on:    cmp byte [wf_state], 0
         je .go
         mov byte [wf_redo], 1   ; starting, or on a network: stop that first. The card
         mov byte [wf_state], WF_END     ; sleeps at the next TICK and asks for this anew
@@ -910,6 +922,8 @@ wf_tick:
         jmp .back
 .saved: cmp dword [wf_cfgn], 0
         je .back                ; no networks saved: nothing to try again for
+        cmp byte [wf_off], 0
+        jne .back               ; switched off: it tries nothing by itself
         mov eax, [wf_gap]       ; try again after 10 s, then 20, up to 160: a scan costs
         add eax, eax
         jnz .gap
@@ -3626,6 +3640,7 @@ wf_hot:         resd 1          ; TICKs left of looking every 10 ms after a fram
 wf_have:        resb 1          ; 1: there is a card
 wf_msion:       resb 1          ; 1: the card interrupts when buffers come in (MSI-X), 2: one came
 wf_redo:        resb 1          ; 1: a new /etc/wifi came while busy: stop, then start with it
+wf_off:         resb 1          ; 1: switched off by a write of "off" to /dev/wifi
 wf_ftry:        resb 1          ; 1: the join under way asked for the fast modes
 wf_rxb:         resq 1                  ; the buffer wf_buffer reads
 wf_rxo:         resd 1                  ; where its next packet starts
