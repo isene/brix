@@ -31,8 +31,9 @@ timer:  mov eax, [rdi]
         mov dword [tick_ask], 10
         cmp dword [tick_max], 0
         jne .pit0
-        mov dword [tick_max], 500       ; at rest 3 wake-ups a second: 10 ms gave 100 of
-                                        ; them (0.3 W more), 100 ms gave 13 (0.11 W more)
+        mov dword [tick_max], 100       ; at rest 13 wake-ups a second where 10 gave 100: 0.3 W.
+                                        ; 500 gives 3 and saves 0.11 W more, but something on
+                                        ; the screen's way then waits for a TICK (0.0.332)
 .pit0:  mov al, 0x36            ; channel 0, both bytes, a square wave
         out 0x43, al
         mov eax, 1193182 / 100

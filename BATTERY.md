@@ -35,7 +35,7 @@ Each line is one step, with the version that brought it.
 | 0.0.181 | The timer's period may grow to 100 ms (`echo 100 > /dev/tick`), off at start | 0.13 W saved |
 | 0.0.330 | The gpu brick does not look for a batch's end right after its start | 1.5 W saved while gaze scrolls (13.05 to 11.54 W) |
 | 0.0.330 | On battery the screen dims after 3 minutes and goes dark after 6 | dark 1.52 W, lit 2.70 W |
-| 0.0.332 | The timer's period may grow to 500 ms from the start | 0.11 W saved (2.71 to 2.60 W), 3 wake-ups a second for 13 |
+| 0.0.332 | The timer's period may grow to 500 ms from the start; taken back in 0.0.333 | 0.11 W saved (2.71 to 2.60 W), but a held key's screen went stale |
 | 0.0.192 | The screen asks for the memory speed it needs | 5.9 W became 5.3 W |
 | 0.0.194 | The panel shows a still picture itself (self refresh) | 5.6 W became 4.6 W |
 | 0.0.222 | The wifi radio sleeps between a network's beacons | 3.20 W became 2.90 W |

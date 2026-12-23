@@ -3202,7 +3202,7 @@ tick_oth:       resb 1          ; 1: a brick other than linux asked since the la
                 alignb 4
 tick_step:      resd 1          ; the timer's period now, in ms: 10, or more while all is quiet
 tick_wr:        resd 1          ; ms of short periods that no 10 ms tick has counted yet
-tick_max:       resd 1          ; the longest period it may have (/dev/tick; 500 at start): 10 keeps it fixed
+tick_max:       resd 1          ; the longest period it may have (/dev/tick; 100 at start): 10 keeps it fixed
 tick_ask:       resd 1          ; the shortest wait a brick asked for since the last tick
 tick_due:       resd 1          ; ms that passed and are not sent as TICKs yet
 tick_cnt:       resd 1          ; the APIC timer's counts in 10 ms

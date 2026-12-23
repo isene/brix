@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.333
+
+- The timer's longest sleep is 100 ms again. With 500 (and with 250) a held Delete
+  key in glass deleted the characters but the screen stopped showing it until the
+  next key. Something on the way to the screen waits for a TICK; until that is
+  found, 100 stays. `echo 500 > /dev/tick` still saves the 0.11 W by hand.
+
 ## 0.0.332
 
 - At rest the timer sleeps up to 500 ms, where it slept 100. On the Dell that is 3
