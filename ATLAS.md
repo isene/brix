@@ -106,7 +106,7 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | cavs | 1,558 | Intel's Arrow Lake sound chip and its four amplifiers: loads their firmware, then plays what `SOUND` lends; asleep when nothing plays |
 | crypt | 824 | a ciphered files' place: asks for the passphrase, makes the keys (PBKDF2, HMAC-SHA1), then AES-256-XTS between linux's `VAULT` and the disk's `DISK` |
 | shell | 230 | a tiny shell: `help bricks mem echo clear reboot off` |
-| linux | 20,683 | Linux programs (below) |
+| linux | 20,684 | Linux programs (below) |
 | tcpip | 2,806 | TCP, UDP and ping over IPv4, with ARP and DHCP: the connections behind linux's sockets, which `LINK` names; `FRAME` in, `WIRE` out |
 | net | 330 | QEMU's virtio network card: `FRAME` brings frames in, `WIRE` lends one out, `SENT` gives it back |
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
@@ -187,8 +187,8 @@ when it ends. `reboot` and `poweroff` wait the same way, then call the base's
 | Sound | `/dev/dsp`: full buffers go to the sound brick by `SOUND` | 16656 |
 | The network | the sockets behind TCP and UDP: their rings, ports and what `LINK` says; the tcpip brick has the connections | 16890 |
 | Waiting on many files | `poll` and `epoll` | 17675 |
-| Device settings | `ioctl` for terminals, the screen and input | 18247 |
-| `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 18539 |
+| Device settings | `ioctl` for terminals, the screen and input | 18248 |
+| `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 18540 |
 
 ## Memory
 
