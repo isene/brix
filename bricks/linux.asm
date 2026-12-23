@@ -12173,7 +12173,30 @@ lx_hwio:
         jz .inval               ; which says in the log how it went
         test rdx, rdx
         jz .inval
+        cmp byte [rsi], 's'     ; "s135": ask the chip for that speed, in steps of
+        jne .gtry               ; 16.67 MHz, from the next batch on ("s0": ask no more)
         push rdx
+        xor eax, eax
+        mov ecx, 1
+.gsd:   cmp rcx, rdx
+        jae .gss
+        movzx edi, byte [rsi + rcx]
+        sub edi, '0'
+        cmp edi, 9
+        ja .gss
+        imul eax, eax, 10
+        add eax, edi
+        inc rcx
+        cmp eax, 0x1FF
+        jbe .gsd
+        mov eax, 0x1FF
+.gss:   mov edx, eax
+        mov edi, GPU
+        mov esi, 3
+        call send
+        pop rdx
+        jmp .did
+.gtry:  push rdx
         mov edi, GPU
         mov esi, 1
         call send

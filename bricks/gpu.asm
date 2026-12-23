@@ -76,6 +76,12 @@ gp_start:
 ; gp_ask: GPU: n = 1 tries the chip, n = 2 runs a program's batch.
 gp_ask: cmp dword [rdi + 4], 2
         je gp_exec
+        cmp dword [rdi + 4], 3  ; n = 3: the speed to ask of the chip from the next
+        jne .try                ; batch on (a, steps of 16.67 MHz; 0: ask no more)
+        mov eax, [rdi + 8]
+        mov [gp_fask], eax
+        ret
+.try:
         cmp dword [rdi + 4], 1
         jne gp_r
 ; gp_run: /dev/gpu was written. Wake the chip, build the pages, name them in the chip's
@@ -456,7 +462,22 @@ gp_submit:
         pop rbx
         jmp gp_fail
 .up:    mov byte [gp_awake], 1
-.awake: cmp byte [gp_named], 0
+.awake: mov eax, [gp_fask]      ; a speed was asked for (/dev/gpu, "s135"): ask the chip,
+        test eax, eax           ; within what it says it can do (lowest in bits 24:16,
+        jz .nosp                ; highest in bits 8:0). With none asked it runs at 200 MHz
+        mov edx, [r12 + 0x138000]       ; on the Dell, where Linux gives it 800 to 2250
+        mov ecx, edx
+        and ecx, 0x1FF
+        jz .nosp                ; a chip that names no highest speed: leave it
+        shr edx, 16
+        and edx, 0x1FF
+        cmp eax, ecx
+        cmova eax, ecx
+        cmp eax, edx
+        cmovb eax, edx
+        shl eax, 23
+        mov [r12 + 0xA008], eax
+.nosp:  cmp byte [gp_named], 0
         jne .named
         ; No look at what the places have first: the table lives in memory that keeps
         ; its content over a warm restart, so it has this brick's entries of the boot
@@ -945,6 +966,7 @@ gp_cur:    resq 3               ; the batch that runs: GPU's a, b and c
 gp_nfast:  resd 1               ; programs' batches seen ended right after the start,
 gp_fnow:   resd 1               ; the chip's speed at the last batch's end, and the most
 gp_fmax:   resd 1
+gp_fask:   resd 1               ; the speed to ask of the chip at each batch's start, 0: none
 gp_nsoon:  resd 1               ; within ms after that (SOON)
 gp_ntick:  resd 1               ; and at a TICK
 gp_eoff:   resd 1               ; how far the last engine's registers are from the render engine's

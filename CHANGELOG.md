@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.320
+
+The chip's speed line of 0.0.317 gave the cause of the low picture rate on the Dell:
+the chip ran at 200 MHz (12 steps of 16.67 MHz). It says itself that it can do 800
+to 2250 MHz, and Linux gives it that range. SlopOS asked for nothing.
+
+- A write of `s` and a number to `/dev/gpu` (`echo s135 > /dev/gpu`) makes the gpu
+  brick ask the chip for that speed at each batch's start, in steps of 16.67 MHz and
+  within what the chip says it can do. `s0` stops the asking. Nothing is asked until
+  such a write, so a boot is as before: this is for one measuring run on the Dell.
+
+No test reaches the chip: QEMU has none. `make test` runs a batch after such a write.
+Idle cost: none.
+
 ## 0.0.319
 
 - Wifi has an off switch. A write of `off` to `/dev/wifi` (or `wifi off`) makes the

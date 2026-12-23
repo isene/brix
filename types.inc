@@ -1,4 +1,4 @@
-%define VERSION "0.0.319"      ; SlopOS's version: the shell says it, and uname -v
+%define VERSION "0.0.320"      ; SlopOS's version: the shell says it, and uname -v
 
 ; The message types. Each brick hears the types its manifest names (at the end of this file).
 ; A message is 32 bytes: dd type, dd n, then three data words a, b, c.
@@ -79,7 +79,8 @@ CORE    equ 31  ; a brick asks the quiet brick for one of the sleeping cores, fo
 GPU     equ 32  ; the linux brick asks the graphics brick to try the chip (/dev/gpu was written):
                 ; n = 1. With n = 2 it asks for a program's batch to run: a = which context,
                 ; and the run's number in the high half; b = where the batch lies in the
-                ; program's graphics space; c = that space's top table (physical)
+                ; program's graphics space; c = that space's top table (physical).
+                ; With n = 3 it sets the speed to ask of the chip: a, in steps of 16.67 MHz
 GPUDONE equ 33  ; the graphics brick's answer: n = 0 the batch ran, 1 it did not, 2 the engine
                 ; stood still; a = as it was asked
 SOON    equ 34  ; the timer: a wait under 10 ms that a brick asked for (tick_want) is over, and

@@ -2,7 +2,7 @@
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.319-blue)
+![Version](https://img.shields.io/badge/version-0.0.320-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -141,7 +141,7 @@ gained, and what is still open.
 | `FRAME` | A network frame came in: `n` is the bytes, the first data word where it is (lent until the message has passed every brick) |
 | `WIRE`  | Send a network frame: `n` is the bytes, the first data word where it is (lent until `SENT`). With `n` 0 it asks the card's brick to say `SENT` again |
 | `SENT`  | The network card sent `n` of the lent frames; at start, it is there, takes `n` at once, and the first data word is its MAC address |
-| `GPU`   | The linux brick asks the gpu brick to try the chip (`/dev/gpu` was written), or to run a program's batch |
+| `GPU`   | The linux brick asks the gpu brick to try the chip (`/dev/gpu` was written), to run a program's batch, or to ask the chip for a speed |
 | `GPUDONE` | The gpu brick's answer: the batch ran, did not run, or the engine stood still |
 | `LINK`  | Between the linux brick, which has the sockets, and the tcpip brick, which has the connections: `n` says what changed, the first data word which one |
 | `POINTER` | Draw the mouse pointer on the picture: `n` is its bytes per row, the data words where it is (0 for none), where it goes, and its size |
