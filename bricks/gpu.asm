@@ -33,7 +33,7 @@ GP_PT     equ 31
 GP_VA     equ 0x100000          ; where that space shows the batch; the target follows it
 GP_CTX    equ 5                 ; the context's number: never 0, which the chip takes as none
 GP_TRIES  equ 100               ; TICKs the engine gets (about a second)
-GP_SPIN   equ 100               ; looks for a batch's end right after its start (some 0.2 ms): while
+GP_SPIN   equ 0                 ; looks for a batch's end right after its start (some 0.2 ms): while
                                 ; it looks, no program gets a system call done
 GP_SOON   equ 1                 ; then it looks every ms (SOON), and at each TICK
 GP_SPEED  equ 81                ; the speed asked of the chip from boot: 1350 MHz in steps of

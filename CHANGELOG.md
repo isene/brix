@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.330
+
+- On battery the screen dims to a tenth after 3 minutes with no key, pointer move,
+  finger or sound, and goes dark after 6. The first key or touch brings the level
+  back. `echo d180 360 > /dev/backlight` sets the two times in seconds; 0 is never.
+  A line like that in /etc/rc makes it last.
+- The gpu brick no longer looks for a batch's end right after its start. On the
+  Dell that gave 59.0 pictures a second at 11.54 W, against 57.7 at 13.05 W with
+  100 looks. `echo p100 > /dev/gpu` brings the looks back.
+
 ## 0.0.329
 
 - The base's PCI door reads every part of a card again. Since 0.0.326 it read each

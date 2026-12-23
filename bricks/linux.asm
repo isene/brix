@@ -344,6 +344,7 @@ lx_tick:                        ; wake the programs whose time has come
 .p1:    cmp rax, [lx_lnext]     ; and every 5 s, the load averages
         jb .pl
         call lx_lavg
+        call lx_dimchk
         mov rax, [lx_now]
 .pl:    mov rcx, [lx_anext]     ; and SIGALRM for each program whose alarm is due
         test rcx, rcx
@@ -454,7 +455,7 @@ lx_key:                         ; a typed key, for whoever reads the console
         mov dl, [rdi + 4]
         mov [lx_kb + rax], dl
         mov [lx_kb_tail], ecx
-        jmp lx_wake
+        jmp lx_inwake
 .line:  push rbx
         push r12
         push r13
@@ -511,7 +512,7 @@ lx_scan:
         xor ecx, ecx
         xor edx, edx
         call lx_kev
-        jmp lx_wake
+        jmp lx_inwake
 .ret:   ret
 
 ; A mouse move: input events for /dev/input/event0 too, as a Linux mouse makes them.
@@ -554,7 +555,7 @@ lx_mouse:
         call lx_kev
         pop r12
         pop rbx
-        jmp lx_wake
+        jmp lx_inwake
 .rel:   test edx, edx
         jz .r
         mov eax, 2              ; EV_REL
@@ -728,7 +729,7 @@ lx_touch:
         pop r13
         pop r12
         pop rbx
-        jmp lx_wake
+        jmp lx_inwake
 
 ; lx_tget: finger r12d of the touchpad report at rbx: eax = x, edx = y, ecx = its
 ; contact number + 1. Changes r8.
@@ -1169,6 +1170,94 @@ lx_nets:
         movzx ecx, byte [lx_woff]       ; b = 1: switched off, join nothing
         xor r8d, r8d
         jmp send
+
+; lx_inwake: a key, a pointer move or a finger came: the screen is in use, then lx_wake.
+lx_inwake:
+        call lx_used
+        jmp lx_wake
+
+; lx_used: someone uses the laptop now. A dimmed or dark screen gets its level back.
+; Keeps every register.
+lx_used:
+        push rax
+        mov rax, [lx_now]
+        mov [lx_inlast], rax
+        cmp byte [lx_dimst], 0
+        je .r
+        mov byte [lx_dimst], 0
+        push rcx
+        push rdx
+        push rsi
+        push rdi
+        push r8
+        push r9
+        push r10
+        push r11
+        mov edx, [lx_lsave]
+        xor esi, esi
+        mov edi, LIGHT
+        call send
+        pop r11
+        pop r10
+        pop r9
+        pop r8
+        pop rdi
+        pop rsi
+        pop rdx
+        pop rcx
+.r:     pop rax
+        ret
+
+; lx_dimchk: every 5 s. On battery, with no key, pointer move, finger or sound for
+; lx_dimms, the backlight goes to a tenth; after lx_darkms it goes dark. 0 means never.
+; The two times are 3 and 6 minutes until "dN M" (seconds) is written to /dev/backlight.
+lx_dimchk:
+        cmp byte [lx_dimset], 0
+        jne .go
+        mov dword [lx_dimms], 180000
+        mov dword [lx_darkms], 360000
+        mov byte [lx_dimset], 1
+.go:    cmp dword [lx_lfull], 0
+        je .r                   ; no brick drives a backlight
+        test byte [lx_bflag], 2
+        jnz .r                  ; a charger is in
+        mov rax, [lx_now]
+        sub rax, [lx_inlast]
+        mov ecx, [lx_darkms]
+        test ecx, ecx
+        jz .dim
+        cmp rax, rcx
+        jae .dark
+.dim:   mov ecx, [lx_dimms]
+        test ecx, ecx
+        jz .r
+        cmp rax, rcx
+        jb .r
+        cmp byte [lx_dimst], 0
+        jne .r
+        mov eax, [lx_lnow]
+        mov [lx_lsave], eax
+        mov byte [lx_dimst], 1
+        mov eax, [lx_lfull]
+        xor edx, edx
+        mov ecx, 10
+        div ecx
+        cmp eax, [lx_lsave]
+        jae .r                  ; it is that low already
+        mov edx, eax
+        jmp .set
+.dark:  cmp byte [lx_dimst], 2
+        je .r
+        cmp byte [lx_dimst], 0
+        jne .d2
+        mov eax, [lx_lnow]
+        mov [lx_lsave], eax
+.d2:    mov byte [lx_dimst], 2
+        xor edx, edx
+.set:   xor esi, esi
+        mov edi, LIGHT
+        jmp send
+.r:     ret
 
 ; lx_lightis: the screen chip's brick said the backlight's level and its full level.
 lx_lightis:
@@ -12344,7 +12433,33 @@ lx_hwio:
         je .nodev               ; no brick drives a backlight
         test r9d, r9d
         jz .lread
-        xor eax, eax
+        test rdx, rdx
+        jz .inval
+        cmp byte [rsi], 'd'     ; "d180 360": seconds until dim and until dark, 0 never
+        jne .lnum
+        mov ecx, 1
+        xor edi, edi            ; which of the two
+.ld0:   xor eax, eax
+.ld1:   cmp rcx, rdx
+        jae .ld2
+        movzx r8d, byte [rsi + rcx]
+        inc ecx
+        sub r8d, '0'
+        cmp r8d, 9
+        ja .ld2
+        cmp eax, 100000
+        ja .inval
+        lea eax, [rax + rax * 4]
+        lea eax, [r8 + rax * 2]
+        jmp .ld1
+.ld2:   imul eax, eax, 1000
+        mov [lx_dimms + rdi * 4], eax
+        inc edi
+        cmp edi, 2
+        jb .ld0
+        mov byte [lx_dimset], 1
+        jmp .did
+.lnum:  xor eax, eax
         xor ecx, ecx
         xor edi, edi            ; digits read
 .l:     cmp rcx, rdx
@@ -17102,6 +17217,8 @@ sd_queue:
         call phys
         mov rdx, rax            ; a = where it is
         mov esi, ecx            ; n = its bytes
+        mov rax, [lx_now]       ; sound plays: the screen stays lit (a video)
+        mov [lx_inlast], rax
         mov edi, SOUND
         jmp send
 .r:     ret
@@ -21069,6 +21186,13 @@ lx_hwlock:      resb 1          ; 1: a ciphered files' place was found, so the h
                 alignb 4        ; files need its passphrase (P_HW)
 lx_lnow:        resd 1          ; the backlight's level, and full: 0 with no brick for it
 lx_lfull:       resd 1
+lx_dimms:       resd 1          ; ms with nobody at the laptop until the screen dims,
+lx_darkms:      resd 1          ; and until it goes dark (kept together: "dN M")
+lx_lsave:       resd 1          ; the level from before it dimmed
+lx_inlast:      resq 1          ; the last key, pointer move, finger or sound (ms)
+lx_dimst:       resb 1          ; 0 lit, 1 dimmed, 2 dark
+lx_dimset:      resb 1          ; 1: the two times are set
+                alignb 4
 lx_wsig:        resb 1          ; the wifi network's signal (-dBm), 0 when not known
 lx_wany:        resb 1          ; poll looked at a file that is not a channel
                 alignb 8
