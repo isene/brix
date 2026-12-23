@@ -991,7 +991,7 @@ has "gpu: no Intel graphics chip this brick knows" \
 # a program's own batch: objects, an address space, a queue and a sync object through
 # the calls Mesa makes. With no chip the gpu brick reads the batch itself, through the
 # page tables the linux brick built. 40 runs: what a program made goes back at its end
-type_line "echo s135 > /dev/gpu; gputest"
+type_line "echo s135 > /dev/gpu; echo p25 > /dev/gpu; echo c > /dev/gpu; gputest"
 has "gputest: the driver is xe, the chip is 00001234" \
     && ok "a program learns the driver's name and what the chip is like, as Mesa asks" \
     || bad "a program learns the driver's name and what the chip is like, as Mesa asks"

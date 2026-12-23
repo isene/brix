@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.325
+
+On the Dell, 0.0.324 drew 58.8 pictures a second at 13.15 W. The gpu brick took 14.8
+of the 60 seconds, most of it looking for a batch's end right after its start.
+
+- For one measuring run: `echo p25 > /dev/gpu` sets how many times the gpu brick
+  looks for a batch's end right after its start (100 from boot, `p0` for none), and
+  `echo c > /dev/gpu` puts its counts in the log without running the brick's test.
+  A boot is as before.
+
 ## 0.0.324
 
 On the Dell, 0.0.323 with frame 0.1.68 drew 57.3 pictures a second (48.1 before), at

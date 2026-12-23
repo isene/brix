@@ -74,6 +74,7 @@ gp_start:
         jne .out
         mov byte [gp_found], 1
         mov dword [gp_fask], GP_SPEED
+        mov dword [gp_spin], GP_SPIN
 .out:   pop rbx
         ret
 
@@ -85,7 +86,13 @@ gp_ask: cmp dword [rdi + 4], 2
         mov eax, [rdi + 8]
         mov [gp_fask], eax
         ret
-.try:
+.try:   cmp dword [rdi + 4], 4  ; n = 4: how many looks for a batch's end right after
+        jne .cnt                ; its start (a; 0: none, the ms looks find it)
+        mov eax, [rdi + 8]
+        mov [gp_spin], eax
+        ret
+.cnt:   cmp dword [rdi + 4], 5  ; n = 5: the counts line in the log
+        je gp_stat
         cmp dword [rdi + 4], 1
         jne gp_r
 ; gp_run: /dev/gpu was written. Wake the chip, build the pages, name them in the chip's
@@ -597,12 +604,15 @@ gp_submit:
         ; Most batches end within a millisecond, and the timer's TICK is 10 ms away:
         ; look for the end right here for a short while first. A long batch is left
         ; to the TICKs, as before.
-        mov ebx, GP_SPIN
+        mov ebx, [gp_spin]
+        test ebx, ebx
+        jz .slow
 .spin:  in al, 0x80             ; about a microsecond
         call gp_ended
         je .fast
         dec ebx
         jnz .spin
+.slow:
         mov byte [gp_wait], GP_TRIES
         mov byte [gp_cool], 0
         mov eax, GP_SOON
@@ -970,6 +980,7 @@ gp_cur:    resq 3               ; the batch that runs: GPU's a, b and c
 gp_nfast:  resd 1               ; programs' batches seen ended right after the start,
 gp_fnow:   resd 1               ; the chip's speed at the last batch's end, and the most
 gp_fmax:   resd 1
+gp_spin:   resd 1               ; looks for a batch's end right after its start
 gp_fask:   resd 1               ; the speed to ask of the chip at each batch's start, 0: none
 gp_nsoon:  resd 1               ; within ms after that (SOON)
 gp_ntick:  resd 1               ; and at a TICK

@@ -12175,9 +12175,16 @@ lx_hwio:
         jz .inval               ; which says in the log how it went
         test rdx, rdx
         jz .inval
-        cmp byte [rsi], 's'     ; "s135": ask the chip for that speed, in steps of
-        jne .gtry               ; 16.67 MHz, from the next batch on ("s0": ask no more)
-        push rdx
+        mov r8d, 3              ; "s135": ask the chip for that speed, in steps of
+        cmp byte [rsi], 's'     ; 16.67 MHz, from the next batch on ("s0": ask no more)
+        je .gnum
+        mov r8d, 4              ; "p25": look that many times for a batch's end right
+        cmp byte [rsi], 'p'     ; after its start; "c": say the counts in the log
+        je .gnum
+        mov r8d, 5
+        cmp byte [rsi], 'c'
+        jne .gtry
+.gnum:  push rdx
         xor eax, eax
         mov ecx, 1
 .gsd:   cmp rcx, rdx
@@ -12194,7 +12201,7 @@ lx_hwio:
         mov eax, 0x1FF
 .gss:   mov edx, eax
         mov edi, GPU
-        mov esi, 3
+        mov esi, r8d
         call send
         pop rdx
         jmp .did
