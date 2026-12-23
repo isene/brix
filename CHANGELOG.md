@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.318
+
+- `script` (util-linux) never ended after its program had: it stayed asleep, the
+  child ended but not asked about. A signalfd's read gave 128 bytes with only the
+  signal's number. It now names the child, says that it ended by itself or by a
+  signal, and with what. script acts only on a record that says "ended".
+  `make test` checks the record (chld's sixth letter); Linux gives the same.
+- roam 0.1.12: on no network, `r` asks the wifi brick for a new scan. Before, a
+  network that came up after boot was found only by a reboot. Not tested on the air.
+
+Idle cost: none.
+
 ## 0.0.317
 
 Three waits that a measuring run on the Dell showed, while a page scrolled in gaze

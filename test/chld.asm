@@ -2,10 +2,12 @@
 ; is blocked, with a handler set, and a child ends; ppoll lets SIGCHLD in with the mask
 ; it is given. ppoll must end with EINTR, the handler must have run, SIGCHLD must be
 ; blocked again after, and wait4 must give the child's exit code. It prints "chld: "
-; and one letter a check, y when right and n when not; the right answer is "chld: yyyyy".
+; and one letter a check, y when right and n when not; the right answer is "chld: yyyyyy".
 ; The fifth letter: with SIGCHLD still blocked here, a second thread lets it in, and a
 ; second child ends. The handler must run in that thread, as Bun (Claude Code) needs
 ; to learn that a command has ended.
+; The sixth letter: a signalfd's read names a third child, says that it ended by
+; itself and with what, as util-linux's script needs before it ends.
 ; Build: nasm -f elf64 chld.asm -o chld.o && ld chld.o -o chld
 default rel
 section .text
@@ -91,6 +93,54 @@ _start:
         syscall
         cmp byte [ran], 1               ; the handler ran, in the thread
         call put
+        mov eax, 61                     ; wait4(-1): the second child is asked about
+        mov edi, -1
+        xor esi, esi
+        xor edx, edx
+        xor r10d, r10d
+        syscall
+        mov eax, 14                     ; SIGCHLD blocked again, for a signalfd
+        xor edi, edi
+        lea rsi, [chld]
+        xor edx, edx
+        mov r10d, 8
+        syscall
+        mov eax, 289                    ; signalfd4(-1, {SIGCHLD}, 8, 0)
+        mov edi, -1
+        lea rsi, [chld]
+        mov edx, 8
+        xor r10d, r10d
+        syscall
+        mov r13d, eax
+        mov eax, 57                     ; a third child ends with 5
+        syscall
+        test eax, eax
+        jnz .p3
+        mov eax, 60
+        mov edi, 5
+        syscall
+.p3:    mov ebx, eax
+        mov r12d, 2                     ; an older SIGCHLD may still wait: two reads at most
+.r6:    xor eax, eax                    ; read: 128 bytes that name the child, say that
+        mov edi, r13d                   ; it ended by itself (code 1) and with what
+        lea rsi, [info]
+        mov edx, 128
+        syscall
+        cmp eax, 128
+        jne .n6
+        cmp [info + 12], ebx
+        je .g6
+        dec r12d
+        jnz .r6
+.g6:
+        cmp dword [info], 17
+        jne .n6
+        cmp dword [info + 8], 1
+        jne .n6
+        cmp [info + 12], ebx
+        jne .n6
+        cmp dword [info + 40], 5
+.n6:    call put
         mov byte [r15], 10
         lea rdx, [r15 + 1]
         lea rsi, [msg]
@@ -134,7 +184,7 @@ put:    mov cl, 'y'                     ; the next letter: y when ZF is set
         ret
 
 section .data
-msg:    db "chld: nnnnn", 10
+msg:    db "chld: nnnnnn", 10
 act:    dq handler, 0x04000000, restorer, 0     ; SA_RESTORER, no signal blocked
 chld:   dq 1 << 16                      ; SIGCHLD
 none:   dq 0
@@ -146,4 +196,5 @@ section .bss
 ran:    resb 1
 old:    resq 1
 status: resd 1
+info:   resb 128
 stack:  resb 4096

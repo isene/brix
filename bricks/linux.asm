@@ -14065,7 +14065,31 @@ lx_sigread:                     ; signalfd: a SIGCHLD, as 128 bytes
         xor eax, eax
         rep stosq
         mov dword [r12], 17
-        mov eax, 128
+        mov dword [r12 + 8], 1  ; ssi_code: it ended by itself (script asks for this)
+        mov rdx, [lx_cur]
+        mov edx, [rdx + P_TGID]
+        lea rax, [lx_procs]
+        mov rcx, [lx_pend]
+.c:     cmp dword [rax + P_STATE], ENDED
+        jne .cn
+        cmp [rax + P_PPID], edx
+        je .ch
+.cn:    add rax, P_SIZE
+        cmp rax, rcx
+        jb .c
+        jmp .ok
+.ch:    mov ecx, [rax + P_PID]  ; which child, and how it ended
+        mov [r12 + 12], ecx
+        mov ecx, [rax + P_STATUS]
+        test cl, 0x7F
+        jz .ex
+        mov dword [r12 + 8], 2  ; a signal ended it
+        and ecx, 0x7F
+        jmp .st
+.ex:    shr ecx, 8
+        and ecx, 0xFF
+.st:    mov [r12 + 40], ecx
+.ok:    mov eax, 128
 .out:   pop r12
         pop rbx
         ret
