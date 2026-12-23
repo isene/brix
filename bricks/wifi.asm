@@ -2012,23 +2012,13 @@ wf_assoc:
 ; tell the firmware (MAC_CONFIG_CMD: joined, that number, group frames only). An open
 ; network ends here; with WPA2, make our nonce for the key messages.
 wf_assoced:
-        mov byte [wf_m1], 0             ; a new join: no message 1 yet
         cmp byte [wf_aprsn], 0
         je .say
         lea rdi, [wf_snon]              ; 32 bytes from the CPU's random numbers
         mov ecx, 4
-        mov edx, 1000                   ; tries, so a CPU that gives none stops nothing
 .rnd:   rdrand rax
-        jc .got
-        dec edx
-        jnz .rnd                        ; none ready yet
-        rdtsc                           ; none at all: the clock's count, mixed
-        shl rdx, 32
-        or rax, rdx
-        imul rax, rax, 0x5851F42D
-        xor edx, edx
-        inc edx
-.got:   stosq
+        jnc .rnd                        ; none ready yet
+        stosq
         dec ecx
         jnz .rnd
 .say:   lea rsi, [wf_joined]
@@ -2108,7 +2098,6 @@ wf_eapol:
         mov ecx, 16
         lea rdi, [wf_kck]
         call wpa_hkey
-        mov byte [wf_m1], 1
         lea rdi, [wf_rsnx]              ; message 2 carries the RSN element the join sent
         lea rsi, [wf_rsn]
         mov ecx, wf_rsn_n
@@ -2120,21 +2109,7 @@ wf_eapol:
         mov ecx, wf_rsn_n
         lea rdx, [wf_snon]
         jmp wf_eapo
-.m3:    cmp byte [wf_m1], 0             ; only after a message 1: without it the key
-        je .r                           ; that signs is all zeros, and the check that the
-        mov r9, rax                     ; network knows the password proved nothing
-        push rsi
-        push rdi
-        push rcx                        ; the message's length, for wf_gkey
-        add rsi, 17                     ; and with message 1's nonce
-        lea rdi, [wf_anon]
-        mov ecx, 32
-        cld
-        repe cmpsb
-        pop rcx
-        pop rdi
-        pop rsi
-        jne .r
+.m3:    mov r9, rax
         and edx, 0x1040                 ; it puts keys in, and its key data is wrapped
         cmp edx, 0x1040
         jne .r
@@ -2864,11 +2839,8 @@ wf_in:  mov al, [rdi]
         mov edi, FRAME
         xor ecx, ecx
         xor r8d, r8d
-        call send
-        test eax, eax
-        jz .r
-        dec dword [wf_lent]             ; refused on a full queue: no FRAME comes back,
-.r:     ret                             ; so it does not count as lent
+        jmp send
+.r:     ret
 .key:   test byte [rdi + 4], 1          ; only one to this card alone, ciphered
         jnz .r
         test byte [rdi + 1], 0x40
@@ -3626,8 +3598,6 @@ wf_bac:         resb 16                 ; the command that starts a session of b
 wf_bat:         resb 4                  ; the network's ask: its talk's number, and its time
 wf_bap:         resw 1                  ; and what it asked for
 wf_ethw:        resd 1                  ; the next place in wf_eth
-wf_m1:          resb 1                  ; 1: a message 1 came in this join
-                alignb 4
 wf_lent:        resd 1                  ; frames lent and not yet read
 wf_isup:        resb 1                  ; 1: this brick told linux it has a card
 wf_seq:         resd 1                  ; the next frame's sequence number, times 16

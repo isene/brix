@@ -1655,7 +1655,8 @@ log_add:
 ; pci: eax = PCI setting ecx (a dword) of slot ebx on bus 0. dx = the data port.
 b_pci:  mov eax, ebx
         shl eax, 11
-        movzx edx, cl           ; the setting is one byte: more would name another card
+        mov edx, ecx            ; the setting, with the card's part (0 to 7) times 256
+        and edx, 0x7FF          ; above it: more would name another slot
         or eax, edx
         bts eax, 31
         mov edx, 0xCF8
@@ -1723,8 +1724,8 @@ b_pci_own:
 ; pci_put: write ax to PCI setting ecx of slot ebx, if the card is the running brick's
 ; own; else nothing is written. Changes edx.
 b_pci_put:
-        cmp ecx, 0xFF           ; a setting past the card's 256 would name another card
-        ja .r
+        cmp ecx, 0x7FF          ; a setting and a part (0 to 7) times 256: more would
+        ja .r                   ; name another slot
         push rax
         call own_has
         pop rax

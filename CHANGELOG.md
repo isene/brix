@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.329
+
+- The base's PCI door reads every part of a card again. Since 0.0.326 it read each
+  part as part 0, so on the Dell the wifi brick found no card, the touchpad stopped,
+  and chips stayed awake: no wifi and 4 to 11 W.
+- wifi: 0.0.328's changes to the key messages, the lent count and the random
+  numbers are out until a boot on the Dell has shown wifi works. The check of a
+  network name's length stays.
+
 ## 0.0.328
 
 Fixes from the second review round, which read 0.0.327.
