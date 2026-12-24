@@ -113,7 +113,7 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 | hostile | 77 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
 
-The base and the bricks come to 46,161 lines of assembly. The linux brick is
+The base and the bricks come to 46,174 lines of assembly. The linux brick is
 46% of them.
 
 ### A key press, step by step
