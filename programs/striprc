@@ -8,7 +8,7 @@ segment ws       #cccccc @workspaces  0
 segment wintitle +8 #cccccc @wintitle:25  0
 segment time     +16 #eeeeee @clock          60
 segment moon     #a5a5f3 /bin/bits-moonphase 1900
-segment cpu      #aaaaaa /bin/bits-cpu 4
+segment cpu      #aaaaaa /bin/bits-cpu 10
 segment mem      #aaaaaa /bin/bits-mem 10
 segment disk     #555555 /bin/bits-disk /home 60
 segment net      #cccccc /bin/cat /dev/wifi 30

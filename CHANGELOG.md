@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.344 - The bar's CPU reading every 10 s, and a knob for the energy setting
+
+- The bar reads the CPU's load every 10 s, as on Linux, where it read every 4 s. Each
+  reading drew the bar again, which ends the panel's rest.
+- A trial: `echo e192 > /dev/cores` sets the CPU's energy setting on every core (0 speed
+  first, 255 saving first, 128 at start). The first core takes it at once, each other
+  core when it next takes a thread. Nothing is written until that write.
+- Test: the number is taken or refused; the core checks run with it set.
+- Cost at rest: none. One compare each time another core takes a thread.
+
 ## 0.0.343 - The map on the boot disk is named brixmap
 
 - The base reads `\brixmap` and `\brixstore` from the boot disk. A boot disk written

@@ -1685,6 +1685,7 @@ WK_APIC  equ WK_APICB + 8       ; dd: and that APIC's number, for the interrupt
 WK_HINT  equ WK_APICB + 12      ; dd: what its MWAIT is told
 WK_LIVE  equ WK_APICB + 16      ; db: 0 not there yet, 1 it takes threads, 3 it broke
 WK_KIND  equ WK_APICB + 17      ; db: its sort (lx_kind), 0 where all cores are one sort
+WK_EPP   equ WK_APICB + 20      ; dd: the energy setting it last took (lx_epp), 0 for none
 WK_SINCE equ WK_APICB + 32      ; dq: when its thread went there (lx_now's ms)
 WK_LONG  equ 200                ; ms on a core with no system call: a small core suits it
 WK_CUTS  equ 20                 ; and as many ticks at 10 ms, for one that runs here
@@ -2180,6 +2181,7 @@ lx_wkinit:
         sub rax, rbx
         add rax, [img_phys]
         mov [r12 + WK_CR3], rax
+        mov dword [r12 + WK_EPP], 0
         lea rsi, [gdt]
         lea rdi, [r12 + WK_GDT]
         mov ecx, 7
@@ -2336,7 +2338,13 @@ wk_idle:
         xor ecx, ecx
         mwait
         jmp .s
-.run:   mov rax, [rdi + P_PD]   ; as lx_use, in this core's own table
+.run:   mov eax, [lx_epp]       ; the energy setting changed since this core last looked
+        cmp eax, [r14 + WK_EPP]
+        je .same
+        mov [r14 + WK_EPP], eax
+        dec eax
+        call lx_eppset          ; keeps rdi and r14
+.same:  mov rax, [rdi + P_PD]   ; as lx_use, in this core's own table
         lea rcx, [image]
         sub rax, rcx
         add rax, [img_phys]
@@ -2368,6 +2376,24 @@ wk_idle:
         pop rax
         add rsp, 16
         iretq
+
+; lx_eppset: al = the energy setting (0 speed first, 255 saving first) for the core this
+; runs on. A core that picks no speed by itself (QEMU's) is left alone. Keeps rdi, r14.
+lx_eppset:
+        push rbx
+        mov r8d, eax
+        mov eax, 6
+        cpuid
+        bt eax, 7               ; the CPU picks its own speed (HWP)
+        jnc .r
+        mov ecx, 0x774
+        rdmsr
+        and eax, 0x00FFFFFF
+        shl r8d, 24
+        or eax, r8d
+        wrmsr
+.r:     pop rbx
+        ret
 
 ; wk_dead: r14 = a core that cannot go on (no MWAIT, or a fault in this code): it
 ; halts, and lx_wkh1 finds out.
@@ -12600,6 +12626,8 @@ lx_hwio:
         jz .cread               ; threads the tick cuts, 0 brings the one there home
         test rdx, rdx           ; and keeps all on this core. A read: that 0 or 1, the
         jz .inval               ; second core (0 not started, 1 there, 3 broken), and
+        cmp byte [rsi], 'e'     ; "e192": a trial, the CPU's energy setting on every core
+        je .cepp                ; (0 speed first, 255 saving first, 128 at start)
         movzx eax, byte [rsi]   ; how many times a thread went to it
         sub eax, '0'
         cmp eax, 2              ; (2: as 1, and each thread on the sort of core that suits it)
@@ -12621,6 +12649,31 @@ lx_hwio:
         mov byte [wk_done], 0
         mov byte [wk_ex], 0
         mov byte [wk_try], 0
+        jmp .did
+.cepp:  xor eax, eax
+        mov r10d, 1
+.ce1:   cmp r10, rdx
+        jae .ce2
+        movzx r8d, byte [rsi + r10]
+        sub r8d, '0'
+        cmp r8d, 9
+        ja .ce2
+        inc r10d
+        lea eax, [rax + rax * 4]
+        lea eax, [r8 + rax * 2]
+        cmp eax, 255
+        ja .inval
+        jmp .ce1
+.ce2:   cmp r10d, 1
+        je .inval               ; no digit
+        inc eax
+        mov [lx_epp], eax       ; the other cores see it when they next take a thread
+        dec eax
+        push rcx
+        push rdx
+        call lx_eppset
+        pop rdx
+        pop rcx
         jmp .did
 .cread: push rsi
         push rdx
@@ -21107,6 +21160,7 @@ lx_rpend:       resb 1          ; a RESUME is on its way
 lx_inev:        resb 1          ; an input event came since the last round
 lx_cut:         resb 1          ; a program ran through a tick in this round
 lx_cores:       resb 1          ; /dev/cores: 1 = a second core may run programs
+lx_epp:         resd 1          ; "eN" to /dev/cores: N + 1, 0 while nobody wrote one
 wk_try:         resb 1          ; lx_wkmore: how often the core asked for now did not come
 wk_ex:          resb 1          ; bit 0: no more cores of this core's sort come, bit 1: of the other
 wk_stay:        resb 1          ; lx_wkone: 1 = it left every thread where it is
