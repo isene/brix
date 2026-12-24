@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.337
+
+- A trial, off unless asked for: the panel itself goes off while the screen is dark.
+  With the backlight at 0 the panel still shows a black picture, and that is the
+  0.5 W between SlopOS dark (1.52 W) and Linux with its screen off (0.97 W).
+- `echo p1 > /dev/backlight`: at the dark step the panel is told to sleep. `p2`: its
+  power is cut as well. `p0`: neither, as at start. A key, a touch or a new level
+  brings the panel back: the chip trains the link again by ending self refresh, and
+  the log says whether the panel's link locked.
+- Not tested: QEMU has no such panel. The first run on the Dell is the test, and a
+  screen that stays dark needs the power button.
+- Cost at rest: none while the trial is off.
+
 ## 0.0.336
 
 - bare 0.2.63. After Up, Home and Delete to an empty line, the next Up loaded the

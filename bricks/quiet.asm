@@ -353,18 +353,292 @@ qt_light:
 .r:     ret
 
 ; qt_lset: a LIGHT message with n = 0: set the backlight to a, then say what it is.
+; With n = 2, a is the panel trial: 0 none, 1 the panel sleeps while the backlight is at
+; 0, 2 its power is cut then (qt_pgo, qt_pon).
 qt_lset:
-        cmp dword [rdi + 4], 0
-        jne .r                  ; this brick's own answer
+        mov eax, [rdi + 4]
+        cmp eax, 2
+        je .trial
+        test eax, eax
+        jnz .r                  ; this brick's own answer
         mov rsi, [qt_mmio]
         test rsi, rsi
         jz .r
         mov eax, [rdi + 8]
         cmp eax, [rsi + QT_BLMAX]
         ja .r
-        mov [rsi + QT_BLNOW], eax
+        test eax, eax
+        jz .zero
+        cmp byte [qt_poff], 0
+        je .set
+        push rax
+        call qt_pon
+        pop rax
+.set:   mov [rsi + QT_BLNOW], eax
         jmp qt_lsay
+.zero:  mov [rsi + QT_BLNOW], eax
+        cmp byte [qt_ptry], 0
+        je qt_lsay
+        cmp byte [qt_poff], 0
+        jne qt_lsay
+        call qt_pgo
+        jmp qt_lsay
+.trial: mov eax, [rdi + 8]
+        cmp eax, 2
+        ja .r
+        mov [qt_ptry], al
 .r:     ret
+
+; ---- A trial: the panel off while the screen is dark ----
+; With the backlight at 0 the panel still runs: it keeps and shows a black picture.
+; qt_pgo stops that, qt_pon brings it back. Both lean on self refresh (qt_psr): while
+; the panel shows its own copy the chip sends nothing, and when self refresh ends the
+; chip trains the link by itself. So the panel goes off while the chip sends nothing,
+; and comes back by ending self refresh. Trial 1 tells the panel to sleep (DPCD 0x600 =
+; 2). Trial 2 cuts its power as well (the panel power sequencer). Facts from i915, no
+; code. Each step that fails says so and leaves the rest alone. Both block the brick
+; while they wait, up to about 2 s; a trial may.
+QT_PSRS equ 0x60840             ; self refresh status: its state in bits 29 to 31
+QT_PPS  equ 0xC7200             ; panel power: status (bit 31 on, 28-29 moving, 27 cycle wait)
+QT_PPC  equ 0xC7204             ; and control (bit 0 power, 1 off at reset, 2 backlight, 3 VDD)
+QT_DPLS equ 0xC2020             ; bit 29 held while the panel's power comes on (a workaround)
+
+; qt_rd1: eax = a DPCD address. al = the byte there. CF if the panel gave none.
+qt_rd1: shl eax, 8
+        or eax, 0x90000000
+        xor edx, edx
+        mov ecx, 4
+        call qt_aux
+        jc .r
+        shr eax, 16
+        and eax, 0xFF           ; (and clears CF)
+.r:     ret
+
+; qt_wr1: eax = a DPCD address, dl = the byte to write there. CF if the panel refused.
+qt_wr1: shl eax, 8
+        or eax, 0x80000000
+        shl edx, 24
+        mov ecx, 5
+        jmp qt_aux
+
+; qt_psrwait: wait up to ebx ms until the chip sends nothing (self refresh state 2 or
+; 3). CF if it did not get there. Changes rax rbx rcx.
+qt_psrwait:
+.w:     mov eax, [rsi + QT_PSRS]
+        shr eax, 29
+        sub eax, 2
+        cmp eax, 1
+        jbe .r
+        mov ecx, 1
+        call qt_ms
+        dec ebx
+        jnz .w
+        stc
+        ret
+.r:     clc
+        ret
+
+; qt_pline: print the line at rdx, ecx bytes. Keeps rsi and r8.
+qt_pline:
+        push rsi
+        push r8
+        mov rsi, rdx
+        mov edx, ecx
+        call print
+        pop r8
+        pop rsi
+        ret
+
+; qt_pgo: the backlight went to 0 and the trial is on: panel off. rsi = the registers.
+qt_pgo: cmp byte [qt_pcan], 0
+        je .r                   ; no self refresh here: nothing to lean on
+        push rbx
+        mov eax, [rsi + QT_DCEN]
+        mov [qt_pdc], eax
+        mov dword [rsi + QT_DCEN], 0    ; the AUX channel needs the chip awake
+        mov ecx, 3
+        call qt_ms
+        mov eax, [rsi + QT_PSRC]
+        test eax, eax
+        jns .no
+        mov ebx, 400
+        call qt_psrwait
+        jc .no
+        mov eax, 0x600
+        mov dl, 2               ; sleep (D3)
+        call qt_wr1
+        jc .no
+        cmp byte [qt_ptry], 2
+        jne .slept
+        mov ebx, 400            ; the message may have ended self refresh: wait again
+        call qt_psrwait
+        jc .slept
+        mov eax, [rsi + QT_PPC]
+        mov [qt_ppc], eax
+        and eax, ~0xF
+        mov [rsi + QT_PPC], eax
+        mov ebx, 1500
+.woff:  test dword [rsi + QT_PPS], (1 << 31) | (3 << 28)
+        jz .cut
+        mov ecx, 1
+        call qt_ms
+        dec ebx
+        jnz .woff
+.cut:   mov byte [qt_poff], 2
+        lea rdx, [qt_pm2]
+        mov ecx, qt_pm2_n
+        jmp .say
+.slept: mov byte [qt_poff], 1
+        lea rdx, [qt_pm1]
+        mov ecx, qt_pm1_n
+        jmp .say
+.no:    lea rdx, [qt_pm0]
+        mov ecx, qt_pm0_n
+.say:   call qt_pline
+        mov eax, [qt_pdc]
+        mov [rsi + QT_DCEN], eax
+        pop rbx
+.r:     ret
+
+; qt_pon: the backlight leaves 0 and the panel is off: bring it back. Power first (trial
+; 2), then wake it and give it the link's speed and lanes again, then end self refresh
+; so the chip trains the link, and read from the panel whether it locked. Up to three
+; tries. Then self refresh on again. rsi = the registers; keeps rsi.
+qt_pon: push rbx
+        push r12
+        mov eax, [rsi + QT_DCEN]
+        mov [qt_pdc], eax
+        mov dword [rsi + QT_DCEN], 0
+        mov ecx, 3
+        call qt_ms
+        cmp byte [qt_poff], 2
+        jne .wake
+        or dword [rsi + QT_DPLS], 1 << 29
+        mov ebx, 1500           ; the wait between off and on, kept by the chip
+.wcyc:  mov eax, [rsi + QT_PPS]
+        test eax, (1 << 27) | 0xF
+        jz .pwr
+        mov ecx, 1
+        call qt_ms
+        dec ebx
+        jnz .wcyc
+.pwr:   mov eax, [qt_ppc]
+        and eax, ~4             ; power, the backlight's switch comes last
+        or eax, 1
+        mov [rsi + QT_PPC], eax
+        mov ebx, 3000
+.won:   mov eax, [rsi + QT_PPS]
+        and eax, (1 << 31) | (3 << 28) | 0xF
+        cmp eax, (1 << 31) | 8
+        je .isup
+        mov ecx, 1
+        call qt_ms
+        dec ebx
+        jnz .won
+.isup:  and dword [rsi + QT_DPLS], ~(1 << 29)
+.wake:  mov ebx, 60             ; awake (D0): a panel just powered answers late
+.d0:    mov eax, 0x600
+        mov dl, 1
+        call qt_wr1
+        jnc .cfg
+        mov ecx, 10
+        call qt_ms
+        dec ebx
+        jnz .d0
+.cfg:   mov ecx, 2
+        call qt_ms
+        cmp byte [qt_poff], 2
+        jne .train
+        mov eax, 0x80010701     ; 0x107 and 0x108: spread and coding, as they were
+        movzx edx, word [qt_dp107]
+        xchg dl, dh
+        shl edx, 16
+        mov ecx, 6
+        call qt_aux
+        cmp byte [qt_dp100], 0
+        je .tab
+        mov eax, 0x80010001     ; 0x100 and 0x101: speed and lanes
+        movzx edx, word [qt_dp100]
+        xchg dl, dh
+        shl edx, 16
+        mov ecx, 6
+        call qt_aux
+        jmp .train
+.tab:   mov eax, 0x101          ; a panel with a table of speeds: lanes, then which speed
+        mov dl, [qt_dp100 + 1]
+        call qt_wr1
+        mov eax, 0x115
+        mov dl, [qt_dp115]
+        call qt_wr1
+.train: mov r12d, 3
+.try:   mov ebx, 400            ; the chip must send nothing, so that ending it trains
+        call qt_psrwait
+        and dword [rsi + QT_PSRC], ~(1 << 31)
+        mov ebx, 2000
+.widle: mov eax, [rsi + QT_PSRS]
+        shr eax, 29
+        jz .idle
+        mov ecx, 1
+        call qt_ms
+        dec ebx
+        jnz .widle
+.idle:  mov ecx, 30
+        call qt_ms
+        mov eax, 0x90020202     ; 0x202 to 0x204: what the panel says of the link
+        xor edx, edx
+        mov ecx, 4
+        call qt_aux
+        jc .bad
+        mov [qt_plink], eax
+        mov edx, eax
+        shr edx, 16
+        and edx, 7
+        cmp edx, 7              ; lane 0: clock, equaliser and symbols locked
+        jne .bad
+        test eax, 1
+        jz .bad                 ; the lanes are not lined up
+        lea rdx, [qt_pm3]
+        mov ecx, qt_pm3_n
+        call qt_pline
+        jmp .arm
+.bad:   call qt_psr             ; self refresh on again, for one more try
+        dec r12d
+        jnz .try
+        lea rdi, [qt_line]
+        push rsi
+        lea rsi, [qt_pm4]
+        call qt_cat
+        pop rsi
+        mov eax, [qt_plink]
+        mov ecx, 8
+        call qt_hex
+        mov al, 10
+        stosb
+        lea rdx, [qt_line]
+        mov rcx, rdi
+        sub rcx, rdx
+        call qt_pline
+        jmp .lit
+.arm:   call qt_psr
+.lit:   cmp byte [qt_poff], 2
+        jne .out
+        mov eax, [qt_ppc]
+        mov [rsi + QT_PPC], eax ; the backlight's switch as it was
+.out:   mov byte [qt_poff], 0
+        mov eax, [qt_pdc]
+        mov [rsi + QT_DCEN], eax
+        pop r12
+        pop rbx
+        ret
+qt_pm0: db "quiet: the panel stays on: the chip did not stop sending, or the panel did not answer", 10
+qt_pm0_n equ $ - qt_pm0
+qt_pm1: db "quiet: the panel sleeps", 10
+qt_pm1_n equ $ - qt_pm1
+qt_pm2: db "quiet: the panel's power is cut", 10
+qt_pm2_n equ $ - qt_pm2
+qt_pm3: db "quiet: the panel is back and its link locked", 10
+qt_pm3_n equ $ - qt_pm3
+qt_pm4: db "quiet: the panel's link did not lock, it says 0x", 0
 
 ; qt_lsay: say the backlight's level and its full level. Keeps rsi and r8.
 qt_lsay:
@@ -419,7 +693,30 @@ qt_psr: mov eax, [rsi + QT_TRANS]
         mov ecx, 5
         call qt_aux
         jc .r
-        mov dword [rsi + QT_PSRM], 0x16000000
+        cmp byte [qt_pcan], 0
+        jne .on                 ; qt_pon's call: the link's settings are kept already
+        mov eax, 0x90010001     ; 0x100 and 0x101: the link's speed and lanes, kept for
+        xor edx, edx            ; qt_pon
+        mov ecx, 4
+        call qt_aux
+        jc .on
+        shr eax, 8
+        xchg al, ah
+        mov [qt_dp100], ax
+        mov eax, 0x90010701     ; 0x107 and 0x108
+        xor edx, edx
+        mov ecx, 4
+        call qt_aux
+        jc .on
+        shr eax, 8
+        xchg al, ah
+        mov [qt_dp107], ax
+        mov eax, 0x115
+        call qt_rd1
+        jc .on
+        mov [qt_dp115], al
+        mov byte [qt_pcan], 1
+.on:    mov dword [rsi + QT_PSRM], 0x16000000
         mov eax, [rsi + QT_PSRC]
         and eax, 1 << 29
         or eax, 0x81F006E6
@@ -1974,6 +2271,15 @@ qt_nvi: resd 1                  ; the NVIDIA card's place in qt_list, plus 1, or
 qt_rc6w: resd 1                 ; TICKs until the RC6 counter is read again
 qt_rc6a: resd 1                 ; the counter when RC6 was turned on
 qt_mmio: resq 1                 ; the Intel card's registers, through PHYS
+qt_ptry: resb 1                 ; the panel trial: 0 none, 1 sleep, 2 power cut (LIGHT n = 2)
+qt_poff: resb 1                 ; the panel is off now: 0 no, 1 asleep, 2 without power
+qt_pcan: resb 1                 ; self refresh is on and the link's settings are kept
+qt_dp115: resb 1                ; DPCD 0x115 as the firmware left it
+qt_dp100: resb 2                ; DPCD 0x100 and 0x101
+qt_dp107: resb 2                ; DPCD 0x107 and 0x108
+qt_pdc: resd 1                  ; the screen's sleep states, while qt_pgo and qt_pon work
+qt_ppc: resd 1                  ; the panel power control, before its power was cut
+qt_plink: resd 1                ; the panel's last word on its link
         alignb 8
 qt_list: resq QT_MAX            ; each: vendor and device; bus * 32 + slot, function, capability
 qt_line: resb 128               ; a line it says

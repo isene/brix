@@ -12439,7 +12439,22 @@ lx_hwio:
         jz .lread
         test rdx, rdx
         jz .inval
-        cmp byte [rsi], 'd'     ; "d180 360": seconds until dim and until dark, 0 never
+        cmp byte [rsi], 'p'     ; "p1": at the dark step the panel sleeps too; "p2": its
+        jne .lnp                ; power is cut; "p0": neither (a trial, 0 at start)
+        cmp rdx, 2
+        jb .inval
+        movzx eax, byte [rsi + 1]
+        sub eax, '0'
+        cmp eax, 2
+        ja .inval
+        push rdx
+        mov edx, eax
+        mov esi, 2
+        mov edi, LIGHT
+        call send
+        pop rdx
+        jmp .did
+.lnp:   cmp byte [rsi], 'd'     ; "d180 360": seconds until dim and until dark, 0 never
         jne .lnum
         mov ecx, 1
         xor edi, edi            ; which of the two
