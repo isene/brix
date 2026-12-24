@@ -107,7 +107,6 @@ section .rodata
 %include "userland/greetfont.inc"            ; greet_font: 95 glyphs, ASCII 32..126, 8x16
 
 str_title:      db "Brix OS", 0
-str_sub:        db "Simple Lego Open Project OS", 0
 str_auth_pw:    db "Type your passphrase", 0
 str_auth_fail:  db "Not recognised", 0
 str_auth_busy:  db "Checking...", 0

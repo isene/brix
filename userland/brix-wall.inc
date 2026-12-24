@@ -295,7 +295,7 @@ paint_wall:
     div ecx
     mov r14d, eax                       ; their top
     mov eax, r15d
-    imul eax, 24                        ; half of six letters, 8 wide each
+    imul eax, 28                        ; half of the name's seven letters, 8 wide each
     mov r13d, [fb_w]
     shr r13d, 1
     sub r13d, eax                       ; the first one's left
@@ -326,24 +326,6 @@ paint_wall:
     inc r12d
     jmp .pw_name
 .pw_name_done:
-    mov eax, r15d                       ; and what it stands for, under it
-    xor edx, edx
-    mov ecx, 3
-    div ecx
-    cmp eax, 2
-    jae .pw_subs
-    mov eax, 2
-.pw_subs:
-    mov ecx, eax
-    mov edi, [fb_w]
-    shr edi, 1
-    mov eax, r15d
-    imul eax, 19
-    lea esi, [r14d + eax]
-    lea rdx, [str_sub]
-    mov r8d, 0x00C8C8D8
-    call draw_cstr_centered
-
     pop rax
     mov [fb_pitch], eax
     pop qword [fb_addr]

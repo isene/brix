@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.342
+
+- The login screen shows the name alone: the line "Simple Lego Open Project OS" under
+  it is gone, and the name sits in the middle (it was laid out for six letters).
+- Cost at rest: none.
+
 ## 0.0.341
 
 - The user is `brix` and the home folder is `/home/brix` (they were `slop` and

@@ -1373,6 +1373,8 @@ tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$T/tdisk.img" "$T/clist5" > /dev
     && ok "tools/brixsync reads a file saved under the home's old name as one in /home/brix" \
     || bad "tools/brixsync reads a file saved under the home's old name as one in /home/brix"
 rm -f "$T/tdisk.img"
+# the guest that still runs on this disk saves now and then, over what Linux puts there
+kill $Q 2>/dev/null; wait $Q 2>/dev/null
 mkdir -p "$T/cj"
 printf 'one\ntwo\nstick\n' > "$T/cj/log.jsonl"
 printf 'stick' > "$T/cj/other.txt"
