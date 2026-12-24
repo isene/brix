@@ -2,7 +2,7 @@
 blank_timeout = 0
 # the live wallpaper: astro draws the sky, the Moon and the forecast here each hour
 # (frame reads the path as it stands, with no ~)
-background = /home/slop/.astro/wall.bgrx
+background = /home/brix/.astro/wall.bgrx
 # Esc sends F12, which opens the launcher (tile binds it); Caps Lock is Esc
 keycode 9 = F12
 keycode 66 = Escape

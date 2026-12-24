@@ -7655,7 +7655,18 @@ lx_find:
 .nofd:  cmp dword [lx_aln], 0
         je .noal
         call lx_alias
-.noal:  cmp dword [lx_fusen], 0 ; a FUSE program's folder is asked of that program
+.noal:  mov rax, "/home/sl"     ; the home's name before 0.0.341, in a saved line, a
+        cmp [lx_pbuf], rax      ; config or an old /etc/alias: it reaches /home/brix
+        jne .nold
+        cmp word [lx_pbuf + 8], "op"
+        jne .nold
+        mov al, [lx_pbuf + 10]
+        test al, al
+        jz .old
+        cmp al, '/'
+        jne .nold
+.old:   mov dword [lx_pbuf + 6], "brix"
+.nold:  cmp dword [lx_fusen], 0 ; a FUSE program's folder is asked of that program
         je .mem
         call fuse_find
         jnc .mem
@@ -7770,7 +7781,7 @@ lx_fdpath:
         rep movsb
 .r:     ret
 
-; lx_alias: /etc/alias gave a folder another name ("/home/you /home/slop"), so paths
+; lx_alias: /etc/alias gave a folder another name ("/home/you /home/brix"), so paths
 ; written for another machine work here. If the whole path in lx_pbuf starts with that
 ; name, the folder's own name takes its place. Changes rax rcx rsi rdi.
 lx_alias:
@@ -20520,13 +20531,13 @@ lx_cols:        dw 80
 lx_rows:        dw 24
 
 %ifdef DESK
-  %define LX_HOME "HOME=/home/slop"
-  %define LX_PATH "PATH=/bin:/usr/bin:/home/slop/bin"   ; gaze and the rest of ~/bin, as on Linux
+  %define LX_HOME "HOME=/home/brix"
+  %define LX_PATH "PATH=/bin:/usr/bin:/home/brix/bin"   ; gaze and the rest of ~/bin, as on Linux
 %else
   %define LX_HOME "HOME=/"
   %define LX_PATH "PATH=/bin:/usr/bin"
 %endif
-%define LX_ENV LX_HOME, 0, LX_PATH, 0, "TERM=xterm-256color", 0, "USER=slop", 0, "SHELL=/bin/bare", 0, "DISPLAY=:7", 0, LX_GTK
+%define LX_ENV LX_HOME, 0, LX_PATH, 0, "TERM=xterm-256color", 0, "USER=brix", 0, "SHELL=/bin/bare", 0, "DISPLAY=:7", 0, LX_GTK
 %define LX_GTK "GSK_RENDERER=cairo", 0, "GDK_BACKEND=x11", 0, "NO_AT_BRIDGE=1", 0, "XDG_RUNTIME_DIR=/tmp", 0, "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1", 0, "GIGACAGE_ENABLED=no", 0, "LIBGL_ALWAYS_SOFTWARE=1", 0, "XCURSOR_PATH=/usr/share/chasm/xcursors", 0, "WEBKIT_DISABLE_COMPOSITING_MODE=1", 0, "INTEL_DEBUG=noccs,nofc", 0
 LX_ENVC  equ 16                 ; how many settings LX_ENV has; GTK draws with cairo, WebKit without GL
 lx_boot:                        ; what starts at boot, as lx_args keeps it
@@ -20874,11 +20885,11 @@ lx_greet_f: LXF EXE, "/bin/brix-greet", "build/brix-greet"
 %endif
         LXTXT "/etc/hostname", {"brix", 10}     ; as uname says; bare's prompt reads it
 %ifdef DESK                             ; the one user, as HOME and USER say (ssh needs it)
-        LXTXT "/etc/passwd", {"slop:x:0:0:slop:/home/slop:/bin/bare", 10}
+        LXTXT "/etc/passwd", {"brix:x:0:0:brix:/home/brix:/bin/bare", 10}
 %else
-        LXTXT "/etc/passwd", {"slop:x:0:0:slop:/:/bin/bare", 10}
+        LXTXT "/etc/passwd", {"brix:x:0:0:brix:/:/bin/bare", 10}
 %endif
-        LXTXT "/etc/group", {"slop:x:0:", 10}
+        LXTXT "/etc/group", {"brix:x:0:", 10}
         LXTXT "/etc/hosts", {"127.0.0.1 localhost", 10, "::1 localhost", 10}
         LXTXT "/etc/nsswitch.conf", {"hosts: files dns", 10}
         LXDEV FT_PROC + 13 * 256, "/etc/resolv.conf"
@@ -20903,21 +20914,21 @@ lx_greet_f: LXF EXE, "/bin/brix-greet", "build/brix-greet"
         LXF DIR, "/dev/input"
         LXDEV FT_KBD, "/dev/input/event0"
         LXF DIR, "/home"
-        LXF DIR, "/home/slop"
-        LXF TXT, "/home/slop/.framerc", "programs/framerc"
-        LXF TXT, "/home/slop/.tilerc", "programs/tilerc"
-        LXF TXT, "/home/slop/.striprc", "programs/striprc"
-        LXF TXT, "/home/slop/.glassrc", "programs/glassrc"
-        LXF TXT, "/home/slop/.launch", "programs/launchlist"
-        LXF TXT, "/home/slop/.launchrc", "programs/launchrc"
-        LXF DIR, "/home/slop/.astro"
-        LXF TXT, "/home/slop/.astro/config.yml", "programs/astro.yml"
+        LXF DIR, "/home/brix"
+        LXF TXT, "/home/brix/.framerc", "programs/framerc"
+        LXF TXT, "/home/brix/.tilerc", "programs/tilerc"
+        LXF TXT, "/home/brix/.striprc", "programs/striprc"
+        LXF TXT, "/home/brix/.glassrc", "programs/glassrc"
+        LXF TXT, "/home/brix/.launch", "programs/launchlist"
+        LXF TXT, "/home/brix/.launchrc", "programs/launchrc"
+        LXF DIR, "/home/brix/.astro"
+        LXF TXT, "/home/brix/.astro/config.yml", "programs/astro.yml"
 %ifdef GLUON
-        LXF DIR, "/home/slop/.gluon"
-        LXF TXT, "/home/slop/.gluon/bridge"     ; empty: gluon's Home dressed as LCARS
+        LXF DIR, "/home/brix/.gluon"
+        LXF TXT, "/home/brix/.gluon/bridge"     ; empty: gluon's Home dressed as LCARS
 %endif
-        LXF DIR, "/home/slop/.tasks"
-        LXF TXT, "/home/slop/.tasks/todo.hl", "programs/todo.hl"
+        LXF DIR, "/home/brix/.tasks"
+        LXF TXT, "/home/brix/.tasks/todo.hl", "programs/todo.hl"
         LXF DIR, "/tmp/.X11-unix"
         LXF DIR, "/usr"
         LXF DIR, "/usr/local"

@@ -2,7 +2,7 @@
 
 <img src="img/brix.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.340-blue)
+![Version](https://img.shields.io/badge/version-0.0.341-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -238,7 +238,7 @@ stick's second partition), while programs run on, so they are back at the next s
 and one that was deleted or renamed stays gone. Files
 under `/tmp` go at each start. A file made while Brix OS runs keeps its
 mode (`umask`, `chmod`), so ssh-keygen's private key is only its
-owner's; there is one user, `slop`, in `/etc/passwd`. A program can
+owner's; there is one user, `brix`, in `/etc/passwd`. A program can
 give root up (`setuid`) and shut itself in a folder (`chroot`), as sshd
 does before it reads from the network. Programs land at random addresses
 at each start (ASLR), as on Linux, and sshd's part that reads from the
@@ -366,7 +366,7 @@ program that eats memory never leaves frame or the others with none.
 ![The login screen](img/login.png)
 
 `make desk` boots to brix-greet, the login screen: a night sky over a
-valley of toy bricks. Type the password `slop` and press Enter.
+valley of toy bricks. Type the password `brix` and press Enter.
 brix-greet then starts greet-session,
 which starts frame, the CHasm X11 display server, and tile, the window
 manager. tile starts its
@@ -593,8 +593,8 @@ laptop keyboards are inside, or a USB one plugged in before it boots. It has not
 
 To bring your own settings along, run `make homefiles` as yourself first, then
 `sudo tools/mkstick --home /dev/sdX`. It copies your `~/.tilerc`, `~/.framerc`,
-`~/.glassrc` with its fonts, `~/.barerc` and `~/.pointer` to `/home/slop`. tile
-keeps Brix OS's start lines, and your home folder's name becomes `/home/slop` in
+`~/.glassrc` with its fonts, `~/.barerc` and `~/.pointer` to `/home/brix`. tile
+keeps Brix OS's start lines, and your home folder's name becomes `/home/brix` in
 them. Your `~/.launch` comes with the lines Brix OS can run, then Brix OS's own, and
 `~/.deck/matrix` (deck's Matrix decode) if you have it. `make homefiles CLAUDE=1` adds Claude Code, bash and your Claude login,
 in plain text on the stick, so keep such a stick to yourself.
@@ -631,12 +631,12 @@ sudo tools/brixsync pull /dev/sdX2 build/sync.list   # when you are back on Linu
 
 A pull leaves alone, and names, any file you changed on Linux since the last push.
 A session's log that grew on both sides is joined: the lines from Linux, then the stick's.
-The stick also gets `/etc/alias`, one line such as `/home/you /home/slop`: it gives
+The stick also gets `/etc/alias`, one line such as `/home/you /home/brix`: it gives
 Brix OS's home folder the name your home has on Linux, so the paths a session
 remembers work on both. `getcwd` answers with that name too.
 
 `make homefiles PASS=1` asks for a login password of your own, in place of
-`slop`. The stick gets its salted hash, in the ciphered part with `CRYPT=1`.
+`brix`. The stick gets its salted hash, in the ciphered part with `CRYPT=1`.
 
 `make homefiles SSHD=DIR` adds an OpenSSH server, where DIR is an unpacked
 `openssh-server` package from Debian or Ubuntu (`dpkg-deb -x`). It starts at

@@ -99,18 +99,18 @@ spawn:  mov r8, rdi
 .r:     ret
 
 section .data
-home:       db "/home/slop", 0
+home:       db "/home/brix", 0
 path_frame: db "/bin/frame", 0
 a_frame:    db "frame", 0
 a_display:  db "--display", 0
 path_tile:  db "/bin/tile", 0
 a_tile:     db "tile", 0
 chipfacts:  db "/lib/gpu/q0", 0             ; what the chip is like: only where the driver knows it
-cpudraw:    db "/home/slop/.cpudraw", 0     ; the way back: with this file, all is drawn by the CPU
-e0:  db "HOME=/home/slop", 0
-e1:  db "PATH=/bin:/usr/bin:/home/slop/bin", 0   ; ~/bin too, as on Linux
+cpudraw:    db "/home/brix/.cpudraw", 0     ; the way back: with this file, all is drawn by the CPU
+e0:  db "HOME=/home/brix", 0
+e1:  db "PATH=/bin:/usr/bin:/home/brix/bin", 0   ; ~/bin too, as on Linux
 e2:  db "TERM=xterm-256color", 0
-e3:  db "USER=slop", 0
+e3:  db "USER=brix", 0
 e4:  db "SHELL=/bin/bare", 0
 e5:  db "DISPLAY=:7", 0
 e6:  db "GSK_RENDERER=cairo", 0

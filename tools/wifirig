@@ -27,7 +27,7 @@ qemu-system-x86_64 "${kern[@]}" -accel kvm -cpu max -m 2048 -nic none -display n
 q=$!
 cat "$T/s.out" > "$T/serial" &
 exec 3> "$T/s.in"
-for _ in $(seq 300); do grep -q 'slop@' "$T/serial" 2> /dev/null && break; sleep 0.1; done
+for _ in $(seq 300); do grep -q 'brix@' "$T/serial" 2> /dev/null && break; sleep 0.1; done
 for c in "$@"; do printf '%s\r' "$c" >&3; sleep 2; done
 sleep "$wait"
 kill "$q"

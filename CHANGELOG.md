@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.341
+
+- The user is `brix` and the home folder is `/home/brix` (they were `slop` and
+  `/home/slop`). The login screen's own password is `brix`; a password of your own
+  from `make homefiles PASS=1` stays as it is.
+- Saved files move by themselves: `tools/brixsync` reads a file saved under
+  `/home/slop` as one in `/home/brix`, and the next push writes it back under the new
+  name. A path that starts with `/home/slop` still reaches the home folder, for a
+  saved line or a config that has it.
+- An older Brix OS started on a place pushed by this one finds its home folder empty.
+- roam 0.1.14: its texts say Brix OS.
+- Cost at rest: none. Each path a program opens gets one compare of 8 bytes more.
+
 ## 0.0.340
 
 - The rename goes on: the repo is `isene/brix`, the base is `brix.asm`, the images are

@@ -304,7 +304,7 @@ The paths follow Linux and Debian, so programs find what they expect.
               with comm, stat, status and cmdline
 /sys          class/drm/card0-eDP-1/status and modes: the screen's size, for astro
 /etc          hosts, nsswitch.conf, resolv.conf (and fonts/fonts.conf from \files)
-/home/slop    the user's home, with the desktop's rc files
+/home/brix    the user's home, with the desktop's rc files
 /tmp          emptied at each start
 /usr/share/fonts/truetype/dejavu   the desktop's font
 /README.md    this project's README

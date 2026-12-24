@@ -1,7 +1,7 @@
 #!/bin/bash
 # mkhome [--claude] [--sshd DIR] [--crypt] [--pass] [--wifi] [--deck DIR] [--skip NAMES]:
 # your own settings, for a Brix OS stick only you use.
-# Copies them from this Linux into build/home, with your home folder renamed /home/slop
+# Copies them from this Linux into build/home, with your home folder renamed /home/brix
 # (Brix OS's home), and writes build/home.list for mkfiles. Run it as yourself: make
 # homefiles [CLAUDE=1] [SSHD=DIR]. tile keeps Brix OS's start lines; tile, frame and glass
 # keep the Brix OS settings you have no line for. Each program in ~/bin that a key in
@@ -18,7 +18,7 @@
 # --crypt keeps what is secret out of build/home.list, which goes on the stick in the
 # clear: your login to Claude and your ssh key go in build/secret.list, for a ciphered
 # files' place (tools/mkstick --crypt). Without --crypt no ssh key of yours comes along.
-# --pass asks for a login password of your own, in place of "slop": its salted hash
+# --pass asks for a login password of your own, in place of "brix": its salted hash
 # becomes /etc/greet-pass, in the ciphered place with --crypt.
 # --wifi (with --crypt only) adds the firmware for Intel's BE201 wifi card from this
 # Linux, in the clear, and /etc/wifi in the ciphered place: the name and password of
@@ -42,14 +42,14 @@ mkdir -p "$o"
 : > "$L"
 : > "$S"
 
-put() {     # put FILE NAME: FILE, with your home folder made /home/slop, is ~/NAME there
+put() {     # put FILE NAME: FILE, with your home folder made /home/brix, is ~/NAME there
     [[ -f $1 ]] || return 0
     local s
     s=$(< "$1")
     mkdir -p "$(dirname "$o/$2")"
-    printf '%s\n' "${s//"$HOME"//home/slop}" > "$o/$2"
+    printf '%s\n' "${s//"$HOME"//home/brix}" > "$o/$2"
     [[ -x $1 ]] && chmod +x "$o/$2"
-    echo "$o/$2 => /home/slop/$2" >> "$L"
+    echo "$o/$2 => /home/brix/$2" >> "$L"
     return 0
 }
 
@@ -58,9 +58,9 @@ sput() {    # sput FILE NAME: as put, but a secret: with --crypt it goes in the 
     put "$1" "$2"
     [[ $crypt ]] || return 0
     local l
-    while IFS= read -r l; do [[ $l == *" => /home/slop/$2" ]] || echo "$l"; done < "$L" > "$L.new"
+    while IFS= read -r l; do [[ $l == *" => /home/brix/$2" ]] || echo "$l"; done < "$L" > "$L.new"
     mv "$L.new" "$L"
-    echo "$o/$2 => /home/slop/$2" >> "$S"
+    echo "$o/$2 => /home/brix/$2" >> "$S"
 }
 
 key() {     # the setting a line sets: "bind Mod4+q", or "font_size" for "font_size = 18"
@@ -108,7 +108,7 @@ take() {    # take NAME: ~/bin/NAME comes along, and the programs its script nam
     [[ -f $f ]] || { echo "mkhome: no ~/bin/$1, which your settings name"; return 0; }
     taken[$1]=1
     if [[ $(head -c 2 "$f" | tr -d '\0') != '#!' ]]; then
-        echo "$f => /home/slop/bin/$1" >> "$L"
+        echo "$f => /home/brix/bin/$1" >> "$L"
         # a WebKit browser (gaze): its helper programs and what draws its pages
         [[ $(ldd "$f") == *webkitgtk* ]] && grep -v '^#' web.list >> "$L"
         return 0
@@ -215,7 +215,7 @@ runs() {    # can Brix OS run the command of launch line $l? names() gives its p
     for w in $c; do
         w=${w#[\"\']}; w=${w%%[\"\';]*}
         case $w in
-            "$HOME"/*) ;;                       # yours: ~/bin below, the rest in /home/slop
+            "$HOME"/*) ;;                       # yours: ~/bin below, the rest in /home/brix
             /*) grep -q "\"$w\"" bricks/linux.asm && continue       # Brix OS has it there
                 if builtin_ "${w##*/}"; then l=${l//"$w"/"/bin/${w##*/}"}
                 elif [[ $w == /usr/bin/* ]] && tool "${w##*/}"; then :
@@ -294,11 +294,11 @@ AuthorizedKeysFile .ssh/authorized_keys
 Subsystem sftp /usr/lib/openssh/sftp-server
 EOF
     etc passwd << 'EOF'
-slop:x:0:0:slop:/home/slop:/bin/bare
+brix:x:0:0:brix:/home/brix:/bin/bare
 sshd:x:100:65534::/run/sshd:/bin/false
 EOF
     etc group << 'EOF'
-slop:x:0:
+brix:x:0:
 nogroup:x:65534:
 EOF
     etc rc << 'EOF'
@@ -366,7 +366,7 @@ if (( ${#decks[@]} )); then     # a Claude Code session of yours, to go on with 
         b=$(command -v "$p") || continue
         b=$(readlink -f "$b")
         echo "$b => /usr/bin/$p" >> "$L"
-        echo "$b => /home/slop/bin/$p" >> "$L"      # hooks call them in ~/bin
+        echo "$b => /home/brix/bin/$p" >> "$L"      # hooks call them in ~/bin
     done
     for p in git make nasm ld jq script rsvg-convert; do     # rsvg-convert: pointer shows SVG files
         b=$(command -v "$p") && echo "$(readlink -f "$b") => /usr/bin/$p" >> "$L"
@@ -381,24 +381,24 @@ if (( ${#decks[@]} )); then     # a Claude Code session of yours, to go on with 
     mkdir -p "$o/etc"
     printf '[core]\n\tpager = cat\n' > "$o/etc/gitconfig"     # Brix OS has no pager
     echo "$o/etc/gitconfig => /etc/gitconfig" >> "$L"
-    echo "$HOME /home/slop" > "$o/etc/alias"        # your home folder's name here works there
+    echo "$HOME /home/brix" > "$o/etc/alias"        # your home folder's name here works there
     echo "$o/etc/alias => /etc/alias" >> "$S"
-    there() { printf '%s' "${1/#"$HOME"//home/slop}"; }
+    there() { printf '%s' "${1/#"$HOME"//home/brix}"; }
     {
         echo "# made by tools/mkhome --deck, for tools/brixsync"
         echo "$o/etc/alias => /etc/alias"
         printf '!%s\n' build/ target/ __pycache__/ node_modules/ synced/ '*.img' '*.efi' '*.o'
         for f in .credentials.json settings.json statusline.sh hooks skills output-styles phrasebook.txt battery.md CLAUDE.md; do
-            [[ -e ~/.claude/$f ]] && echo "$HOME/.claude/$f => /home/slop/.claude/$f"
+            [[ -e ~/.claude/$f ]] && echo "$HOME/.claude/$f => /home/brix/.claude/$f"
         done
         for f in .cc-sessions/bookmarks.json .fleetrc .gitconfig; do
-            [[ -e ~/$f ]] && echo "$HOME/$f => /home/slop/$f"
+            [[ -e ~/$f ]] && echo "$HOME/$f => /home/brix/$f"
         done
         declare -A said=()
         for d in "${decks[@]}"; do
             echo "$d => $(there "$d")"
             s=${d//[^a-zA-Z0-9]/-}                  # as Claude Code names a folder's sessions
-            [[ -d ~/.claude/projects/$s ]] && echo "$HOME/.claude/projects/$s => /home/slop/.claude/projects/$s"
+            [[ -d ~/.claude/projects/$s ]] && echo "$HOME/.claude/projects/$s => /home/brix/.claude/projects/$s"
             p=${d%/*}
             while [[ $p == "$HOME"/* ]]; do         # the CLAUDE.md files above it count too,
                 [[ -f $p/CLAUDE.md && ! ${said[$p]:-} ]] && said[$p]=1 \
@@ -409,7 +409,7 @@ if (( ${#decks[@]} )); then     # a Claude Code session of yours, to go on with 
     } > build/sync.list
     echo "mkhome: build/sync.list names what tools/brixsync carries"
 fi
-if [[ $pass ]]; then            # a login password of your own, in place of "slop"
+if [[ $pass ]]; then            # a login password of your own, in place of "brix"
     read -r -s -p "New login password for the stick: " p1; echo
     read -r -s -p "Once more: " p2; echo
     [[ -n $p1 && $p1 == "$p2" ]] || { echo "mkhome: the two are not the same"; exit 1; }

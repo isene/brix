@@ -29,6 +29,7 @@ mk = SourceFileLoader("mkcrypt", os.path.join(os.path.dirname(os.path.abspath(__
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes  # noqa: E402
 
 TOMB = 1  # a nameless entry that keeps a built-in file gone
+OLDHOME, HOME = "/home/slop", "/home/brix"  # the home folder's name before 0.0.341, and now
 STAMP = os.path.expanduser("~" + os.environ.get("SUDO_USER", "") + "/.cache/brixsync.stamp")
 
 
@@ -64,8 +65,11 @@ def load(d, pw: bytes) -> tuple[bytes, bytes, list[tuple[int, str, bytes]]]:
         if dist < mk.RAM_HDR or dist % 8 or p + dist > used or hdr != mk.RAM_HDR or size > dist - hdr:
             break
         name = b[p + 24 : p + 280].split(b"\0")[0].decode(errors="surrogateescape")
+        raw = b[p + 24 : p + 280]
+        if name == OLDHOME or name.startswith(OLDHOME + "/"):  # saved before 0.0.341
+            name, raw = HOME + name[len(OLDHOME) :], HOME.encode() + raw[len(OLDHOME) :]
         if name or mode == TOMB:  # the path's room whole: a file's time of change is in its end
-            files.append((mode, name, b[p + hdr : p + hdr + size], b[p + 24 : p + 280]))
+            files.append((mode, name, b[p + hdr : p + hdr + size], raw))
         p += dist
     return first, key, files
 
