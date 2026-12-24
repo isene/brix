@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SlopOS course</title>
+<title>Brix OS course</title>
 <style>
 :root {
   --bg: #fdfcf7; --ink: #1c1b22; --soft: #5b5966; --line: #d9d5c7; --code: #f1eedf;
@@ -54,8 +54,8 @@ button { font: inherit; background: none; color: var(--soft); border: 1px solid 
 <body>
 <main>
 <button id="theme">dark / light</button>
-<h1>SlopOS course</h1>
-<p class="soft">Thirteen lessons, as of SlopOS 0.0.338 (22 December 2026). Keep <a href="ATLAS.html">the Atlas</a>
+<h1>Brix OS course</h1>
+<p class="soft">Thirteen lessons, as of Brix OS 0.0.339 (22 December 2026). Keep <a href="ATLAS.html">the Atlas</a>
 open in a second tab: each coloured link opens it at the box the lesson talks about.</p>
 
 <nav>
@@ -76,11 +76,11 @@ open in a second tab: each coloured link opens it at the box the lesson talks ab
 
 <section class="l1" id="l1">
 <h2>1 The idea</h2>
-<p>SlopOS is a small <b>base</b> and a row of <b>bricks</b>. The base boots the machine and passes
+<p>Brix OS is a small <b>base</b> and a row of <b>bricks</b>. The base boots the machine and passes
 <b>messages</b>. A brick is one file of assembly that hears some message types and sends others.
 No brick calls another brick. Take a brick's line out of <code>bricks.inc</code> and the rest still builds.</p>
 <p>One brick, <code>linux</code>, answers Linux's system calls. That is how bare, glass, tile, frame, gaze
-and Claude Code run on it without change. There is no Linux kernel code in SlopOS.</p>
+and Claude Code run on it without change. There is no Linux kernel code in Brix OS.</p>
 <p><a class="atlas" href="ATLAS.html#system">Atlas: System map</a> shows the whole machine on one screen.
 Click <a class="atlas" href="ATLAS.html#system/base">the base</a> and
 <a class="atlas" href="ATLAS.html#system/linux">the linux brick</a> and read their drawers.</p>
@@ -94,24 +94,24 @@ Click <a class="atlas" href="ATLAS.html#system/base">the base</a> and
 <tr><td>1</td><td>CPU core at work; the others sleep</td></tr>
 </table>
 <details><summary>Check yourself</summary>
-<p>Why can a Linux program run on SlopOS? Because the linux brick answers the same numbered calls the
+<p>Why can a Linux program run on Brix OS? Because the linux brick answers the same numbered calls the
 Linux kernel answers. The program cannot tell the difference.</p></details>
 </section>
 
 <section class="l2" id="l2">
 <h2>2 Boot</h2>
-<p>The machine's firmware (UEFI) loads one file, <code>slopos.efi</code>. SlopOS asks UEFI for two
+<p>The machine's firmware (UEFI) loads one file, <code>slopos.efi</code>. Brix OS asks UEFI for two
 things, the screen and the map of the memory, and then tells UEFI to leave.</p>
 <ol>
-<li>It builds its own page tables. SlopOS itself sits at <code>0xFFFFFFFF80000000</code>.</li>
+<li>It builds its own page tables. Brix OS itself sits at <code>0xFFFFFFFF80000000</code>.</li>
 <li>It points the CPU's interrupt table at its own entry points.</li>
 <li>It sends <span class="m">START</span>. Each brick sets up its chip or card on that message.</li>
 <li>It enters the loop and stays there.</li>
 </ol>
 <p><a class="atlas" href="ATLAS.html#flows/f-1-1">Atlas: Flows, Boot</a> walks the same steps.</p>
-<p>The first screen shows "SlopOS" in the bricks' colours, the version, the CPU's name and the memory.
+<p>The first screen shows "Brix OS" in the bricks' colours, the version, the CPU's name and the memory.
 On the desktop image the linux brick then starts bolt-greet, the login screen, as its first program.</p>
-<p>On the Dell, GRUB lists two entries: the newest SlopOS, and the last one that worked.</p>
+<p>On the Dell, GRUB lists two entries: the newest Brix OS, and the last one that worked.</p>
 </section>
 
 <section class="l3" id="l3">
@@ -225,8 +225,8 @@ manifest names only TEXT, and prints "refused: hello may not send a message of t
 <p class="soft">The table gives the main types; each brick's top three lines have the exact list.</p>
 <p><a class="atlas" href="ATLAS.html#system/devices">Atlas: System map, the device bricks</a></p>
 <p>Two bricks exist for battery life. <b>quiet</b> puts every card without a driver to sleep at start, and the
-15 cores SlopOS does not use. <b>timer</b> lets the CPU sleep between ticks.</p>
-<details><summary>Try it on SlopOS</summary>
+15 cores Brix OS does not use. <b>timer</b> lets the CPU sleep between ticks.</p>
+<details><summary>Try it on Brix OS</summary>
 <p><code>cat /proc/bricks</code> lists the bricks and which broke. <code>dmesg</code> shows what each said at start.</p></details>
 </section>
 
@@ -319,7 +319,7 @@ As its own brick it can be started again after a fault. The linux brick cannot: 
 
 <section class="l2" id="l10">
 <h2>10 Ours and Linux's</h2>
-<p>SlopOS takes Linux's <b>interface</b> and none of its kernel code.</p>
+<p>Brix OS takes Linux's <b>interface</b> and none of its kernel code.</p>
 <table>
 <tr><th>Thing</th><th>From</th><th>Note</th></tr>
 <tr><td>The base and every brick</td><td class="ours">written here</td><td>assembly, public domain</td></tr>
@@ -336,7 +336,7 @@ As its own brick it can be started again after a fault. The linux brick cannot: 
 <p>Its closest relatives answer Linux's calls without being Linux: FreeBSD's Linux layer, the first WSL,
 gVisor. The message loop is closer to Minix or QNX.</p>
 <details><summary>Check yourself</summary>
-<p>Is there a driver from Linux in SlopOS? No. Each driver is a brick written here. That is also why it
+<p>Is there a driver from Linux in Brix OS? No. Each driver is a brick written here. That is also why it
 supports few devices so far.</p></details>
 </section>
 
@@ -415,7 +415,7 @@ sometimes a copy per call, so each one is measured in watts before it stays.</p>
 
 <section class="l5" id="l13">
 <h2>13 The roadmap</h2>
-<p>The goal is the one-page sheet for Simple OS, with every line on it true. Each step has a proof.</p>
+<p>The goal is the one-page sheet for Brix OS, with every line on it true. Each step has a proof.</p>
 <table>
 <tr><th>Step</th><th>What</th><th>Done when</th><th>State</th></tr>
 <tr><td>1</td><td>The hardware files need the passphrase</td><td>a test program that tries gets EPERM, root or not</td><td class="done">0.0.234</td></tr>
@@ -428,28 +428,28 @@ sometimes a copy per call, so each one is measured in watts before it stays.</p>
 <tr><td>5b</td><td>A program sees only the files it names</td><td>a test program cannot see another file</td><td class="open">open</td></tr>
 <tr><td>6</td><td>Claude tags each file as it is saved. An open search tells it of new files</td><td>a week with no file left untagged</td><td class="open">open</td></tr>
 <tr><td>7</td><td>Never reboot: a new linux brick takes over the old one's variables</td><td>14 days on the Dell with no restart</td><td class="open">open</td></tr>
-<tr><td>8</td><td>Self-improvement: a daily report of SlopOS's own numbers, then Claude proposes a change. The suite passes, Geir says yes, and the brick swaps in live. It swaps back by itself if the numbers get worse</td><td>a week of reports; one change swapped in, one swapped back</td><td class="open">open</td></tr>
+<tr><td>8</td><td>Self-improvement: a daily report of Brix OS's own numbers, then Claude proposes a change. The suite passes, Geir says yes, and the brick swaps in live. It swaps back by itself if the numbers get worse</td><td>a week of reports; one change swapped in, one swapped back</td><td class="open">open</td></tr>
 </table>
-<h3>Then the rename</h3>
+<h3>Then the sheet</h3>
 <ol>
-<li>Read the sheet line by line against SlopOS.</li>
-<li>Rename SlopOS to Simple OS (sOS for short).</li>
+<li>Read the sheet line by line against Brix OS.</li>
+<li>The name is Brix OS since 0.0.339 (it was SlopOS). The files and the repo still say slopos.</li>
 <li>Put the sheet's PDF in the repo the same day.</li>
-<li>Give it a well designed landing page on <code>simpleos.isene.org</code>.</li>
+<li>Give it a well designed landing page.</li>
 </ol>
-<p>After the rename, TFS sends only what changed between machines (in place of slopsync), and compresses.
+<p>After that, TFS sends only what changed between machines (in place of slopsync), and compresses.
 Left out for good: ZFS's disk pools, RAID and deduplication.</p>
 <h3>Along the way</h3>
 <table>
 <tr><th>Goal</th><th>State</th></tr>
-<tr><td>Idle below Linux on the Dell (backlight 60%)</td><td>SlopOS 2.67 to 2.72 W; Linux 2.7 W</td></tr>
+<tr><td>Idle below Linux on the Dell (backlight 60%)</td><td>Brix OS 2.67 to 2.72 W; Linux 2.7 W</td></tr>
 <tr><td>Every key binding from Linux, and the same status bar</td><td class="done">the bar matches since 0.0.241</td></tr>
 <tr><td>Video and sound in gaze</td><td>0.0.250</td></tr>
 <tr><td>Unread mail counts, read only, never fetching</td><td class="open">after 0.0.250</td></tr>
 <tr><td><code>get NAME</code>: a Debian package unpacked into TFS, its files tagged <code>pkg:NAME</code></td><td class="open">with TFS</td></tr>
-<tr><td>One store that Linux and SlopOS both write: mail, messages and search in an ext4 file on Linux's disk. fuse2fs serves it through FUSE, and only Linux reaches its backup</td><td>reading, writing and a SQLite database work in a test, 0.0.266; the store itself next</td></tr>
+<tr><td>One store that Linux and Brix OS both write: mail, messages and search in an ext4 file on Linux's disk. fuse2fs serves it through FUSE, and only Linux reaches its backup</td><td>reading, writing and a SQLite database work in a test, 0.0.266; the store itself next</td></tr>
 <tr><td>Claude Code's notes and sessions in that store, so both systems share them</td><td class="open">after a week of mail there</td></tr>
-<tr><td>Linux's own ext4 disk, read and written from SlopOS</td><td class="open">after two clean weeks of the store</td></tr>
+<tr><td>Linux's own ext4 disk, read and written from Brix OS</td><td class="open">after two clean weeks of the store</td></tr>
 <tr><td>ext4 in assembly, in place of fuse2fs</td><td class="open">last</td></tr>
 </table>
 <details><summary>Check yourself</summary>

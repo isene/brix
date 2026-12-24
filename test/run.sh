@@ -1,9 +1,9 @@
 #!/bin/bash
-# Boot SlopOS in QEMU with no window, type at it over the serial port and the
+# Boot Brix OS in QEMU with no window, type at it over the serial port and the
 # PS/2 keyboard, and check what comes back. Needs qemu-system-x86_64, OVMF, nasm.
 set -u
 cd "$(dirname "$0")/.."
-V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # SlopOS's version, as uname -r says it
+V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # Brix OS's version, as uname -r says it
 nasm -f bin slopos.asm -o slopos.efi || exit 1
 make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
 OVMF=/usr/share/OVMF
@@ -65,7 +65,7 @@ nasm -f elf64 -I. test/ishplay.asm -o "$T/ip.o" && ld "$T/ip.o" -o "$T/ip" \
     && python3 test/ishplay.py "$T/ip" 2> /dev/null | grep -qx "hub right" \
     && ok "the ish brick greets the sensor hub, answers that the system is awake, and gives up on a silent one" \
     || bad "the ish brick greets the sensor hub, answers that the system is awake, and gives up on a silent one"
-# funkeys in a kitty terminal with no ImageMagick, as in glass on SlopOS: real pictures
+# funkeys in a kitty terminal with no ImageMagick, as in glass on Brix OS: real pictures
 python3 test/funkpix.py programs/funkeys 2> /dev/null | grep -qx "pictures right" \
     && ok "funkeys shows its games' pictures as kitty pictures, with no ImageMagick" \
     || bad "funkeys shows its games' pictures as kitty pictures, with no ImageMagick"
@@ -153,7 +153,7 @@ print(min(a % w for a in at), min(a // w for a in at)) if at else print("none")'
 }
 
 v=$(grep -m1 -oE '^## [0-9.]+' CHANGELOG.md); v=${v#\#\# }
-seen "slop> " && seen "SlopOS $v" && ok "boots to a prompt and says its version, the CHANGELOG's latest" \
+seen "slop> " && seen "Brix OS $v" && ok "boots to a prompt and says its version, the CHANGELOG's latest" \
     || bad "boots to a prompt and says its version, the CHANGELOG's latest"
 type_line help
 seen "help bricks mem echo clear reboot off" && ok "help lists the commands" || bad "help lists the commands"
@@ -175,11 +175,11 @@ seen "Kbd" && ok "the PS/2 keyboard types, Shift too" || bad "the PS/2 keyboard 
 row=$(ink "$T/r.ppm" d01012 -40)
 [ "$row" -gt 500 ] && ok "the start draws a row of toy bricks, one per brick ($row red pixels)" \
     || bad "the start draws a row of toy bricks, one per brick ($row red pixels)"
-# the screen's first line: SlopOS in the toy bricks' colours (its S is red), the version,
+# the screen's first line: Brix OS in the toy bricks' colours (its B is red), the version,
 # the CPU and the memory
 top=$(ink "$T/r.ppm" d01012 13)
-[ "$top" -gt 10 ] && ok "the screen's first line names SlopOS in the toy bricks' colours ($top red pixels)" \
-    || bad "the screen's first line names SlopOS in the toy bricks' colours ($top red pixels)"
+[ "$top" -gt 10 ] && ok "the screen's first line names Brix OS in the toy bricks' colours ($top red pixels)" \
+    || bad "the screen's first line names Brix OS in the toy bricks' colours ($top red pixels)"
 before=$(ink "$T/a.ppm")
 type_line clear
 sleep 0.5
@@ -270,7 +270,7 @@ wait $Q 2>/dev/null
 
 exec 3>&- 4>&-
 # A network card whose 10.0.2.100 port 80 is cat, for the TCP test, and an echo of UDP
-# on this machine's port 47123, which SlopOS reaches as 10.0.2.2
+# on this machine's port 47123, which Brix OS reaches as 10.0.2.2
 python3 -c '
 import socket
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -292,7 +292,7 @@ printf SLOPNVME | dd of="$T/nv.img" bs=1 seek=51200 conv=notrunc status=none    
 printf TAILMARK | dd of="$T/nv.img" bs=1 seek=131064 conv=notrunc status=none     # and the end of the second 64 KiB
 nap=; has "idle: the CPU sleeps by HLT, a light one" && nap=1   # QEMU hides MWAIT
 [ -z "${PM:-}" ] && [ -w /dev/kvm ] && PM="-overcommit cpu-pm=on"  # unless KVM passes it on
-HP=$((20000 + RANDOM % 20000))        # this machine's port for port 7 in SlopOS
+HP=$((20000 + RANDOM % 20000))        # this machine's port for port 7 in Brix OS
 HP8=$((HP + 1))                         # and for port 8, where 127.0.0.1 must not answer
 # a sound card whose sound QEMU writes to tone.wav, and cards no brick drives
 CARDS="${SOAK:+$PM }-smp 4 -device e1000e -device bochs-display -drive if=none,id=nv,format=raw,file=$T/nv.img -device nvme,serial=slop,drive=nv -device ES1370,audiodev=snd" \
@@ -320,7 +320,7 @@ red=$(ink "$T/c.ppm" ff0000)
 [ "$red" -gt 100 ] && ok "the screen draws bare's red prompt ($red red pixels)" \
     || bad "the screen draws bare's red prompt ($red red pixels)"
 type_line "show README.md"
-has "# SlopOS - Simple Lego Open Project OS" && has "README.md  L1-" \
+has "# Brix OS - one brick, several bricks, all the Brix" && has "README.md  L1-" \
     && ok "bare starts show, which reads a built-in file" || bad "bare starts show, which reads a built-in file"
 top=$(ink "$T/d.ppm" f2e8cf 13)
 [ "$top" -gt 50 ] && ok "a full last line does not scroll the page ($top text pixels on top)" \
@@ -394,8 +394,8 @@ seen_re "P cpu  [0-9]+ 0 [0-9]+ [1-9][0-9]* 0 0 0 0 0 0" \
     && seen_re "P [1-9][0-9]*\.[0-9]{2} [1-9][0-9]*\.[0-9]{2}" \
     && seen_re "P [0-9]+\.[0-9]{2} [0-9]+\.[0-9]{2} [0-9]+\.[0-9]{2} [1-9][0-9]*/[1-9][0-9]* [1-9][0-9]*" \
     && seen_re "P MemTotal: [1-9][0-9]* kB" \
-    && ok "SlopOS writes /proc/stat, uptime, loadavg and meminfo" \
-    || bad "SlopOS writes /proc/stat, uptime, loadavg and meminfo"
+    && ok "Brix OS writes /proc/stat, uptime, loadavg and meminfo" \
+    || bad "Brix OS writes /proc/stat, uptime, loadavg and meminfo"
 type_line "dash -c 'echo x > /tmp/mt; n=\$(date +%s); m=\$(stat -c %Y /tmp/mt); echo MT \$((m > n - 5 && m <= n + 5)) \$(stat -c %Y /bin/bare)'"
 has "MT 1 0" && ok "a file a program makes has a time of change, a built-in file has none" \
     || bad "a file a program makes has a time of change, a built-in file has none"
@@ -551,8 +551,8 @@ seen "chld: yyyyyy" && ok "a child's end runs its parent's SIGCHLD handler, let 
     || bad "a child's end runs its parent's SIGCHLD handler, let in by ppoll's mask (sshd) or in a thread that does not block it (Claude Code), and a signalfd names the child and how it ended (script)"
 type_line "cat /tmp/rc.txt"
 seen "rc ran at boot" && ! lines | grep -qF "[dash has ended]" \
-    && ok "SlopOS runs /etc/rc from the boot disk at boot, and it ends quietly" \
-    || bad "SlopOS runs /etc/rc from the boot disk at boot, and it ends quietly"
+    && ok "Brix OS runs /etc/rc from the boot disk at boot, and it ends quietly" \
+    || bad "Brix OS runs /etc/rc from the boot disk at boot, and it ends quietly"
 type_line "ptyname"
 seen "ptyname: yyyyyyyy" && ok "openpty gets a terminal's slave side, ttyname finds its name, and /dev/tty follows setsid" \
     || bad "openpty gets a terminal's slave side, ttyname finds its name, and /dev/tty follows setsid"
@@ -737,13 +737,13 @@ has "R /tmp/k /tmp/k/t" && has "K 143" \
     || bad "mkdir -p makes folders, rmdir takes an empty one away, and kill ends a program"
 type_line "seq 4 > /tmp/k/a"
 type_line welcome
-has "Welcome to SlopOS $(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')" && type_line exit \
+has "Welcome to Brix OS $(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')" && type_line exit \
     && ok "welcome says the version, then becomes bare" || bad "welcome says the version, then becomes bare"
 type_line "seq 4 | tr 3 x > /tmp/k/b"
 type_line "dash -c 'echo D \$(diff /tmp/k/a /tmp/k/b) \$(cmp /tmp/k/a /tmp/k/b) \$(nl /tmp/k/a | head -1) \$(echo abc | rev)'"
 type_line "dash -c 'echo X \$(seq 3 | xargs echo n) \$(yes | head -2) \$(whoami) \$(hostname) \$(uname -smr) \$(du -s /tmp/k) \$(env | grep USER=)'"
 has "D 3c3 < 3 --- > x /tmp/k/a /tmp/k/b differ: byte 5, line 3 1 1 cba" \
-    && has "X n 1 2 3 y y slop slopos SlopOS $V x86_64 1 /tmp/k USER=slop" \
+    && has "X n 1 2 3 y y slop slopos Brix OS $V x86_64 1 /tmp/k USER=slop" \
     && ok "diff, cmp, nl, rev, xargs, yes, whoami, hostname, uname, du and env work, and yes stops when head has enough" \
     || bad "diff, cmp, nl, rev, xargs, yes, whoami, hostname, uname, du and env work, and yes stops when head has enough"
 type_line "share"
@@ -1065,7 +1065,7 @@ type_line "dash -c 'read l < /proc/stat; echo \"S \$l\"'"
     && { [ -z "$PM" ] || seen_re "idle: the CPU sleeps by MWAIT 0x[0-9a-f]{2}"; } \
     && ok "an idle CPU sleeps by MWAIT when it has it, else by HLT, and /proc/stat counts both" \
     || bad "an idle CPU sleeps by MWAIT when it has it, else by HLT, and /proc/stat counts both"
-up() {  # up N: SlopOS's uptime and this machine's clock, side by side
+up() {  # up N: Brix OS's uptime and this machine's clock, side by side
     type_line "dash -c 'read u i < /proc/uptime; echo U$1 \$u'"
     seen_re "U$1 [0-9]+\.[0-9]{2}" && echo "$(lines | grep -a "^U$1 " | tail -1 | cut -d' ' -f2) $(date +%s.%N)"
 }
@@ -1073,8 +1073,8 @@ u1=$(up 1); sleep 3; u2=$(up 2)
 r=$(python3 -c 'import sys; a, b, c, d = map(float, sys.argv[1:5]); print("%.2f %.2f" % (c - a, d - b))' $u1 $u2 2>&1)
 has "timer: the PIT stands still, so the HPET ticks" \
     && python3 -c 'import sys; s, h = map(float, sys.argv[1:3]); sys.exit(abs(s - h) > 0.5)' $r \
-    && ok "with no PIT the HPET ticks, at the right speed ($r: SlopOS's seconds, then this machine's)" \
-    || bad "with no PIT the HPET ticks, at the right speed ($r: SlopOS's seconds, then this machine's)"
+    && ok "with no PIT the HPET ticks, at the right speed ($r: Brix OS's seconds, then this machine's)" \
+    || bad "with no PIT the HPET ticks, at the right speed ($r: Brix OS's seconds, then this machine's)"
 n=$(lines | grep -c "slop@")
 type_line "echo kept > /kept.txt && reboot"     # at once: no time for the save each second
 count "slop@" $((n + 1)) && has "reboot: saving the files" && has "reboot: files saved, starting again" \
@@ -1346,7 +1346,7 @@ seen_re "brick dell broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" &
     && type_line "echo after\"\"dell" && has "afterdell" \
     && ok "a dell brick that breaks starts again and says what it finds, and the programs run on" \
     || bad "a dell brick that breaks starts again and says what it finds, and the programs run on"
-# tools/slopsync, on Linux: it brings back a file SlopOS made, and puts one in the place
+# tools/slopsync, on Linux: it brings back a file Brix OS made, and puts one in the place
 echo "PUSHED-88" > "$T/cpush"
 printf '%s\n' "$T/cpush => /home/slop/pushed.txt" "$T/cback => /c.txt" > "$T/clist2"
 HOME="$T" tools/slopsync --pass-file "$T/cpw" pull "$T/cdisk.img" "$T/clist2" > /dev/null \
@@ -1356,8 +1356,8 @@ HOME="$T" tools/slopsync --pass-file "$T/cpw" pull "$T/cdisk.img" "$T/clist2" > 
     && type_line "test pass 1" && has "slop@" \
     && type_line "cat /home/slop/pushed.txt /c.txt /home/slop/.secret" \
     && seen "PUSHED-88" && seen "PLAINTEXT-77" && seen "FAKE-SECRET-0123456789" \
-    && ok "tools/slopsync brings a file SlopOS made back to Linux and puts one in the place; the place's other files stay" \
-    || bad "tools/slopsync brings a file SlopOS made back to Linux and puts one in the place; the place's other files stay"
+    && ok "tools/slopsync brings a file Brix OS made back to Linux and puts one in the place; the place's other files stay" \
+    || bad "tools/slopsync brings a file Brix OS made back to Linux and puts one in the place; the place's other files stay"
 # a list that names one place twice (two folders under one CLAUDE.md) puts the file there once
 truncate -s 8200M "$T/tdisk.img"
 printf '%s\n' "$T/cpush => /home/slop/twice.txt" "$T/cpush => /home/slop/twice.txt" > "$T/clist4"
@@ -1386,7 +1386,7 @@ rm -f "$T/cdisk.img"
 
 # the files' place inside another system's disk: an NVMe disk with three pieces that a
 # map on the boot disk names, a mark in the last piece's last 4 KiB, and a guard sector
-# on each side of every piece. SlopOS must keep its files in the pieces and write
+# on each side of every piece. Brix OS must keep its files in the pieces and write
 # nowhere else; with a map whose mark does not match it must leave the disk alone.
 truncate -s 10G "$T/nvs.img"
 python3 -I test/nvplace.py "$T"
@@ -1424,8 +1424,8 @@ rm -f "$T/nvs.img"
 
 # the same place ciphered: tools/mkcrypt makes it in a file of the place's size, as it
 # would in the file on the other system's disk; nvmove.py lays the file into the disk's
-# pieces. SlopOS must open it with the passphrase and read the file Linux put there, and
-# tools/slopsync must read what SlopOS wrote once the pieces are a file again.
+# pieces. Brix OS must open it with the passphrase and read the file Linux put there, and
+# tools/slopsync must read what Brix OS wrote once the pieces are a file again.
 truncate -s 10G "$T/nvs.img"
 python3 -I test/nvplace.py "$T"
 truncate -s $((8200 * 1048576 + 4096)) "$T/place.img"
@@ -1444,18 +1444,18 @@ python3 -I test/nvmove.py "$T" gather
 echo "$T/nback => /nc.txt" > "$T/nlist2"
 HOME="$T" tools/slopsync --pass-file "$T/cpw" pull "$T/place.img" "$T/nlist2" > /dev/null
 [ "$(cat "$T/nback" 2>/dev/null)" = from-slop ] && has "NVC1 FAKE-SECRET-0123456789" && [ "$g0" = "$(nvguards)" ] \
-    && ok "a ciphered files' place in the mapped pieces opens with the passphrase, and Linux reads what SlopOS wrote there" \
-    || bad "a ciphered files' place in the mapped pieces opens with the passphrase, and Linux reads what SlopOS wrote there"
+    && ok "a ciphered files' place in the mapped pieces opens with the passphrase, and Linux reads what Brix OS wrote there" \
+    || bad "a ciphered files' place in the mapped pieces opens with the passphrase, and Linux reads what Brix OS wrote there"
 rm -f "$T/nvs.img" "$T/place.img"
 
-# no \files on the boot disk: SlopOS starts with its own files, and /bin/sh is bare. The
+# no \files on the boot disk: Brix OS starts with its own files, and /bin/sh is bare. The
 # other end of its network card is test/flood.py: it answers DHCP, then sends 20 SYNs to
 # port 9 from addresses that never answer, then a SYN and a UDP datagram with a wrong
 # checksum and with a right one, and SYNs with a wrong IP header checksum or version.
 # It reads the SYNs of 4 connections flood makes.
 NOFILES=1 NET="-netdev dgram,id=n0,local.type=inet,local.host=127.0.0.1,local.port=$((HP + 3)),remote.type=inet,remote.host=127.0.0.1,remote.port=$((HP + 2)) -device virtio-net-pci,netdev=n0,mac=52:54:00:12:34:56" boot "$T/bare.efi"
-has "slop@" && ok "SlopOS starts with no files on its boot disk" \
-    || bad "SlopOS starts with no files on its boot disk"
+has "slop@" && ok "Brix OS starts with no files on its boot disk" \
+    || bad "Brix OS starts with no files on its boot disk"
 type_line "flood"
 seen "flood: listening" && python3 test/flood.py $((HP + 2)) $((HP + 3)) > "$T/flood"
 grep -qx "flood: sent 20" "$T/flood" && type_line "go" && has "flood: y" \
@@ -1468,12 +1468,12 @@ has "flood: yyy" \
     && ok "bytes that arrive before the ones in front of them are kept: nobody has to send them twice" \
     || bad "bytes that arrive before the ones in front of them are kept: nobody has to send them twice"
 grep -qx "flood: our SYN says window scale 5, and 112000 bytes nobody read were taken" "$T/flood" \
-    && ok "a connection SlopOS opens scales its window: 112,000 bytes wait unread, where 64 KiB was the most" \
-    || bad "a connection SlopOS opens scales its window: 112,000 bytes wait unread, where 64 KiB was the most ($(grep 'our SYN' "$T/flood"))"
+    && ok "a connection Brix OS opens scales its window: 112,000 bytes wait unread, where 64 KiB was the most" \
+    || bad "a connection Brix OS opens scales its window: 112,000 bytes wait unread, where 64 KiB was the most ($(grep 'our SYN' "$T/flood"))"
 grep -qx "flood: past three gaps, the answer names 5600-7000 8400-9800 2800-4200" "$T/flood" \
     && ok "three segments past gaps are all kept, and the answer names the three stretches, the newest first" \
     || bad "an answer names the stretches kept past gaps, so the other end sends only what is missing ($(grep 'three gaps' "$T/flood"))"
-grep -qx "flood: with nothing acked, SlopOS sent 14600 bytes" "$T/flood" \
+grep -qx "flood: with nothing acked, Brix OS sent 14600 bytes" "$T/flood" \
     && ok "a new connection sends ten segments and waits for an answer, where it sent all it had at once" \
     || bad "a new connection sends ten segments and waits for an answer, where it sent all it had at once ($(grep 'nothing acked' "$T/flood"))"
 grep -qx "flood: our 4 SYNs start at numbers far apart" "$T/flood" \
@@ -1490,7 +1490,7 @@ grep -qx "flood: the reset to a stray ACK has 0 in its ack field" "$T/flood" \
     || bad "a reset to a stray ACK tells nothing of another connection's numbers ($(grep reset "$T/flood"))"
 
 # the other end of the card is test/probe.py: it answers probe's SYN, acks its one byte
-# and then says nothing of its own. SlopOS must ask whether it is still there; probe.py
+# and then says nothing of its own. Brix OS must ask whether it is still there; probe.py
 # answers the first two asks and no more: probe's read must end, with ETIMEDOUT as the reason.
 NOFILES=1 NET="-netdev dgram,id=n0,local.type=inet,local.host=127.0.0.1,local.port=$((HP + 3)),remote.type=inet,remote.host=127.0.0.1,remote.port=$((HP + 2)) -device virtio-net-pci,netdev=n0,mac=52:54:00:12:34:56" boot "$T/bare.efi"
 has "slop@" && type_line "probe"
@@ -1507,7 +1507,7 @@ f = open(sys.argv[1], "r+b")
 e = lambda t, s, n: bytes([0, 0, 0, 0, t, 0, 0, 0]) + struct.pack("<II", s, n)
 f.seek(446); f.write(e(0xEF, 2048, 131072) + e(0xDA, 133120, 8400000) + bytes(32) + b"\x55\xaa")
 f.seek(133120 * 512); f.write(b"SLOPDISK")' "$T/stick.img"
-# with a USB stick, KVM's own 8259 sometimes stops passing interrupts on (SlopOS goes deaf
+# with a USB stick, KVM's own 8259 sometimes stops passing interrupts on (Brix OS goes deaf
 # until a key comes, and that key is lost); QEMU's 8259 never did in 16 boots
 STICK="-machine kernel-irqchip=split -drive if=none,id=stick,format=raw,file=$T/stick.img -device qemu-xhci -device usb-storage,drive=stick"
 USB="$STICK -device qemu-xhci -device intel-hda -device pcie-root-port,id=rp1,chassis=1 -device e1000e,bus=rp1" boot "$T/bare.efi"
@@ -1541,19 +1541,19 @@ has "timer: the CPU's own timer ticks" \
     || bad "the CPU's own timer ticks, so a PIT whose interrupt never comes stops nothing"
 has "usb: mouse" && ok "a mouse behind a hub on that hub is found" || bad "a mouse behind a hub on that hub is found"
 printf q >&3
-# then a keyboard comes in while SlopOS runs, and QEMU's keys go to it
+# then a keyboard comes in while Brix OS runs, and QEMU's keys go to it
 echo "device_add usb-kbd,bus=xhci.0,port=2,id=k2" >&4
 count "usb: keyboard" 2
 keys s h o w spc slash b i g ret
 has "/big  L1-" && has "/3001" \
     && ok "a 3 MB file, which the stick writes in the background, is whole after a restart" \
     || bad "a 3 MB file, which the stick writes in the background, is whole after a restart"
-count "usb: keyboard" 2 && has "/big  L1-" && ok "a keyboard plugged in while SlopOS runs types" \
-    || bad "a keyboard plugged in while SlopOS runs types"
+count "usb: keyboard" 2 && has "/big  L1-" && ok "a keyboard plugged in while Brix OS runs types" \
+    || bad "a keyboard plugged in while Brix OS runs types"
 printf q >&3
 echo "device_add usb-kbd,bus=xhci.0,port=1.4,id=k3" >&4
-count "usb: keyboard" 3 && ok "a keyboard plugged into a hub while SlopOS runs is found" \
-    || bad "a keyboard plugged into a hub while SlopOS runs is found"
+count "usb: keyboard" 3 && ok "a keyboard plugged into a hub while Brix OS runs is found" \
+    || bad "a keyboard plugged into a hub while Brix OS runs is found"
 printf '\035' >&3            # the test image's usb brick breaks on Ctrl-]; Ctrl-U
 seen_re "brick usb broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" && printf '\025' >&3 \
     && count "usb: keyboard" 6 && seen "linux: the disk is back, so every file is saved to it again" \
@@ -1573,7 +1573,7 @@ printf q >&3
 sleep 1
 before=$(ink "$T/bb.ppm")
 printf '\031' >&3            # the test image's base breaks on Ctrl-Y: the last thing this boot does
-seen_re "SlopOS: the base broke: CPU fault 0x06 at 0xffffffff8[0-9a-f]+\. Hold the power key to switch off\." \
+seen_re "Brix OS: the base broke: CPU fault 0x06 at 0xffffffff8[0-9a-f]+\. Hold the power key to switch off\." \
     && after=$(ink "$T/bb.ppm") && [ "$after" -gt "$before" ] \
     && ok "a base that breaks says so on the screen too, with the fault and where ($before, then $after text pixels)" \
     || bad "a base that breaks says so on the screen too, with the fault and where"
@@ -1771,9 +1771,9 @@ count "tile: fork-exec: " 6 && ok "a second login starts the desk again" || bad 
 sleep 3
 keys meta_l-shift-e
 count "slop-greet: ready" 3
-keys esc                                # slop-greet ends, and SlopOS starts a new one
+keys esc                                # slop-greet ends, and Brix OS starts a new one
 count "slop-greet: starting" 2 && count "slop-greet: ready" 4 \
-    && ok "Esc ends slop-greet, and SlopOS starts a new one" || bad "Esc ends slop-greet, and SlopOS starts a new one"
+    && ok "Esc ends slop-greet, and Brix OS starts a new one" || bad "Esc ends slop-greet, and Brix OS starts a new one"
 login s l o p                           # 3 sessions and 2 greeters: 10 pictures, in 6 places
 count "tile: fork-exec: " 9 && ok "a third login finds room: each ended program gave its pictures back" \
     || bad "a third login finds room: each ended program gave its pictures back"
@@ -1842,7 +1842,7 @@ if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
     seen "F7 1 1" && seen "F8deep" \
         && ok "fuse2fs ends in good order at a signal, the folder is empty again, and a second mount works" \
         || bad "fuse2fs ends in good order at a signal, the folder is empty again, and a second mount works"
-    # mounted for writing; Linux's own e2fsck then checks the disk picture, on SlopOS
+    # mounted for writing; Linux's own e2fsck then checks the disk picture, on Brix OS
     type_line "dash -c 'kill \$(cat /tmp/fpid); sleep 1; fuse2fs -o fakeroot -f -s /fuse.img /mnt > /tmp/f.log 2>&1 & echo \$! > /tmp/fpid; sleep 1; echo hi > /mnt/new; echo W1 \$? \$(cat /mnt/new); mkdir /mnt/d; echo a > /mnt/d/a; echo b >> /mnt/d/a; echo W2 \$(cat /mnt/d/a | tr \"\\n\" +); echo longer > /mnt/t; echo s > /mnt/t; echo W3 \$(cat /mnt/t) \$(stat -c %s /mnt/t)'"
     seen "W1 0 hi" && seen "W2 a+b+" && seen "W3 s 2" \
         && ok "a file is made and written in the mounted folder, a second write adds to its end, and a new write cuts it first" \
@@ -1873,7 +1873,7 @@ if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
         || bad "poweroff unmounts the folder first and waits until fuse2fs has ended in good order"
     # the store: an ext4 file system in a file on another system's disk, which both systems
     # use. Here an NVMe disk has it in two pieces that a second map on the boot disk names
-    # (test/nvstore.py), with a guard sector on each side of every piece. SlopOS must mount
+    # (test/nvstore.py), with a guard sector on each side of every piece. Brix OS must mount
     # it from /dev/store, write files that Linux's e2fsck finds whole, and write nowhere
     # else; with a map whose mark is not on the disk it must leave the disk alone. The
     # same disk has the files' place (test/nvplace.py), as the laptop's disk has both.
@@ -1896,8 +1896,8 @@ if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
     e2fsck -fn "$T/store.out" > /dev/null 2>&1 && [ "$(debugfs -R 'cat /new.txt' "$T/store.out" 2>/dev/null)" = from-slop ] \
         && [ "$(debugfs -R 'cat /seq.txt' "$T/store.out" 2>/dev/null | cksum)" = "3231941463 108894" ] \
         && [ "$sg0" = "$(python3 -I test/nvstore.py guards "$T" | sha256sum)" ] && seen "STORE-ENDED 0" \
-        && ok "the store on an NVMe disk, beside the files' place, mounts from /dev/store; Linux finds what SlopOS wrote and the file system whole, and no sector beside a piece is written" \
-        || bad "the store on an NVMe disk, beside the files' place, mounts from /dev/store; Linux finds what SlopOS wrote and the file system whole, and no sector beside a piece is written"
+        && ok "the store on an NVMe disk, beside the files' place, mounts from /dev/store; Linux finds what Brix OS wrote and the file system whole, and no sector beside a piece is written" \
+        || bad "the store on an NVMe disk, beside the files' place, mounts from /dev/store; Linux finds what Brix OS wrote and the file system whole, and no sector beside a piece is written"
     sall=$(sha256sum < "$T/nvst.img")
     NET=" " CARDS="$NVT" STORE="$T/storebad.map" FILES="$T/fusefiles" boot "$T/bare.efi" 400
     has "nvme: the store is not where its map says, so it is left alone" && has "slop@" \
@@ -1911,7 +1911,7 @@ if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
 else
     echo "SKIP the FUSE tests: no fuse2fs in ~/.cache/slop-fuse/x (apt-get download fuse2fs, dpkg-deb -x)"
 fi
-# bricks swapped in while SlopOS runs, in an image with a swap room for two linux bricks but
+# bricks swapped in while Brix OS runs, in an image with a swap room for two linux bricks but
 # not three (test/swapblobs.py). gap N: wait until /dev/brick says the next brick goes to
 # the Nth place of $T/places, and take the bytes free there into $room
 gap() {
@@ -1983,15 +1983,15 @@ base_in base-irq 1 "broke: CPU fault 06 $back" 2 && base_in base-fault 1 "broke:
     && base_in base-door 1 "broke: CPU fault 06 $back" 4 \
     && ok "and so does one that breaks in an interrupt, in a fault, or in a door" \
     || bad "and so does one that breaks in an interrupt, in a fault, or in a door"
-base_in base-a 1 stays 1 && ok "a new base takes over while SlopOS runs, and stays" \
-    || bad "a new base takes over while SlopOS runs, and stays"
+base_in base-a 1 stays 1 && ok "a new base takes over while Brix OS runs, and stays" \
+    || bad "a new base takes over while Brix OS runs, and stays"
 base_in base-b 4 stays 2 && base_in base-c 5 stays 3 \
     && base_in base-late 6 "broke: CPU fault 06 $back" 5 \
     && ok "a swapped-in base can be swapped too, and goes on when the next one breaks" \
     || bad "a swapped-in base can be swapped too, and goes on when the next one breaks"
-echo "mce 0 1 0xb200000000000000 0x5 0 0" >&4       # the last test: SlopOS stops after it
-has "SlopOS: machine check, bank 0x01, status 0xb200000000000000" \
-    && ok "a machine check is caught, and SlopOS says which bank and its status" \
-    || bad "a machine check is caught, and SlopOS says which bank and its status"
+echo "mce 0 1 0xb200000000000000 0x5 0 0" >&4       # the last test: Brix OS stops after it
+has "Brix OS: machine check, bank 0x01, status 0xb200000000000000" \
+    && ok "a machine check is caught, and Brix OS says which bank and its status" \
+    || bad "a machine check is caught, and Brix OS says which bank and its status"
 [ $fails = 0 ] && echo "all passed" || { echo "$fails failed"; tail -c 800 "$T/serial"; }
 exit $fails

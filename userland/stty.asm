@@ -539,7 +539,7 @@ ccs:    dq c_intr
         db VTIME, 1, 0, 0, 0, 0, 0, 0
         dq 0
 
-; a new terminal's settings, as SlopOS and Linux give them
+; a new terminal's settings, as Brix OS and Linux give them
 tio0:   dd 0x500, 5, 0xBF, 0x8A3B
         db 0, 3, 0x1C, 0x7F, 0x15, 4, 0, 1
         times 12 db 0

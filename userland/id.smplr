@@ -1,4 +1,4 @@
-// id: who runs this, as Linux's id. SlopOS has one user, number 0, named by USER.
+// id: who runs this, as Linux's id. Brix OS has one user, number 0, named by USER.
 // -u, -g and -G give the number alone; with -n the name instead.
 uses "opts"
 

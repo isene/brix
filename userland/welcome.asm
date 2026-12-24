@@ -1,4 +1,4 @@
-; welcome: says "Welcome to SlopOS" with its version, then becomes bare. The desk's first
+; welcome: says "Welcome to Brix OS" with its version, then becomes bare. The desk's first
 ; glass starts with it (programs/tilerc). The version is the one uname -v gives.
 ; Build: nasm -f elf64 welcome.asm -o welcome.o && ld welcome.o -o welcome
 default rel

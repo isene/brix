@@ -362,7 +362,7 @@ print:  mov eax, 1
 section .bss
 files_at: resq 1
 files_n:  resq 1
-booted:   resb 1                ; as the base has it: 1 once SlopOS runs
+booted:   resb 1                ; as the base has it: 1 once Brix OS runs
 card:     resb 1                ; 1: pci finds the card
 pml4:   resq 512
 regs:   resb 65536

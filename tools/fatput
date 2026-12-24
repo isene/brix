@@ -6,8 +6,8 @@
 
 Writes FILE as PATH, for example EFI/BOOT/BOOTX64.EFI. Names are 8.3 names and the
 folders must be there. With --keep, the file PATH had before becomes OLD, a name in
-the same folder, and the OLD from before is dropped: the new SlopOS goes in and the
-last one stays as a way back. On SlopOS, DEVICE is /dev/boot (`make install`).
+the same folder, and the OLD from before is dropped: the new Brix OS goes in and the
+last one stays as a way back. On Brix OS, DEVICE is /dev/boot (`make install`).
 
 The order keeps the old file whole until the end: the new bytes go to free clusters,
 then the cluster table, then the folder entries switch, and only then are the old

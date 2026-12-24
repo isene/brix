@@ -147,7 +147,7 @@ emit:   push rax
         pop rax
         ret
 
-; the doors the brick calls, and the four it brings its own of on SlopOS
+; the doors the brick calls, and the four it brings its own of on Brix OS
 pci:    mov eax, -1
         cmp ebx, [hubslot]
         jne .r

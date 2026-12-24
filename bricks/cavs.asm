@@ -99,7 +99,7 @@ cv_loud:
         lea rsi, [cv_nolou]     ; the message and its answer are in cv_num
         jmp cv_say
 
-; cv_start: find the chip. Started again, or swapped in, while SlopOS runs: the files are
+; cv_start: find the chip. Started again, or swapped in, while Brix OS runs: the files are
 ; read long ago, so go on at once.
 cv_start:
         push rbx
@@ -418,7 +418,7 @@ cv_find:
         mov byte [cv_state], 4
         jmp cv_tick.next
 
-; 4: load them, a piece a TICK, so the rest of SlopOS goes on meanwhile. After the last
+; 4: load them, a piece a TICK, so the rest of Brix OS goes on meanwhile. After the last
 ; piece they start again, and leave the wire for a moment: back to step 3.
 cv_load:
         mov ebp, 2                      ; about 5 ms

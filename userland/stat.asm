@@ -1,7 +1,7 @@
 ; stat: what the system knows about each file named, as Linux's stat. -c FORMAT (or
 ; --format=FORMAT, or --printf=FORMAT without the newline) prints only the parts asked for:
 ; %n name, %s size, %b blocks, %F kind, %a mode in octal, %A mode as rwx, %i inode, %h links,
-; %Y %X %Z the time of change (SlopOS keeps one time; 0 for a built-in file), %% a percent sign. -L and -t are taken and dropped.
+; %Y %X %Z the time of change (Brix OS keeps one time; 0 for a built-in file), %% a percent sign. -L and -t are taken and dropped.
 ; Build: nasm -f elf64 stat.asm -o stat.o && ld stat.o -o stat
 default rel
 section .text

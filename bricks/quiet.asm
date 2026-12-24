@@ -3,7 +3,7 @@
 ; not show the screen (a laptop's second GPU), a network card neither the net nor the
 ; wifi brick drives, an NVMe disk (UEFI has read the files by then), and the kinds in
 ; qt_cls: a camera's and an AI chip, a card reader, a sound card, a USB4 host, and each
-; xHCI but the one the usb brick drives. Started again while SlopOS runs, it leaves each
+; xHCI but the one the usb brick drives. Started again while Brix OS runs, it leaves each
 ; card a brick drives as it is (a brick turns on its bus mastering), and repeats none of
 ; its chip setup: the cores, the screen's firmware and self refresh, the backlight and
 ; RC6 keep what the first start set. It looks at bus 0 and the buses under its bridges. Two TICKs later it reads each card back and
@@ -204,7 +204,7 @@ qt_maybe:
         je .net
         cmp al, 3
         je .display
-        cmp byte [booted], 0    ; started again while SlopOS runs: a card a brick drives
+        cmp byte [booted], 0    ; started again while Brix OS runs: a card a brick drives
         je .cls                 ; (the disk, the sound chip) reaches memory itself, so
         mov ecx, r12d           ; its bus mastering is on; it stays as it is
         shl ecx, 8
@@ -817,7 +817,7 @@ qt_ms:  push rax
 ; main one (0) and pipe A's (1): its dwords to its place, then its list of registers
 ; and values. A pipe program's events (registers ending 0x034 to 0x050) get 0x00010001,
 ; off. Then pipe A's program on, and the sleep states up to DC6 allowed. The file is
-; Intel's and no part of SlopOS; with no such file nothing is done. A file's numbers
+; Intel's and no part of Brix OS; with no such file nothing is done. A file's numbers
 ; are checked against its length, and every register it names must lie in the DMC's
 ; range. rsi = the registers; keeps rsi and r8.
 qt_dmc: push rbx
@@ -1309,7 +1309,7 @@ qt_cap: mov ecx, r12d
 ; (DevIdle, bit 2) is set. Config 0x9C points to that register in BAR 0: its place in bits
 ; 4 up, 1 in the low four. On the Dell the second USB controller's part then switched off,
 ; and another part with it. Only a card in D0 with its memory on and the controller halted
-; is touched, so a start while SlopOS runs (the card asleep) leaves it as it is. r8d =
+; is touched, so a start while Brix OS runs (the card asleep) leaves it as it is. r8d =
 ; vendor and device. Keeps rbx r8 r12.
 qt_idle:
         cmp r8w, 0x8086

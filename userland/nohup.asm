@@ -1,6 +1,6 @@
 ; nohup: runs a command that goes on when its terminal hangs up, as Linux's nohup: SIGHUP is
 ; ignored, and output meant for the terminal goes to nohup.out. Called nice, the same
-; program runs the command as it is: SlopOS gives every program the same share of the CPU,
+; program runs the command as it is: Brix OS gives every program the same share of the CPU,
 ; so -n N changes nothing, and nice alone prints 0.
 ; Build: nasm -f elf64 nohup.asm -o nohup.o && ld nohup.o -o nohup
 default rel

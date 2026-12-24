@@ -1,4 +1,4 @@
-; poweroff: switches the machine off. SlopOS saves the files that changed
+; poweroff: switches the machine off. Brix OS saves the files that changed
 ; first, so nothing typed a moment ago is lost.
 ; Build: nasm -f elf64 poweroff.asm -o poweroff.o && ld poweroff.o -o poweroff
 default rel

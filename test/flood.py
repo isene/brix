@@ -1,22 +1,22 @@
-# flood.py MYPORT QEMUPORT: the network on the other end of SlopOS's card, by QEMU's
-# dgram netdev. It answers DHCP (SlopOS gets 10.0.9.15), then sends 20 SYNs to port 9
-# from made-up addresses that never answer, as a flood of forged SYNs does, and SlopOS
+# flood.py MYPORT QEMUPORT: the network on the other end of Brix OS's card, by QEMU's
+# dgram netdev. It answers DHCP (Brix OS gets 10.0.9.15), then sends 20 SYNs to port 9
+# from made-up addresses that never answer, as a flood of forged SYNs does, and Brix OS
 # must answer every one (it once ran out of buffers out and answered 4 to 7). Then a SYN
 # with a wrong checksum from 10.0.9.200, a right one from 10.0.9.201, one with a wrong
 # IP header checksum from 10.0.9.202 and one that says IP version 6 from 10.0.9.203,
-# and to UDP port 10 "bad!" with a wrong checksum and "good" with a right one. SlopOS
+# and to UDP port 10 "bad!" with a wrong checksum and "good" with a right one. Brix OS
 # must send 10.0.9.201 a SYN, ACK (to the gateway's MAC, as no ARP answer comes) and
 # the others none. Then an ACK from 10.0.9.204 that belongs to no connection: the reset
 # that answers it must say 0 in its ack field, as it has no ACK flag (it said the first
-# number of the last SYN plus one, which helps a forger). SlopOS's 4 SYNs to 192.0.2.1
+# number of the last SYN plus one, which helps a forger). Brix OS's 4 SYNs to 192.0.2.1
 # must start at numbers far apart, as random ones are: the CPU's clock gave numbers
 # some 10,000 apart. Then 34 connections to port 11, where nobody accepts, from
 # addresses past the gateway: each SYN must get a SYN, ACK, and no ACK a reset; 32
 # wait in the queue and the last 2 ACKs are dropped (a full queue of 8 reset 26 of
 # them). The first of our 4 SYNs must say "window scale 5"; it gets a SYN, ACK that
-# scales too, then 112,000 bytes that no program reads, and SlopOS must take them all
+# scales too, then 112,000 bytes that no program reads, and Brix OS must take them all
 # (with a window of 64 KiB it took 65,536). That connection also gets 100,000 bytes to send,
-# to a window of 8 MiB, and none is acked: SlopOS must stop at ten segments (it sent all
+# to a window of 8 MiB, and none is acked: Brix OS must stop at ten segments (it sent all
 # at once, and a real network dropped most of them). Before those bytes it gets three
 # segments that each start past a gap: the answer to the third must name all three
 # stretches, the newest first (SACK), so the other end sends only what is missing; with
@@ -208,7 +208,7 @@ def main() -> None:
     else:
         print("flood: our 4 SYNs start at numbers far apart")
     print("flood: our SYN says window scale %s, and %d bytes nobody read were taken" % (scale, took))
-    print("flood: with nothing acked, SlopOS sent %d bytes" % out)
+    print("flood: with nothing acked, Brix OS sent %d bytes" % out)
     print("flood: past three gaps, the answer names %s" % (" ".join(named) or "none"))
     four = {"10.0.9.%d" % n for n in (200, 201, 202, 203)}
     if asked & four == {"10.0.9.201"}:

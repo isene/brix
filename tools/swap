@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""swap: put a new brick into the running SlopOS, with no restart.
+"""swap: put a new brick into the running Brix OS, with no restart.
 
     tools/swap BRICK        build bricks/BRICK.asm for the running build, swap it in
     tools/swap base         the same for the base, slopos.asm
@@ -63,7 +63,7 @@ def running() -> tuple[int, int, int]:
     except PermissionError:
         sys.exit("swap: /dev/brick is locked: run this again as: unlock tools/swap ...")
     except OSError:
-        sys.exit("swap: no /dev/brick here: this SlopOS is older than 0.0.162")
+        sys.exit("swap: no /dev/brick here: this Brix OS is older than 0.0.162")
     stamp, at, room = (int(x, 16) for x in text)
     return stamp, at, room
 
@@ -255,7 +255,7 @@ def main() -> None:
     try:
         os.write(fd, blob)
     except OSError as e:
-        sys.exit(f"swap: SlopOS refused it: {e.strerror}")
+        sys.exit(f"swap: Brix OS refused it: {e.strerror}")
     finally:
         os.close(fd)
     if name == "base":

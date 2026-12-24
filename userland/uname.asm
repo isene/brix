@@ -1,7 +1,7 @@
 ; uname: names the system: uname [-snrvma]. -s the system (the default), -n the
 ; machine's name, -r the release, -v the version, -m the processor, -a all five.
 ; The system call says "Linux 6.1.0", since Linux programs ask it what they run on.
-; This tool says the truth to a person: SlopOS, and SlopOS's own version as the release.
+; This tool says the truth to a person: Brix OS, and Brix OS's own version as the release.
 ; Called as hostname, it prints the machine's name. Simpler has no call for these.
 ; Build: nasm -f elf64 uname.asm -o uname.o && ld uname.o -o uname
 default rel
@@ -13,20 +13,20 @@ _start:
         mov eax, 63                     ; uname(buf): six names, 65 bytes each
         lea rdi, [uts]
         syscall
-        lea rsi, [uts + 3 * 65]         ; the version: "#1 SlopOS 0.0.1"
-        mov rax, '#1 SlopO'
+        lea rsi, [uts + 3 * 65]         ; the version: "#1 Brix OS 0.0.1"
+        mov rax, '#1 Brix '
         cmp [rsi], rax
         jne .lin                        ; another system: say what it says
-        cmp word [rsi + 8], 'S '
+        cmp word [rsi + 8], 'OS'
         jne .lin
-        add rsi, 10
+        add rsi, 11
         lea rdi, [uts + 2 * 65]         ; the release
 .rel:   lodsb
         stosb
         test al, al
         jnz .rel
-        mov dword [uts], 'Slop'
-        mov dword [uts + 4], 'OS'       ; with its 0
+        mov dword [uts], 'Brix'
+        mov dword [uts + 4], ' OS'      ; with its 0
 .lin:
         xor r12d, r12d                  ; r12 = the names wanted, bit i for name i
         mov rsi, [rbp]                  ; argv[0]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that the bricks reach the base's code only through its doors.
 
-A base swapped in while SlopOS runs can only move what the doors point at. So a brick may
+A base swapped in while Brix OS runs can only move what the doors point at. So a brick may
 name the doors, what stands between base_keep and base_keep_end, and the base's memory;
 never another label of the base's code. Run in the repo's folder; prints "doors right".
 """
@@ -17,7 +17,7 @@ keep, rest = rest.split("\nbase_keep_end:", 1)
 doors = re.findall(r"^\s+DOOR (\w+), ", base, re.M)
 text = "".join(re.split(r"^section \.bss.*?(?=^section \.text|\Z)", head + rest,
                         flags=re.M | re.S))
-# image is where SlopOS lies in memory, which no base moves
+# image is where Brix OS lies in memory, which no base moves
 shut = set(LABEL.findall(text)) - set(LABEL.findall(keep)) - {"image"}
 wrong = []
 for path in sorted(glob.glob("bricks/*.asm")):

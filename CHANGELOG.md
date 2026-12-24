@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.339
+
+- SlopOS is now **Brix OS**: one brick, several bricks, all the Brix. The screen's first
+  line, the shell, `uname`, the login screen and every text say the new name. The files,
+  the folders on the boot disk and the repo keep the name slopos for now, so nothing that
+  starts the system changes. The entries below keep the old name.
+
 ## 0.0.338
 
 - New dim times written to `/dev/backlight` count from that write. They counted from

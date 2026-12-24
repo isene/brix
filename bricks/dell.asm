@@ -482,7 +482,7 @@ dl_find:
 dl_batis:       db "dell: the battery can be read", 10
 dl_batis_len    equ $ - dl_batis
 
-; dl_lid: a closed lid makes the screen dark and nothing more; SlopOS never suspends. Bit
+; dl_lid: a closed lid makes the screen dark and nothing more; Brix OS never suspends. Bit
 ; 4 of the controller's byte 0 is 1 while the lid is open (Dell's _LID). When it closes,
 ; the backlight's level is kept and set to 0; when it opens, the level comes back. The
 ; backlight is register 0xC8258 of an Intel screen chip at 00:02.0, and 0xC8254 is its

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """slopsync [--pass-file FILE] push|pull|ls PLACE [LIST]: carry files between this Linux
-and a SlopOS stick's ciphered files' place (PLACE: its second partition, or a file).
+and a Brix OS stick's ciphered files' place (PLACE: its second partition, or a file).
 
 LIST has a line per file or folder, "/here/on/linux => /there/on/slopos". A line
 "!name" leaves out every file and folder of that name, and "!name/" only folders;
@@ -79,7 +79,7 @@ def entry(mode: int, path: str, data: bytes, raw: bytes | None = None) -> bytes:
 
 
 def changed(path: str, raw: bytes | None) -> int:
-    """When SlopOS last changed a file: kept in the last 8 bytes of a path's room, if free."""
+    """When Brix OS last changed a file: kept in the last 8 bytes of a path's room, if free."""
     return struct.unpack_from("<Q", raw, 248)[0] if raw and len(path.encode(errors="surrogateescape")) < 248 else 0
 
 

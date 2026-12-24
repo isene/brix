@@ -1,5 +1,5 @@
 ; gpu: Intel's graphics chip in the Dell (Arrow Lake, 8086:7D51), the part that draws. This
-; is the driver's second step, and the first one inside SlopOS: when /dev/gpu is written,
+; is the driver's second step, and the first one inside Brix OS: when /dev/gpu is written,
 ; the brick gives the chip's render engine one context, and checks that three numbers land
 ; in memory. The first comes from the ring, the second from a batch that lies in an
 ; address space of its own (as a program's batches will), the third from the ring again.

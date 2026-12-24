@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """mkcrypt [--iter N] [--pass-file FILE] PLACE [LIST]: make PLACE (a partition, or a
-file) a ciphered files' place for SlopOS, and put the files LIST names in it.
+file) a ciphered files' place for Brix OS, and put the files LIST names in it.
 
-It asks for a passphrase twice; SlopOS asks for it at each start. Without it the
+It asks for a passphrase twice; Brix OS asks for it at each start. Without it the
 files are gone for good. LIST has a line per file, "/here/on/linux => /there/on/slopos"
 (tools/mkhome --crypt writes build/secret.list). What was in PLACE before is lost.
 
@@ -55,7 +55,7 @@ def entry(mode: int, path: str, data: bytes) -> bytes:
 
 
 def image(lines: list[str]) -> bytes:
-    """The files as SlopOS keeps them: each folder on the way first, then the file."""
+    """The files as Brix OS keeps them: each folder on the way first, then the file."""
     out, seen = [], set()
     for line in lines:
         line = line.strip()
@@ -97,7 +97,7 @@ def main() -> None:
     if not 1 <= len(pw) <= 63 or any(c < 32 or c > 126 for c in pw):
         sys.exit("mkcrypt: a passphrase is 1 to 63 plain ASCII characters")
     if any(not (chr(c).isalnum() or c == 32) for c in pw):
-        print("mkcrypt: mind that SlopOS reads the keyboard as a US one when it asks:")
+        print("mkcrypt: mind that Brix OS reads the keyboard as a US one when it asks:")
         print("         signs may sit on other keys there than here")
     files = b""
     if len(a) == 2:
@@ -114,7 +114,7 @@ def main() -> None:
         salt = os.urandom(16)
         key, check = keys(pw, salt, rounds)
         first = b"SLOPCRPT" + struct.pack("<II", 1, rounds) + salt + check
-        own = b"SLOPDISK" + struct.pack("<QI", used, 0)  # SlopOS's own first sector
+        own = b"SLOPDISK" + struct.pack("<QI", used, 0)  # Brix OS's own first sector
         d.seek(0)
         d.write(first.ljust(512, b"\0") + xts(key, 1, own.ljust(512, b"\0")))
         for i in range(len(files) // PIECE):

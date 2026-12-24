@@ -1,4 +1,4 @@
-# tile on SlopOS: the status bar, the live wallpaper and one terminal at start
+# tile on Brix OS: the status bar, the live wallpaper and one terminal at start
 exec tile-strip
 exec astro --wall
 exec glass

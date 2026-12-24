@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ampfile OUT [SPK]: make the one file SlopOS loads the laptop's Cirrus CS35L56
+"""ampfile OUT [SPK]: make the one file Brix OS loads the laptop's Cirrus CS35L56
 amplifiers with, from the files Linux has for this laptop in /lib/firmware/cirrus: the
 firmware, the tuning for each of the four amplifiers, and what the factory measured on
 its speakers (from a UEFI variable). SPK is the speaker number Linux picked (0).

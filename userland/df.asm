@@ -1,4 +1,4 @@
-; df: how much room is left for files, in MiB. SlopOS keeps files in memory (1 GiB
+; df: how much room is left for files, in MiB. Brix OS keeps files in memory (1 GiB
 ; at most) and saves them to the disk; a file may not take the last 32 MiB, which
 ; programs need to start, so that room is not counted as free. Simpler has no call
 ; for this.

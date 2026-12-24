@@ -1,5 +1,5 @@
 # funkpix.py FUNKEYS: run funkeys in a terminal that says it is kitty (TERM=xterm-kitty),
-# on a PATH with no ImageMagick, as in glass on SlopOS, and check that the cards' pictures
+# on a PATH with no ImageMagick, as in glass on Brix OS, and check that the cards' pictures
 # go out as kitty pictures, not as half blocks.
 import os, pty, select, shutil, struct, sys, tempfile, termios, fcntl, time
 

@@ -1,6 +1,6 @@
-# SlopOS Atlas
+# Brix OS Atlas
 
-A map of SlopOS: its parts, how a key press travels through them, how it
+A map of Brix OS: its parts, how a key press travels through them, how it
 compares with Linux and BSD, and where each file lives. It is kept up to
 date with each release. [ATLAS.html](https://raw.githack.com/isene/slopos/master/ATLAS.html)
 is the same map to click through, with the plan to split the linux brick.
@@ -61,7 +61,7 @@ the last 4 KiB of what the base and the bricks said, which `dmesg` reads from `/
 
 `echo on > /dev/probe` makes the base time each message it hands a brick; `cat /dev/probe`
 shows per brick and per message type how many came, how long each took and the longest.
-Off, as SlopOS starts, it costs one compare per message.
+Off, as Brix OS starts, it costs one compare per message.
 
 A brick reaches every helper through a door: a short jump through one table (`doors` in
 `slopos.asm`). `test/doors.py` checks that no brick goes around the doors. What the base knows while it
@@ -82,7 +82,7 @@ its top are its manifest: the message types it hears, the types it sends, and
 the interrupt lines it may open (`types.inc` lists the types; README has the
 table). The base hands it only the types it hears.
 
-A brick can be swapped while SlopOS runs: `tools/swap quiet` builds
+A brick can be swapped while Brix OS runs: `tools/swap quiet` builds
 `bricks/quiet.asm` against the running build's map and writes it to
 `/dev/brick`. The base puts its code in a 2 MiB swap room and lets it take
 over between two messages. A brick swapped out gives its place back once no program
@@ -179,7 +179,7 @@ when it ends. `reboot` and `poweroff` wait the same way, then call the base's
 | Reading and writing | `read` and `write` for each kind of file | 9337 |
 | eventfd and shared memory | `eventfd`, `memfd_create`, `/proc` files written at each read | 9881 |
 | FUSE | `/dev/fuse`, `mount` and `umount2`: a folder whose files a program serves, for reading and writing | 10263 |
-| Hardware files | `/dev/mem`, `/dev/msr`, `/dev/port`, `/dev/pci`, `/dev/boot` (the boot partition, so SlopOS installs itself) | 12002 |
+| Hardware files | `/dev/mem`, `/dev/msr`, `/dev/port`, `/dev/pci`, `/dev/boot` (the boot partition, so Brix OS installs itself) | 12002 |
 | Channels | 64 KiB rings of bytes under pipes, sockets and terminals | 14543 |
 | Terminals and line mode | `/dev/ptmx`, `/dev/pts/N`, Enter and Backspace | 15064 |
 | Sockets | Unix sockets, and TCP and UDP when there is a network card | 15428 |
@@ -247,9 +247,9 @@ quiet stays whole, and so do signals, the table of programs and the open files i
 
 ## How Linux-like, how BSD-like
 
-To a program, SlopOS looks like Linux. Inside, it is neither Linux nor BSD.
+To a program, Brix OS looks like Linux. Inside, it is neither Linux nor BSD.
 
-| | Linux | FreeBSD | SlopOS |
+| | Linux | FreeBSD | Brix OS |
 |---|---|---|---|
 | Shape | one big kernel, with loadable modules | one big kernel, with modules | a small base and bricks that talk by messages |
 | Walls | programs in user mode, kernel apart | the same | programs in user mode; a brick marked `RING3` too; the base and the other bricks share the most trusted mode |
@@ -298,7 +298,7 @@ The paths follow Linux and Debian, so programs find what they expect.
               the tools in Simpler (ls, cat, cp, mv, rm, sort, find, diff, ps ...), mkdir, kill, xargs, reboot ...;
               on the desktop also frame, tile, tile-strip, glass, tock, astro, launch, bits-*
 /dev          null, zero, urandom, random, tty, ptmx, pts/N, dsp, dri/card0, input/event0, shm;
-              backlight, volume, wifi, probe, tick, unlock and brick (SlopOS's own); mem, msr, port,
+              backlight, volume, wifi, probe, tick, unlock and brick (Brix OS's own); mem, msr, port,
               pci, boot, nvme and vault (the hardware and the ciphered place)
 /proc         self/maps, meminfo, stat, loadavg, uptime, ps; a folder N for each program,
               with comm, stat, status and cmdline
@@ -328,7 +328,7 @@ Files come from three places, searched in this order:
 | Written in Rust, our own | The Fe2O3 programs (scribe, pointer, astro, tock, launch, the configurators), gaze and deck |
 | Taken unchanged from Debian or Ubuntu | dash, zenity, ssh, e2fsck and fuse2fs, glibc and its loader, and what gaze needs: WebKit, GTK, Mesa and GStreamer. They are copied from the builder's Linux at build time and are not in the repo |
 | Taken unchanged from elsewhere | Claude Code and Syncthing (their makers' Linux builds), Intel's firmware for wifi, screen and sound, the DejaVu fonts, Mozilla's list of trusted roots |
-| From the Linux kernel | No code. SlopOS answers the same system calls, and its drivers use facts read from Linux's drivers and Intel's papers: register numbers and the order of steps |
+| From the Linux kernel | No code. Brix OS answers the same system calls, and its drivers use facts read from Linux's drivers and Intel's papers: register numbers and the order of steps |
 
 ## Four images from one source
 

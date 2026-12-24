@@ -1,4 +1,4 @@
-; keeplog: copy SlopOS's log (/proc/log) to /var/log/last.log, so what happened before a
+; keeplog: copy Brix OS's log (/proc/log) to /var/log/last.log, so what happened before a
 ; shutdown or a restart can be read after it. reboot and poweroff call it before they
 ; save the files. A step that fails ends it; nothing is said. Changes rax, rcx, rdx,
 ; rsi, rdi, r11, r12 and r13.

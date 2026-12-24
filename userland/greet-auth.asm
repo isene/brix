@@ -1,5 +1,5 @@
 ; greet-auth: the login gate slop-greet runs, as /usr/local/bin/bolt-greet-auth, when
-; no ciphered files are in use. Run with no argument it says no at once: SlopOS has
+; no ciphered files are in use. Run with no argument it says no at once: Brix OS has
 ; no reader. With --password it reads the typed password from stdin and says yes
 ; (exit 0) only when it matches /etc/greet-pass. Any other way it ends says no.
 ;

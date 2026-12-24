@@ -1,5 +1,5 @@
 #!/bin/dash
-# powerlab [FOLDER]: write down how SlopOS leaves the laptop's hardware, to compare with
+# powerlab [FOLDER]: write down how Brix OS leaves the laptop's hardware, to compare with
 # what another system (Linux, say) leaves on the same laptop. It only reads.
 #
 #   devices.txt  a line per PCI card: its sleep state (D0 is awake) and its link's ASPM bits

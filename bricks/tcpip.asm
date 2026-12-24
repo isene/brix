@@ -772,7 +772,7 @@ net_udpin:
 ; net_icmpin: an ICMP message in the frame at rdi, esi bytes long. An echo's answer
 ; waits in the ping socket whose port is the echo's number, the whole message, as a UDP
 ; datagram would. An echo this machine sent to itself (127.0.0.1) is made its own
-; answer here. All else is dropped: SlopOS answers no ping from the network.
+; answer here. All else is dropped: Brix OS answers no ping from the network.
 net_icmpin:
         call net_ip4
         jc .r

@@ -5,7 +5,7 @@
 ; Build: nasm -f elf64 xargs.asm -o xargs.o && ld xargs.o -o xargs
 default rel
 IN_MAX   equ 262144                     ; the bytes of words it reads
-RUN_MAX  equ 6000                       ; the bytes of words one run takes (SlopOS has 8 KiB)
+RUN_MAX  equ 6000                       ; the bytes of words one run takes (Brix OS has 8 KiB)
 WORDS    equ 1000                       ; the words one run takes
 section .text
 global _start

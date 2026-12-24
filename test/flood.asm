@@ -261,7 +261,7 @@ _start:
         dec r12d
         jnz .o4
 .x4:    mov r12d, 40                    ; 100,000 bytes for the first one: flood.py acks
-.w4:    mov eax, 1                      ; none, and counts how many SlopOS sends anyway
+.w4:    mov eax, 1                      ; none, and counts how many Brix OS sends anyway
         mov edi, r14d
         lea rsi, [big]
         mov edx, 100000

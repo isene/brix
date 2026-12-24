@@ -1,7 +1,7 @@
 ; ptyname: a test of what openpty and ttyname need, as sshd uses them for a login with a
 ; terminal. glibc's openpty opens /dev/ptmx and asks for the slave side with the ioctl
 ; TIOCGPTPEER; ttyname reads the link /proc/self/fd/N and checks that stat of that name
-; gives the same file. Before, SlopOS answered TIOCGPTPEER with 0, and glibc took fd 0,
+; gives the same file. Before, Brix OS answered TIOCGPTPEER with 0, and glibc took fd 0,
 ; the console, for the slave. Last a child calls setsid, as sshd does before it gives
 ; the login its terminal: /dev/tty must fail then, and lead to the slave once the child
 ; has opened it (what the child writes there, the master reads).
@@ -116,7 +116,7 @@ _start:
         sete al
         call put
         mov eax, 16                     ; TIOCGPTPEER on the slave: an error (Linux
-        mov edi, r13d                   ; says EIO, SlopOS ENOTTY)
+        mov edi, r13d                   ; says EIO, Brix OS ENOTTY)
         mov esi, 0x5441
         mov edx, 0x102
         syscall

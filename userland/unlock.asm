@@ -21,7 +21,7 @@ _start:
         mov esi, 2
         syscall
         test eax, eax
-        js run                          ; an older SlopOS: nothing is locked
+        js run                          ; an older Brix OS: nothing is locked
         mov ebp, eax
         mov edi, ebp
         xor eax, eax

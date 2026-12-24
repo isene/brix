@@ -1,6 +1,6 @@
 # Battery
 
-What SlopOS does to save battery, what each step gained, and what is still open.
+What Brix OS does to save battery, what each step gained, and what is still open.
 All numbers are from one Dell laptop with a Meteor Lake chip, idle, with the
 CHasm desktop up. Linux on the same laptop idles at 2.7 W (1.85 W with the backlight off).
 
@@ -16,14 +16,14 @@ CHasm desktop up. Linux on the same laptop idles at 2.7 W (1.85 W with the backl
 - Say the backlight level with every number. 30% costs 0.8 W and 62% costs 1.5 W.
 - A key or touchpad touch lights the keyboard for one minute on this laptop: 0.34 W at half
   level, 0.94 W at full. Start a reading 70 seconds after the last touch, on both systems.
-- From 0.0.202 SlopOS starts the backlight at 60%, the level Linux is measured at. Numbers
+- From 0.0.202 Brix OS starts the backlight at 60%, the level Linux is measured at. Numbers
   from before that were taken at 30% unless they say otherwise; add 0.7 W to compare.
 
 ## What is in code
 
 Each line is one step, with the version that brought it.
 
-| Version | What SlopOS does | Battery, before and after |
+| Version | What Brix OS does | Battery, before and after |
 |---|---|---|
 | 0.0.45 | An idle core sleeps as deep as it can (`MWAIT`) | not measured |
 | 0.0.91 | The graphics part rests when idle (RC6) | not measured |
@@ -98,15 +98,15 @@ level (C2) 43 to 72% of the time, with Syncthing, the mail search and a browser 
 | Backlight off | 2.62 W | 2.42 W | C10 33% |
 | Wifi radio off | 3.67 W | 2.43 W | C10 16% |
 
-SlopOS the same evening, backlight 60%, wifi joined, no stick: 4.05 to 4.21 W, chip 2.1 W,
-C8 78 to 80%. So a Linux that is still starting up draws what SlopOS draws at rest, and
+Brix OS the same evening, backlight 60%, wifi joined, no stick: 4.05 to 4.21 W, chip 2.1 W,
+C8 78 to 80%. So a Linux that is still starting up draws what Brix OS draws at rest, and
 a Linux at rest draws 1.4 W less. The backlight costs Linux 1.43 W at 60% in this run too.
 
 What this says:
 
-- With the backlight off Linux draws 1.85 W. SlopOS draws 4.9 W (5.7 less 0.8),
+- With the backlight off Linux draws 1.85 W. Brix OS draws 4.9 W (5.7 less 0.8),
   so the gap is 3 W.
-- The backlight costs Linux 1.4 W at 60%, the same as it costs SlopOS.
+- The backlight costs Linux 1.4 W at 60%, the same as it costs Brix OS.
 - C10 where C8 was saves Linux about 0.3 W. Reaching C8 at all is the big
   step; self refresh is the small one after it.
 - Linux's chip counter reads more than its whole battery draw, so compare
@@ -115,7 +115,7 @@ What this says:
 ## The deepest sleep: self refresh
 
 The chip has deeper sleep states than package C6: C8 and C10. Linux is in C10
-80% of the time. SlopOS in code never reaches C8.
+80% of the time. Brix OS in code never reaches C8.
 
 The running screen signal is what stops it. With the screen's signal switched
 off for 20 seconds (plane off, then bit 31 of 0x70008 off), the chip was in
@@ -293,21 +293,21 @@ FUSE cost nothing that shows.
 
 A fair comparison, 19 December 2026, on 0.0.268: the same spot (a wifi relay that wakes the card
 4 times a second), screen at 60% (0x1C200), keyboard light off, no browser, 75 s quiet and then
-the battery read each second for 5 minutes. SlopOS: 3.02 W (2.87 to 3.62), PC10 94%, 16 timer
+the battery read each second for 5 minutes. Brix OS: 3.02 W (2.87 to 3.62), PC10 94%, 16 timer
 wake-ups a second on its one core. Linux: 3.01 W, 225 timer wake-ups a second over 16 cores.
 A tie. Single low readings off the bar (2.55 W) were moments, not the average.
 
 With the browser open, 20 December 2026, on 0.0.282: another spot (signal -40 dBm), screen at
-60%, keyboard light off, gaze open on a page that stands still. SlopOS: 2.62 W over 2 minutes
+60%, keyboard light off, gaze open on a page that stands still. Brix OS: 2.62 W over 2 minutes
 (lowest 2.55), PC10 96%, 16 timer wake-ups a second. Linux: 3.12 W over 5 minutes (2.77 to
-4.36), 326 interrupts a second. SlopOS drew 0.5 W less. One reading each, 25 minutes apart.
+4.36), 326 interrupts a second. Brix OS drew 0.5 W less. One reading each, 25 minutes apart.
 
 Check: `dmesg` has "wifi: joined" and no "card stopped" line after it, and
 `ping 9.9.9.9` answers after a quiet minute.
 
 ## The USB stick: 1.4 W while its link is awake
 
-SlopOS runs from memory. The stick is read once at boot and written about once
+Brix OS runs from memory. The stick is read once at boot and written about once
 a second while files change. Between the writes its USB 3 link stays awake (U0),
 and an idle stick with an awake link draws 1.4 W.
 
@@ -364,7 +364,7 @@ the stick is only read at boot. On 0.0.200, backlight at 30%:
 | pulled out after boot | 3.51 and 3.52 W (lowest sample 3.19 W) | 2.2 to 2.3 W | 73 to 75% |
 
 The log says "usb: disk gone", and saving goes on to the laptop's own disk.
-Until SlopOS boots from that disk (the GRUB entry), pull the stick once the
+Until Brix OS boots from that disk (the GRUB entry), pull the stick once the
 desktop is up.
 
 ## Two more parts of the chip off (0.0.285)

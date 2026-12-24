@@ -381,8 +381,8 @@ e_net_len equ $ - e_net
 section .data
 dest:   dw 2, 0                         ; a sockaddr_in: AF_INET, no port, the address
         dd 0, 0, 0
-msg:    db 8, 0, 0, 0, 0, 0, 0, 0       ; an echo: SlopOS fills in its number and checksum
-        db "SlopOS", 0, 0
+msg:    db 8, 0, 0, 0, 0, 0, 0, 0       ; an echo: Brix OS fills in its number and checksum
+        db "Brix OS", 0
 pfd:    dd 0                            ; for poll: the socket, "something to read"
         dw 1, 0
 

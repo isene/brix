@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""mkplace FILE [GIB] [--map OUT] [--store]: make FILE a files' place for SlopOS on a
-Linux disk, and write the map that tells SlopOS's nvme brick where the file's sectors are.
+"""mkplace FILE [GIB] [--map OUT] [--store]: make FILE a files' place for Brix OS on a
+Linux disk, and write the map that tells Brix OS's nvme brick where the file's sectors are.
 
-SlopOS has no partition of its own this way: it keeps its files inside one big file
+Brix OS has no partition of its own this way: it keeps its files inside one big file
 on a Linux ext4 disk. FILE is made GIB big (50 if not said, 9 at least) and written
 full of zeros, so that every block of it is on the disk. Its last 4 KiB get a mark,
 SLOPFILE and 32 random bytes. The map (build/slopmap, or OUT) lists the pieces of the
-disk the file has; copy it to the boot disk as \\slopmap, beside \\files. SlopOS writes
+disk the file has; copy it to the boot disk as \\slopmap, beside \\files. Brix OS writes
 only inside those pieces, and only if the mark is still where the map says.
 
 A FILE that is there already is kept as it is: only its map is written anew. Run it
 again after anything that may have moved the file (a copy, a restore from a backup).
-Never move, shrink or delete FILE while a map of it is on a boot disk: SlopOS would
+Never move, shrink or delete FILE while a map of it is on a boot disk: Brix OS would
 write over whatever Linux put in those blocks next. `sudo chattr +i FILE` stops that.
 
 The start of FILE is a files' place as tools/mkcrypt and tools/slopsync know it, so
@@ -28,7 +28,7 @@ by a loop device leave such parts, since they zero and free blocks through the f
 Zeros are what Linux read there, so nothing in FILE changes; a filled hole gets a new
 block, so the map changes. Only heal a FILE that nothing has open: not mounted.
 Take the old map off the boot disk before FILE is mounted on Linux, and put the new
-one there after the unmount and the heal. Then SlopOS never writes by a stale map.
+one there after the unmount and the heal. Then Brix OS never writes by a stale map.
 """
 import fcntl
 import os

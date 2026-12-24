@@ -1,4 +1,4 @@
-; slop-greet: SlopOS's login screen, a copy of bolt-greet (the CHasm suite's greeter,
+; slop-greet: Brix OS's login screen, a copy of bolt-greet (the CHasm suite's greeter,
 ; github.com/isene/bolt) with the session menu, the fingerprint reader, the lock file,
 ; suspend and power off taken out. It draws on the screen through DRM/KMS, reads the
 ; keyboard from evdev, and asks for one thing: the passphrase.
@@ -7,7 +7,7 @@
 ; the right one opens the files (at boot) or is checked against them (after a log out).
 ; With none, the gate /usr/local/bin/bolt-greet-auth checks it against /etc/greet-pass.
 ; Let in, it runs greet-session 1 (frame and tile), and asks again when that ends.
-; Esc ends it, and SlopOS starts a new one.
+; Esc ends it, and Brix OS starts a new one.
 ;
 ; The picture behind is painted here (paint_wall): a night sky, stars, a valley of
 ; bricks, sized to the screen. A file at /usr/local/share/chasm/greeter.bg (raw
@@ -106,7 +106,7 @@
 section .rodata
 %include "userland/greetfont.inc"            ; greet_font: 95 glyphs, ASCII 32..126, 8x16
 
-str_title:      db "SlopOS", 0
+str_title:      db "Brix OS", 0
 str_sub:        db "Simple Lego Open Project OS", 0
 str_auth_pw:    db "Type your passphrase", 0
 str_auth_fail:  db "Not recognised", 0

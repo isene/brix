@@ -1,5 +1,5 @@
 ; chmod: sets each file's mode, from digits (600, 0755) or letters (u+x, go-w,
-; a=r,u+w). -R, -f, -v and -c are taken and do nothing. SlopOS keeps the mode of a
+; a=r,u+w). -R, -f, -v and -c are taken and do nothing. Brix OS keeps the mode of a
 ; file made while it runs; folders, devices and the files it started with keep
 ; theirs. Simpler has no call that sets a mode, so this tool is asm.
 ; Build: nasm -f elf64 chmod.asm -o chmod.o && ld chmod.o -o chmod

@@ -259,7 +259,7 @@ for name, pw in ((b'Alpha', b'alphapass1'), (b'Beta', b'betapassword'), (b'Open 
     if ok and pw: ok = r[0][3] == hashlib.pbkdf2_hmac('sha1', pw, name, 4096, 32)
     need(ok, 'the PMK for %s, and the file wiped' % name.decode())
 
-# started while SlopOS runs (swapped in, or after it broke), the brick asks for /etc/wifi at
+# started while Brix OS runs (swapped in, or after it broke), the brick asks for /etc/wifi at
 # the next TICK; at boot it waits, since the linux brick says it on its own
 for late in (0, 1):
     r = [e for e in run(1, [rec(14, bytes([late]))])[1:] if e[0] == SENT]

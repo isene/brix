@@ -1,5 +1,5 @@
 #!/bin/dash
-# wifi: the network SlopOS is on, and how to get onto another.
+# wifi: the network Brix OS is on, and how to get onto another.
 #   wifi                  the network it is on, and those the last scan heard
 #   wifi NAME [PASSWORD]  save that network first in /etc/wifi and join it now
 #                         (with no PASSWORD, the one /etc/wifi has for NAME is kept)

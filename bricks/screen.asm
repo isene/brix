@@ -156,7 +156,7 @@ screen_draw:                    ; draw the cell at column edi, row esi, in its o
         mov r9d, [sc_paper]
         jmp screen_cell
 
-; sc_hello: the first line on the clean screen at START: SlopOS in the toy bricks'
+; sc_hello: the first line on the clean screen at START: Brix OS in the toy bricks'
 ; colours, its version, the CPU's name and the memory UEFI's map lists as RAM, so the
 ; screen says what starts while the bricks start.
 sc_hello:
@@ -973,8 +973,8 @@ screen_cell:
 sc_basic:       dd 0x000000, 0xCD0000, 0x00CD00, 0xCDCD00, 0x0000EE, 0xCD00CD, 0x00CDCD, 0xE5E5E5
                 dd 0x7F7F7F, 0xFF0000, 0x00FF00, 0xFFFF00, 0x5C5CFF, 0xFF00FF, 0x00FFFF, 0xFFFFFF
 sc_level:       db 0, 95, 135, 175, 215, 255
-sc_hi:          db 27, "[38;2;208;16;18mS", 27, "[38;2;245;205;47ml", 27, "[38;2;64;140;230mo"
-                db 27, "[38;2;35;160;65mp", 27, "[38;2;254;138;24mO", 27, "[38;2;244;244;244mS"
+sc_hi:          db 27, "[38;2;208;16;18mB", 27, "[38;2;245;205;47mr", 27, "[38;2;64;140;230mi"
+                db 27, "[38;2;35;160;65mx ", 27, "[38;2;254;138;24mO", 27, "[38;2;244;244;244mS"
                 db 27, "[0m ", VERSION
 sc_hi_n         equ $ - sc_hi
 sc_mib:         db " MiB"

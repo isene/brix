@@ -2,7 +2,7 @@
 ; run at once. It opens /dev/null until open says no and prints "fds: N"; then it
 ; starts threads that wait in pause,
 ; until clone says no, prints "slots: N" with N the threads it got, then ends them all
-; with exit_group. SlopOS has LX_PROCS slots for programs and threads; the shell and
+; with exit_group. Brix OS has LX_PROCS slots for programs and threads; the shell and
 ; the desk take a few. Threads share memory, so the count is the slots alone; forked
 ; copies would run out of memory first.
 ; Build: nasm -f elf64 slots.asm -o slots.o && ld slots.o -o slots
@@ -53,7 +53,7 @@ _start:
         inc ebx
         jmp .more
 .wait:  mov eax, 34                     ; a thread: pause until exit_group ends it.
-        syscall                         ; Before 0.0.249 SlopOS had no pause, so the
+        syscall                         ; Before 0.0.249 Brix OS had no pause, so the
         jmp .wait                       ; threads spun and the first one starved
 
 .full:  lea rdi, [msg + 7]              ; "slots: " then the count

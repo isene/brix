@@ -1,14 +1,14 @@
 #!/bin/bash
 # mkhome [--claude] [--sshd DIR] [--crypt] [--pass] [--wifi] [--deck DIR] [--skip NAMES]:
-# your own settings, for a SlopOS stick only you use.
+# your own settings, for a Brix OS stick only you use.
 # Copies them from this Linux into build/home, with your home folder renamed /home/slop
-# (SlopOS's home), and writes build/home.list for mkfiles. Run it as yourself: make
-# homefiles [CLAUDE=1] [SSHD=DIR]. tile keeps SlopOS's start lines; tile, frame and glass
-# keep the SlopOS settings you have no line for. Each program in ~/bin that a key in
+# (Brix OS's home), and writes build/home.list for mkfiles. Run it as yourself: make
+# homefiles [CLAUDE=1] [SSHD=DIR]. tile keeps Brix OS's start lines; tile, frame and glass
+# keep the Brix OS settings you have no line for. Each program in ~/bin that a key in
 # ~/.tilerc or a segment in ~/.striprc names comes along, with those its script names.
-# ~/.launch comes with the lines SlopOS can run (and their programs), then SlopOS's own.
+# ~/.launch comes with the lines Brix OS can run (and their programs), then Brix OS's own.
 # --skip "vpn-up mic" leaves out the keys and segments that name one of these, for what
-# SlopOS cannot do. --claude adds Claude Code, bash and your
+# Brix OS cannot do. --claude adds Claude Code, bash and your
 # login to it, in plain text on the stick. build/ is never committed.
 # --sshd DIR adds an OpenSSH server from DIR, an unpacked openssh-server .deb
 # (dpkg-deb -x). /etc/rc starts it at boot and makes the machine's host key the first
@@ -23,7 +23,7 @@
 # --wifi (with --crypt only) adds the firmware for Intel's BE201 wifi card from this
 # Linux, in the clear, and /etc/wifi in the ciphered place: the name and password of
 # each wifi network NetworkManager has saved here, the last used first and the open ones
-# last. SlopOS joins the one in reach that the file names first.
+# last. Brix OS joins the one in reach that the file names first.
 # On a laptop with Intel's Arrow Lake sound chip, the chip's firmware and the file for its
 # amplifiers (tools/ampfile) come along by themselves.
 # --deck DIR (with --claude and --crypt; once for each folder) is for going on with a
@@ -121,7 +121,7 @@ take() {    # take NAME: ~/bin/NAME comes along, and the programs its script nam
     tools_of < <(grep -v '^ *#' "$f")
     return 0
 }
-tools_of() {    # the programs of this Linux that stdin names and SlopOS has none of
+tools_of() {    # the programs of this Linux that stdin names and Brix OS has none of
     local n p
     while IFS= read -r n; do
         p=$(type -P "$n") && echo "$(readlink -f "$p") => /usr/bin/$n" >> "$L"
@@ -136,7 +136,7 @@ skips() {       # is a name of --skip in the line $1?
     for n in $skip; do [[ $1 =~ (^|[^[:alnum:]_-])$n($|[^[:alnum:]_-]) ]] && return 0; done
     return 1
 }
-names() {       # the line $l: a program SlopOS has gets its own place, the others in ~/bin come along
+names() {       # the line $l: a program Brix OS has gets its own place, the others in ~/bin come along
     local n
     while IFS= read -r n; do
         if builtin_ "$n"; then l=${l//"$HOME/bin/$n"/"/bin/$n"}
@@ -149,12 +149,12 @@ if [[ -f ~/.tilerc ]]; then       # your binds and colours
     while IFS= read -r l; do
         [[ $l == exec* ]] && continue
         [[ $l == bind* ]] && { skips "$l" && continue; names "${l%% # *}"; l=${l//-x strip/-x tile-strip}; }
-        # the bar shows the new brightness at once, as SlopOS's own lines do
+        # the bar shows the new brightness at once, as Brix OS's own lines do
         [[ $l =~ ^(bind\ .*)exec\ (brightnessctl\ s\ [0-9+%-]+)(.*)$ ]] \
             && l="${BASH_REMATCH[1]}exec sh -c '${BASH_REMATCH[2]} && pkill -URG -x tile-strip'${BASH_REMATCH[3]}"
         printf '%s\n' "$l"
     done < ~/.tilerc > "$t"
-    { echo "# made by tools/mkhome: SlopOS's start lines, then your ~/.tilerc"
+    { echo "# made by tools/mkhome: Brix OS's start lines, then your ~/.tilerc"
       while IFS= read -r l; do [[ $l == exec* ]] && printf '%s\n' "$l"; done < programs/tilerc
       while IFS= read -r l; do      # and yours for a program that a key needs
         [[ $l =~ ^exec\ +"$HOME/bin/"([^ ]+) && ${taken[${BASH_REMATCH[1]}]+x} ]] && printf '%s\n' "${l%% # *}"
@@ -163,7 +163,7 @@ if [[ -f ~/.tilerc ]]; then       # your binds and colours
     put "$t.rc" .tilerc
     k=$(type -P chasm-keys) && echo "$(readlink -f "$k") => /usr/bin/chasm-keys" >> "$L"     # tile's key list
 fi
-if [[ -f ~/.striprc ]]; then      # your status bar, with SlopOS's own segment programs
+if [[ -f ~/.striprc ]]; then      # your status bar, with Brix OS's own segment programs
     while IFS= read -r l; do
         if [[ $l == segment* ]]; then
             skips "$l" && continue
@@ -181,7 +181,7 @@ if [[ -f ~/.striprc ]]; then      # your status bar, with SlopOS's own segment p
     done < ~/.striprc > "$t"
     put "$t" .striprc
 fi
-# frame: SlopOS's own lines win (the wallpaper), the rest is yours. Your own pointer
+# frame: Brix OS's own lines win (the wallpaper), the rest is yours. Your own pointer
 # speed wins too: the touchpad brick hands frame the same steps as Linux does
 if [[ -f ~/.framerc ]]; then
     own=$(mktemp)
@@ -207,7 +207,7 @@ put ~/.barerc .barerc
 for f in ~/.pointer/{conf.json,state.json,lastdir,plugins/*}; do put "$f" "${f#"$HOME"/}"; done
 [[ -f ~/.deck/matrix ]] && put ~/.deck/matrix .deck/matrix     # deck's Matrix decode, if on
 tool() { [[ $1 =~ ^(xdotool|xprop|xclip|xrandr|scrot|ionice|curl|spot)$ ]] && type -P "$1" > /dev/null; }
-runs() {    # can SlopOS run the command of launch line $l? names() gives its programs their places
+runs() {    # can Brix OS run the command of launch line $l? names() gives its programs their places
     local - w c
     set -f
     skips "$l" && return 1
@@ -216,7 +216,7 @@ runs() {    # can SlopOS run the command of launch line $l? names() gives its pr
         w=${w#[\"\']}; w=${w%%[\"\';]*}
         case $w in
             "$HOME"/*) ;;                       # yours: ~/bin below, the rest in /home/slop
-            /*) grep -q "\"$w\"" bricks/linux.asm && continue       # SlopOS has it there
+            /*) grep -q "\"$w\"" bricks/linux.asm && continue       # Brix OS has it there
                 if builtin_ "${w##*/}"; then l=${l//"$w"/"/bin/${w##*/}"}
                 elif [[ $w == /usr/bin/* ]] && tool "${w##*/}"; then :
                 else return 1; fi ;;
@@ -230,7 +230,7 @@ runs() {    # can SlopOS run the command of launch line $l? names() gives its pr
     return 0
 }
 declare -A listed=()
-launchlist() {  # launchlist FILE [MINE]: its groups and lines, with MINE only those SlopOS
+launchlist() {  # launchlist FILE [MINE]: its groups and lines, with MINE only those Brix OS
     local l g= n    # can run; a name listed before, and a group left empty, are left out
     while IFS= read -r l; do
         if [[ $l == "##"* ]]; then g=$'\n'$l; continue; fi
@@ -244,8 +244,8 @@ launchlist() {  # launchlist FILE [MINE]: its groups and lines, with MINE only t
     done < "$1"
     return 0
 }
-if [[ -f ~/.launch ]]; then       # launch: your list, the lines SlopOS can run, then its own
-    { echo "# made by tools/mkhome: your ~/.launch, the lines SlopOS can run, then SlopOS's own"
+if [[ -f ~/.launch ]]; then       # launch: your list, the lines Brix OS can run, then its own
+    { echo "# made by tools/mkhome: your ~/.launch, the lines Brix OS can run, then Brix OS's own"
       launchlist ~/.launch mine
       launchlist programs/launchlist; } > "$t"
     put "$t" .launch
@@ -266,7 +266,7 @@ print(json.dumps({"hasCompletedOnboarding": True,
         ~/.claude.json > "$t"
     sput "$t" .claude.json
 fi
-if [[ $crypt ]]; then           # your ssh key, for ssh from SlopOS: never in the clear
+if [[ $crypt ]]; then           # your ssh key, for ssh from Brix OS: never in the clear
     sput ~/.ssh/id_ed25519 .ssh/id_ed25519
     put ~/.ssh/id_ed25519.pub .ssh/id_ed25519.pub
     sput ~/.ssh/known_hosts .ssh/known_hosts
@@ -302,7 +302,7 @@ slop:x:0:
 nogroup:x:65534:
 EOF
     etc rc << 'EOF'
-# Started by SlopOS at boot, beside the first program: sshd, with this machine's own
+# Started by Brix OS at boot, beside the first program: sshd, with this machine's own
 # host key, made the first time and kept on the stick.
 mkdir -p /etc/ssh /run/sshd
 k=/etc/ssh/ssh_host_ed25519_key
@@ -329,7 +329,7 @@ for d in /sys/bus/pci/devices/*/device; do
     if [[ -f $fw ]] && tools/ampfile "$o/amps"; then
         echo "$fw => $fw" >> "$L"
         echo "$o/amps => /lib/firmware/slopos/amps" >> "$L"
-    else echo "mkhome: no files for the sound chip here, so SlopOS stays silent"; fi
+    else echo "mkhome: no files for the sound chip here, so Brix OS stays silent"; fi
 done
 if [[ $wifi ]]; then            # the wifi card's firmware, and the networks saved here
     [[ $crypt ]] || { echo "mkhome: --wifi needs --crypt: wifi passwords never go in the clear"; exit 1; }
@@ -342,7 +342,7 @@ if [[ $wifi ]]; then            # the wifi card's firmware, and the networks sav
     : > "$o/etc/wifi"
     : > "$o/etc/wifi.open"
     n=0
-    # SlopOS joins the one in reach that the file names first: so those with a password
+    # Brix OS joins the one in reach that the file names first: so those with a password
     # come first, the last used on top, and the open ones (a hotel's, an airport's) last
     while IFS=: read -r _ id kind; do
         [[ $kind == 802-11-wireless ]] || continue
@@ -356,7 +356,7 @@ if [[ $wifi ]]; then            # the wifi card's firmware, and the networks sav
     pw=
     cat "$o/etc/wifi.open" >> "$o/etc/wifi"
     rm -f "$o/etc/wifi.open"
-    (( $(stat -c %s "$o/etc/wifi") <= 4096 )) || echo "mkhome: /etc/wifi is over 4096 bytes: SlopOS reads the first 4096"
+    (( $(stat -c %s "$o/etc/wifi") <= 4096 )) || echo "mkhome: /etc/wifi is over 4096 bytes: Brix OS reads the first 4096"
     echo "$o/etc/wifi => /etc/wifi" >> "$S"
     echo "mkhome: $n wifi networks in /etc/wifi, for the ciphered place"
 fi
@@ -379,7 +379,7 @@ if (( ${#decks[@]} )); then     # a Claude Code session of yours, to go on with 
     find "$lib" -type f -not -path '*/test/*' -not -path '*/__pycache__/*' -not -path '*/idlelib/*' \
         -not -path '*/tkinter/*' -not -path '*/ensurepip/*' -not -path '*/config-*' -not -name '* *' >> "$L"
     mkdir -p "$o/etc"
-    printf '[core]\n\tpager = cat\n' > "$o/etc/gitconfig"     # SlopOS has no pager
+    printf '[core]\n\tpager = cat\n' > "$o/etc/gitconfig"     # Brix OS has no pager
     echo "$o/etc/gitconfig => /etc/gitconfig" >> "$L"
     echo "$HOME /home/slop" > "$o/etc/alias"        # your home folder's name here works there
     echo "$o/etc/alias => /etc/alias" >> "$S"

@@ -1,4 +1,4 @@
-; SlopOS: the base the bricks sit on.
+; Brix OS: the base the bricks sit on.
 ; It boots from UEFI, sets up interrupts, and hands every message to every brick.
 ; Build: nasm -f bin slopos.asm -o slopos.efi
 
@@ -24,7 +24,7 @@ MM_MAX  equ 65536               ; room for UEFI's memory map
 
 %include "types.inc"
 %ifndef SWAP_ROOM
-SWAP_ROOM  equ 0x200000         ; room for bricks swapped in while SlopOS runs (tools/swap)
+SWAP_ROOM  equ 0x200000         ; room for bricks swapped in while Brix OS runs (tools/swap)
 %endif
 SWAP_SLOTS equ 16               ; and how many may lie there at once
 SWAP_SLACK equ 16384            ; memory each brick has past its own, so one swapped in may grow
@@ -571,7 +571,7 @@ r3_go:  lea rsi, [pml4 + 256 * 8]       ; the top half as ours: a brick may have
         mov ecx, 256
         cld
         rep movsq
-        or byte [r3_pml4 + 511 * 8], 4  ; and where SlopOS lies open to ring 3, down to
+        or byte [r3_pml4 + 511 * 8], 4  ; and where Brix OS lies open to ring 3, down to
         lea rax, [r3_pml4]              ; the pages that are
         lea rcx, [image]
         sub rax, rcx
@@ -2073,7 +2073,7 @@ rf_irq_len equ $ - rf_irq
 
 ; power: reboot (edi = 0) or switch off (edi = 2). First the way ACPI's tables give: a
 ; laptop's firmware broke in its own call here, since it reads memory that was only its
-; own until SlopOS started. UEFI's runtime services come last, for a machine with no tables.
+; own until Brix OS started. UEFI's runtime services come last, for a machine with no tables.
 b_power:
         cli
         mov ebp, edi
@@ -2967,13 +2967,13 @@ swap_msg:       dd SWAP         ; SWAP, to a brick swapped in with its memory ke
                 times 28 db 0
 sw_text:        db "base: brick  swapped in", 10
 base_broke:
-        db 13, 10, "SlopOS: the base broke: CPU fault 0x"
+        db 13, 10, "Brix OS: the base broke: CPU fault 0x"
 base_at:
         db "00 at 0x0000000000000000. Hold the power key to switch off.", 13, 10
 base_broke_len  equ $ - base_broke
         db 0
 mc_text:
-        db 13, 10, "SlopOS: machine check, bank 0x"
+        db 13, 10, "Brix OS: machine check, bank 0x"
 mc_bank:
         db "00, status 0x"
 mc_stat:
@@ -2983,9 +2983,9 @@ mc_len  equ $ - mc_text
 
 ; ---- The doors: the only way from a brick into the base ----
 ; A brick calls the base through these short jumps, each through a place in doors. A base
-; that takes over while SlopOS runs writes its own routines there, and every brick, with
+; that takes over while Brix OS runs writes its own routines there, and every brick, with
 ; its code unchanged, calls the new one. So this part (base_keep to base_keep_end) stays
-; where it is as long as SlopOS runs, with the tables bricks read and the CPU's segments.
+; where it is as long as Brix OS runs, with the tables bricks read and the CPU's segments.
 ; test/doors.py checks that no brick goes around it. New doors go last. A door costs one
 ; jump.
 %macro DOORS 0
@@ -3151,7 +3151,7 @@ files_n:        resq 1          ; and size, 0 if there was none
 map_at:         resq 1          ; \slopmap from the boot disk, the same way: where the
 map_n:          resq 1          ; nvme brick's files' place is on the laptop's own disk
 store_at:       resq 1          ; \slopstore: where that disk's store is, the file both
-store_n:        resq 1          ; Linux and SlopOS keep mail and messages in
+store_n:        resq 1          ; Linux and Brix OS keep mail and messages in
 fl_p:           resq 1
 fl_root:        resq 1
 fl_file:        resq 1

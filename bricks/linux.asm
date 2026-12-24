@@ -1,4 +1,4 @@
-; linux: runs Linux programs as if SlopOS were Linux. `make bare` runs bare (the CHasm
+; linux: runs Linux programs as if Brix OS were Linux. `make bare` runs bare (the CHasm
 ; shell); `make desk` runs the CHasm desktop: frame (the display server), tile (the
 ; window manager), its status bar and glass (the terminal), with bare inside glass.
 ;
@@ -5373,7 +5373,7 @@ lx_statfs:
         xor eax, eax
         ret
 
-lx_uts: db "Linux", 0, "slopos", 0, "6.1.0", 0, "#1 SlopOS ", VERSION, 0, "x86_64", 0, "(none)", 0
+lx_uts: db "Linux", 0, "slopos", 0, "6.1.0", 0, "#1 Brix OS ", VERSION, 0, "x86_64", 0, "(none)", 0
 
 ; lx_reboot: reboot(magic, magic2, what): save the files that changed, wait until the
 ; disk has them, then start the machine again or switch it off.
@@ -7008,7 +7008,7 @@ lx_alarm:
 .r:     ret
 
 ; setitimer(which, new, old) and getitimer(which, now): only ITIMER_REAL, the timer
-; that sends SIGALRM; SlopOS counts no CPU time for the other two. It keeps ms.
+; that sends SIGALRM; Brix OS counts no CPU time for the other two. It keeps ms.
 lx_setitimer:
         test edi, edi
         jnz lx_einval
@@ -7450,7 +7450,7 @@ lx_crange:                      ; close_range(first, last, flags): close fds fir
         cmp edi, esi            ; last, or mark them to close on execve (CLOSE_RANGE_
         ja lx_einval            ; CLOEXEC, 4). UNSHARE (2) has nothing to do here. Python's
         test edx, ~6            ; subprocess needs it: glibc's way round it reads
-        jnz lx_einval           ; /proc/self/fd, which SlopOS has not
+        jnz lx_einval           ; /proc/self/fd, which Brix OS has not
         cmp esi, LX_FDS - 1
         jbe .last
         mov esi, LX_FDS - 1
@@ -8021,7 +8021,7 @@ lx_open:                        ; open(path, flags, mode)
         mov [rax + F_B], rdx
         jmp lx_install
 
-; chmod(path, mode): the mode bits of a file made while SlopOS runs. A folder, a
+; chmod(path, mode): the mode bits of a file made while Brix OS runs. A folder, a
 ; device, and the built-in files and those from the boot disk keep theirs.
 lx_chmod:
         push rsi
@@ -12756,7 +12756,7 @@ lx_hwmap:
         ret
 
 ; lx_bootio: /dev/boot, the first part (partition) of the disk the files are on, when
-; that disk has a DOS partition table and the part is EFI or FAT32: on a stick, SlopOS
+; that disk has a DOS partition table and the part is EFI or FAT32: on a stick, Brix OS
 ; and \files. Whole sectors only, LX_BOOTB bytes at most. r9d = 0 to read, 1 to write;
 ; rsi = the program's buffer, rdx = bytes, r8 = the place in the part. The call waits
 ; for the disk: rax = the bytes, EAGAIN while a save has the disk.
@@ -20501,7 +20501,7 @@ lx_fullc:       db " found every pipe and socket taken, all ", 0
 lx_ended:       db " has ended]", 10, 0
 lx_cpr:         db 27, "[1;1R"
 lx_cpr_len      equ $ - lx_cpr
-lx_kbname:      db "SlopOS keyboard", 0
+lx_kbname:      db "Brix OS keyboard", 0
 lx_kbname_len   equ $ - lx_kbname
 lx_tio0:        dd 0x500, 5, 0xBF, 0x8A3B       ; a new terminal's settings, as Linux's
                 db 0, 3, 0x1C, 0x7F, 0x15, 4, 0, 1

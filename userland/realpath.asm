@@ -1,7 +1,7 @@
 ; realpath: the whole path of each file named, from /, with . and .. and double slashes gone,
 ; as Linux's realpath. The folder part must be there; with -e the file too. Called readlink,
 ; it does the same with -f or -e, and without them prints where a link points (only
-; /proc/self/exe is a link on SlopOS), or nothing and status 1.
+; /proc/self/exe is a link on Brix OS), or nothing and status 1.
 ; It lets the kernel do the work: chdir to the folder, then getcwd gives its whole path.
 ; Build: nasm -f elf64 realpath.asm -o realpath.o && ld realpath.o -o realpath
 default rel

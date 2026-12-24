@@ -1,4 +1,4 @@
-# frame on SlopOS: the screen never blanks
+# frame on Brix OS: the screen never blanks
 blank_timeout = 0
 # the live wallpaper: astro draws the sky, the Moon and the forecast here each hour
 # (frame reads the path as it stands, with no ~)
@@ -8,6 +8,6 @@ keycode 9 = F12
 keycode 66 = Escape
 # Mod4 and the Esc key make the screen dark; Mod4 and Caps Lock lock it (tilerc)
 blank_key = Mod4+F12
-# the pointer's speed in percent: SlopOS hands frame the mouse's and touchpad's plain steps,
+# the pointer's speed in percent: Brix OS hands frame the mouse's and touchpad's plain steps,
 # which move the pointer less far than the same number does on Linux
 sensitivity = 130

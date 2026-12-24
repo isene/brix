@@ -1,5 +1,5 @@
 #!/bin/bash
-# wifirig DEV IMAGE FILES WAIT CMD...: boot a SlopOS image in QEMU with the PCI card DEV
+# wifirig DEV IMAGE FILES WAIT CMD...: boot a Brix OS image in QEMU with the PCI card DEV
 # lent to it by vfio-pci, type each CMD at bare over the serial port, wait WAIT seconds
 # after the last, then save the serial log in /tmp/wifirig.log and show its end.
 # Run it through a root helper that binds DEV to vfio-pci first and gives it back after,

@@ -3,10 +3,10 @@
 # a note), and the shared libraries ldd says it needs, into build/host. Then write OUT,
 # the NASM source of \files: a folder entry for each folder, an entry for each file.
 # "FILE => NAME noldd" leaves ldd out: name its libraries on lines of their own.
-# A line "FILE => NAME" gives the file another name in SlopOS; a file in \files takes
+# A line "FILE => NAME" gives the file another name in Brix OS; a file in \files takes
 # the place of a built-in one with the same name.
 set -eu
-declare -A files dirs           # files[name in SlopOS] = the file on this Linux
+declare -A files dirs           # files[name in Brix OS] = the file on this Linux
 add() {
     [[ ${files[$1]+x} ]] && return
     files[$1]=${2:-$1}
@@ -24,7 +24,7 @@ while read -r p a b o _; do
 done < "$1"
 {
     cat <<'EOF'
-; Made by tools/mkfiles from files.list: the files SlopOS reads from its boot disk.
+; Made by tools/mkfiles from files.list: the files Brix OS reads from its boot disk.
 ; Same modes and layout as the linux brick's own list, which links this one in.
 DIR      equ 0x41ED
 EXE      equ 0x81ED

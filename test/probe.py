@@ -1,7 +1,7 @@
-# probe.py MYPORT QEMUPORT: the network on the other end of SlopOS's card, by QEMU's
-# dgram netdev, for test/probe.asm. It answers DHCP (SlopOS gets 10.0.9.15), then the
+# probe.py MYPORT QEMUPORT: the network on the other end of Brix OS's card, by QEMU's
+# dgram netdev, for test/probe.asm. It answers DHCP (Brix OS gets 10.0.9.15), then the
 # SYN to 192.0.2.1 port 7, and acks the one byte that comes. From then on it sends
-# nothing of its own. SlopOS must ask whether it is still there: a segment with no bytes
+# nothing of its own. Brix OS must ask whether it is still there: a segment with no bytes
 # whose number is one before the next byte. It answers the first two asks and then no
 # more, and prints how many asks came in 12 s: "probe: 5 asks" is right (two answered,
 # three not). With no DHCP ask in 20 s it ends with an error.

@@ -1,4 +1,4 @@
-# launch on SlopOS: Name = command. `## Name #rrggbb` starts a coloured group.
+# launch on Brix OS: Name = command. `## Name #rrggbb` starts a coloured group.
 # Esc opens it (frame sends the key marked Esc as F12, tile's launcher key).
 # glass runs the program after -- as given, with no PATH search: full paths.
 

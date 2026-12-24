@@ -1,4 +1,4 @@
-# tile-strip on SlopOS: built-in segments and asmites from chasm-bits,
+# tile-strip on Brix OS: built-in segments and asmites from chasm-bits,
 # in the LCARS look (black letters on bars of orange, peach, lilac, blue)
 height     = 22
 bg         = #000000

@@ -1,4 +1,4 @@
-; reboot: starts the machine again. SlopOS saves the files that changed
+; reboot: starts the machine again. Brix OS saves the files that changed
 ; first, so nothing typed a moment ago is lost.
 ; Build: nasm -f elf64 reboot.asm -o reboot.o && ld reboot.o -o reboot
 default rel

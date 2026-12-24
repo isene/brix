@@ -150,7 +150,7 @@ web: slopos-desk.efi build/vars.fd build/webfiles $(DISK)
 	cp build/webfiles build/web/files
 	$(QEMU) -serial stdio
 
-# On SlopOS: build the desk image and put it on the stick SlopOS started from, as
+# On Brix OS: build the desk image and put it on the stick Brix OS started from, as
 # EFI/BOOT/BOOTX64.EFI. The one before stays as EFI/BOOT/PREV.EFI. gluon comes from the
 # running system, since build/ stays on Linux.
 install:

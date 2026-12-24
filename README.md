@@ -1,8 +1,8 @@
-# SlopOS - Simple Lego Open Project OS
+# Brix OS - one brick, several bricks, all the Brix
 
 <img src="img/slopos.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.338-blue)
+![Version](https://img.shields.io/badge/version-0.0.339-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -11,7 +11,7 @@
 ![Design](https://img.shields.io/badge/design-Lego-ff6600)
 ![Stay Amazing](https://img.shields.io/badge/Stay-Amazing-important)
 
-SlopOS is a tiny operating system in x86-64 assembly, built like Lego: a
+Brix OS is a tiny operating system in x86-64 assembly, built like Lego: a
 base, and bricks that snap onto it. It boots on a UEFI PC, draws text on
 the screen, reads the keyboard and the serial port, and runs a small shell.
 The whole thing is one 24 KB file. Add the linux brick and it runs CHasm
@@ -26,22 +26,23 @@ through `files.list`. OpenSSH's server runs too, when the boot disk brings
 it: a key login gets bare on a terminal of its own. When the boot disk
 brings `/etc/rc`, `/bin/sh` runs it at boot, so a stick can start sshd.
 
-It started as a question: can Claude Code write a working OS? The name is
-a joke on the "AI slop" fight. At rest it draws about what Linux draws on the
+It started as a question: can Claude Code write a working OS? Its first
+name was SlopOS, a joke on the "AI slop" fight; since 0.0.339 it is Brix OS,
+after what it is made of. At rest it draws about what Linux draws on the
 same laptop ([BATTERY.md](BATTERY.md)).
 
 It is pure NASM assembly: no C, no libc, no linker. NASM writes the UEFI
 file header itself.
 <br clear="left"/>
 
-![SlopOS in QEMU](img/screenshot.png)
+![Brix OS in QEMU](img/screenshot.png)
 
 ## The design
 
 The whole design fits in eight lines:
 
 1. **One file boots.** `slopos.efi` is a UEFI program. UEFI hands over the
-   screen and a map of the memory, then SlopOS takes the machine.
+   screen and a map of the memory, then Brix OS takes the machine.
 2. **One place to live.** One CPU and one address space for the base and
    its bricks, and no memory allocator: every buffer has a fixed size.
    Only the linux brick hands out memory, to the programs it runs.
@@ -87,8 +88,8 @@ step, how it compares with Linux and BSD, and where each file lives.
 as a map to click through, with the plan to split the linux brick.
 
 [COURSE.html](https://raw.githack.com/isene/slopos/master/COURSE.html) teaches
-SlopOS in 13 lessons, each with links into the Atlas, and ends with the roadmap.
-[BATTERY.md](BATTERY.md) tells what SlopOS does to save battery, what each step
+Brix OS in 13 lessons, each with links into the Atlas, and ends with the roadmap.
+[BATTERY.md](BATTERY.md) tells what Brix OS does to save battery, what each step
 gained, and what is still open.
 
 ## The bricks
@@ -96,14 +97,14 @@ gained, and what is still open.
 | Brick | What it does |
 |-------|--------------|
 | serial   | Prints `TEXT` to the first serial port; turns bytes from it into `KEY`s |
-| screen   | Draws `TEXT` on the screen in the 8x13 misc-fixed font, scaled to fit about 40 lines; reads terminal codes; shows the pictures `PICTURE` lends it, with the pointer from `POINTER`. Before each draw it wakes a panel that shows its own copy of the picture (self refresh, see quiet). Its first line names SlopOS, its version, the CPU and the memory; the cursor shows once every brick has started |
+| screen   | Draws `TEXT` on the screen in the 8x13 misc-fixed font, scaled to fit about 40 lines; reads terminal codes; shows the pictures `PICTURE` lends it, with the pointer from `POINTER`. Before each draw it wakes a panel that shows its own copy of the picture (self refresh, see quiet). Its first line names Brix OS, its version, the CPU and the memory; the cursor shows once every brick has started |
 | keyboard | Turns PS/2 keyboard scan codes into `KEY`s (US layout), and passes each raw code on as `SCAN`; turns the PS/2 mouse's moves into `MOUSE` |
 | usb      | Drives the USB chip (xHCI): turns what USB keyboards and mice report into the same `SCAN`, `KEY` and `MOUSE`; answers `DISK` for one USB stick, writing in the background; finds them behind USB 2 hubs too, and when they are plugged in later |
 | timer    | Ticks 100 times a second, by the PIT or by the HPET when the PIT stands still, and sends `TICK`; says `SOON` after a wait under 10 ms that a brick asked for; reads the clock chip at START and says `CLOCK` (comes with the linux brick) |
-| quiet    | At start, puts the cards no brick drives to sleep (D3hot): a laptop's second GPU, a wifi card the wifi brick does not drive, an NVMe disk. The card that shows the screen stays awake; on Meteor Lake and Arrow Lake its GPU gets RC6, so it rests when idle, and a panel that can keeps a still picture itself (self refresh), so the chip stops sending it and sleeps deeper; with Intel's screen firmware (`/lib/firmware/i915/mtl_dmc.bin`) among the files it loads that too. On one laptop, whose firmware it checks byte for byte, it cuts the NVIDIA card's power (D3cold). It also starts every core but the one SlopOS runs on and puts each in its deepest sleep, so the whole chip can sleep. Started again, as after `tools/swap quiet`, it leaves each card a brick drives as it is and repeats none of its chip setup (comes with the linux brick) |
+| quiet    | At start, puts the cards no brick drives to sleep (D3hot): a laptop's second GPU, a wifi card the wifi brick does not drive, an NVMe disk. The card that shows the screen stays awake; on Meteor Lake and Arrow Lake its GPU gets RC6, so it rests when idle, and a panel that can keeps a still picture itself (self refresh), so the chip stops sending it and sleeps deeper; with Intel's screen firmware (`/lib/firmware/i915/mtl_dmc.bin`) among the files it loads that too. On one laptop, whose firmware it checks byte for byte, it cuts the NVIDIA card's power (D3cold). It also starts every core but the one Brix OS runs on and puts each in its deepest sleep, so the whole chip can sleep. Started again, as after `tools/swap quiet`, it leaves each card a brick drives as it is and repeats none of its chip setup (comes with the linux brick) |
 | dell     | On a Dell laptop, alone talks to the embedded controller: reads the battery when the linux brick asks with `LOOK` and answers `BATTERY`; passes the two brightness keys on, which only the firmware sees; looks at the lid once a second, and turns the backlight off while it is closed. Another make of laptop gets a brick of its own, with the same messages (comes with the linux brick) |
 | ish      | Greets Intel's sensor hub (ISH) as Linux's driver does: starts the link and the hub's bus, asks what each of its clients is, and answers that the system is awake. On the Dell XPS 14 the touch row above the keys then follows the room's light. It reads no sensor; once the hub runs it waits on the hub's interrupt, with no timer (comes with the linux brick) |
-| gpu      | Intel's graphics chip in the Dell XPS 14 (Arrow Lake). The driver's first step inside SlopOS: a write to `/dev/gpu` makes the render engine run a ring and a batch from the brick's own memory, and the log says how it went. Since 0.0.289 it also runs a program's own batch: the program makes objects, an address space of its own for the chip, a queue and a sync object through the calls Mesa makes on `/dev/dri/renderD128` (the linux brick builds the page tables), and `gputest` shows it. Since 0.0.293 a queue may name the copy engine too (`gputest copy`). The brick looks for the batch's end for a moment (some 0.2 ms), then every ms while one runs. At rest it touches nothing and the chip sleeps. |
+| gpu      | Intel's graphics chip in the Dell XPS 14 (Arrow Lake). The driver's first step inside Brix OS: a write to `/dev/gpu` makes the render engine run a ring and a batch from the brick's own memory, and the log says how it went. Since 0.0.289 it also runs a program's own batch: the program makes objects, an address space of its own for the chip, a queue and a sync object through the calls Mesa makes on `/dev/dri/renderD128` (the linux brick builds the page tables), and `gputest` shows it. Since 0.0.293 a queue may name the copy engine too (`gputest copy`). The brick looks for the batch's end for a moment (some 0.2 ms), then every ms while one runs. At rest it touches nothing and the chip sleeps. |
 | touchpad | Reads a laptop's touchpad on Intel's I2C bus as a precision touchpad with up to five fingers: finds it in the firmware's tables, starts the I2C controller, switches the pad to touchpad mode, and sends each report as `MOUSE` (bit 31 set). A report rings line 14 through the GPIO pins; the controller sleeps after a second with no report |
 | wifi     | Drives Intel's BE201 wifi card. It sleeps (D3hot) until the linux brick has read the files and sends `NETS`. Then it starts the card's firmware (`/lib/firmware/iwlwifi-bz-b0-fm-c0-c101.ucode` from linux-firmware, among the files), sets it up, prints the card's address, scans every channel once and names each network it hears, with its channel and signal. `/etc/wifi` names the networks to join, a line `name=...` each, with a line `password=...` after it for one with WPA2; it joins the best one in reach (2.4 GHz first, then the strongest). It does WPA2's four key messages (SHA-1, PBKDF2 and AES key unwrap in `bricks/wpa.asm`) and gives the card the keys; of the passwords only that network's PMK stays in memory. Then it is a network card to the tcpip brick, as the net brick is: `SENT` with its address, `FRAME` for each frame in, and it sends what `WIRE` lends it. The card ciphers (CCMP); the brick checks the packet numbers of frames in and drops one played back. Frames go out at 24 Mbps. After an error, or when the network sends it away, the card sleeps until the next boot (comes with the linux brick) |
 | disk     | Drives QEMU's virtio disks: says each one is there with `DRIVE`, reads or writes on `DISK`, answers `DONE` (comes with the linux brick) |
@@ -208,10 +209,10 @@ three.
 
 ## Running bare
 
-![bare on SlopOS](img/bare.png)
+![bare on Brix OS](img/bare.png)
 
 [bare](https://github.com/isene/bare) is the CHasm shell, a Linux program
-in assembly. `make bare` builds SlopOS with the linux brick in place of the
+in assembly. `make bare` builds Brix OS with the linux brick in place of the
 shell, and the brick carries a copy of bare (`programs/bare`), byte for byte
 the file Linux runs.
 
@@ -235,7 +236,7 @@ still start, and a deleted file gives its memory back. About a
 second after a change they are on the disk `disk.img` (on a real PC, the
 stick's second partition), while programs run on, so they are back at the next start. A built-in file that was changed stays changed,
 and one that was deleted or renamed stays gone. Files
-under `/tmp` go at each start. A file made while SlopOS runs keeps its
+under `/tmp` go at each start. A file made while Brix OS runs keeps its
 mode (`umask`, `chmod`), so ssh-keygen's private key is only its
 owner's; there is one user, `slop`, in `/etc/passwd`. A program can
 give root up (`setuid`) and shut itself in a folder (`chroot`), as sshd
@@ -269,10 +270,10 @@ written a moment before is not lost. They also keep the log of that run in
 `brightnessctl s 60%` sets the screen's backlight on a laptop with an Intel screen
 chip of Meteor Lake or Arrow Lake (`s +10%` brighter, `s 10%-` darker, no word: says the level). The brightness keys of a Dell laptop
 work too. A closed lid
-makes the screen dark within a second, and opening it lights it as fast; SlopOS never suspends. `df` tells how much room is left
+makes the screen dark within a second, and opening it lights it as fast; Brix OS never suspends. `df` tells how much room is left
 for files: they live in memory, 4 GiB at most, and leave 32 MiB for
 programs to start. `ping 9.9.9.9` asks a machine four times whether it
-answers (`-c 2` for two times); it takes an address in numbers. SlopOS
+answers (`-c 2` for two times); it takes an address in numbers. Brix OS
 itself answers no ping from the network. `poweroff` and `reboot` use
 the ports ACPI's tables name, and UEFI's own call only if that fails.
 `watts` tells where the power goes: what the CPU chip drew over 5
@@ -291,7 +292,7 @@ grow again.
 `echo on > /dev/probe` makes the base time each message it hands a brick.
 `cat /dev/probe` then shows, per brick and per message type, how many came
 and how long each took; `echo off > /dev/probe` stops the timing and keeps
-the counts. Off, which is how SlopOS starts, it costs one compare a message.
+the counts. Off, which is how Brix OS starts, it costs one compare a message.
 
 `echo 1 > /dev/cores` lets the other cores run programs: one the timer cut
 off, while another waits for a turn, goes on there. Those cores run program
@@ -330,7 +331,7 @@ how often the timer has woken the CPU.
 `wifi` tells which network the machine is on and lists those the last
 scan heard. `wifi NAME PASSWORD` saves that network first in
 `/etc/wifi` and joins it at once; `wifi NAME` alone keeps the password
-the file has for it. Of the networks in reach SlopOS
+the file has for it. Of the networks in reach Brix OS
 joins the one the file names first, however weak; `wifi again` joins anew after you
 changed the file by hand. `wifi off` leaves the network, and the card sleeps until
 `wifi again` or a join. `/dev/wifi` gives the network's name and, on a second line,
@@ -345,7 +346,7 @@ no network, `d` or `w` to switch wifi off and `w` to switch it on. It is roam bu
 `--no-default-features`, which reads these files where Linux's build
 asks NetworkManager.
 
-![show on SlopOS](img/show.png)
+![show on Brix OS](img/show.png)
 
 Each program gets its own 64 GiB of addresses. A 2 MiB piece of memory
 comes the first time the program touches that part, so a program may set
@@ -360,7 +361,7 @@ program that eats memory never leaves frame or the others with none.
 
 ## Running the CHasm desktop
 
-![The CHasm desktop on SlopOS](img/desktop.png)
+![The CHasm desktop on Brix OS](img/desktop.png)
 
 ![The login screen](img/login.png)
 
@@ -418,7 +419,7 @@ The brick plays the parts of Linux they use:
 - shared memory (`memfd_create`), counts to wait on (`eventfd`), timers
   (`timerfd`), sockets that keep each message apart, and open files sent
   through a socket, which WebKit's helper programs use;
-- TCP and UDP, through a virtio network card: SlopOS asks the
+- TCP and UDP, through a virtio network card: Brix OS asks the
   network for its address, gateway and name server (DHCP) and asks
   again to keep them when half the lease is gone; in QEMU that gives
   10.0.2.15. `/etc/resolv.conf` names the server DHCP gave. In bare, `getent hosts example.com` looks up a name. A
@@ -439,7 +440,7 @@ changes the layout. Mod4+Shift+e logs out to slop-greet, and Esc there
 starts a fresh login screen. slop-greet is a copy of bolt-greet, the
 CHasm suite's greeter, with its menu and fingerprint reader taken out;
 it paints its picture itself, at the screen's size. A click in the QEMU window
-hands the mouse to SlopOS; Ctrl+Alt+G gives it back. The settings are
+hands the mouse to Brix OS; Ctrl+Alt+G gives it back. The settings are
 in `programs/`: `tilerc`, `striprc`, `glassrc` and `framerc`. The idle
 desktop costs QEMU about
 1% of one CPU core.
@@ -463,7 +464,7 @@ EOF
 
 ## Running Fe2O3 programs
 
-![scribe in glass on SlopOS](img/scribe.png)
+![scribe in glass on Brix OS](img/scribe.png)
 
 [scribe](https://github.com/isene/scribe), the Fe2O3 editor, runs in
 glass or straight in bare: type `scribe README.md`. So do
@@ -491,14 +492,14 @@ repo: `make gluon` builds it from a gluon checkout beside this one, and
 the desk takes it from then on (Gluon in the launcher, or `/bin/gluon`).
 
 Its mail store is SQLite, which needs `ftruncate` and `F_GETLK`. Claude
-Code itself runs on SlopOS: in QEMU, `claude -p` reaches Anthropic over
+Code itself runs on Brix OS: in QEMU, `claude -p` reaches Anthropic over
 the network. It is not free software, so it is not in the image, and the
 Claude pane says it could not start.
 
 ## Running programs with shared libraries
 
 Most Linux programs are not one file: they load shared libraries as they
-start. dash, the shell Debian uses for scripts, runs on SlopOS this way.
+start. dash, the shell Debian uses for scripts, runs on Brix OS this way.
 Type `dash -c 'echo $((6*7))'` in bare.
 
 A script runs as on Linux: when a file starts with `#!`, its first line names the
@@ -506,12 +507,12 @@ program that reads it, such as `#!/bin/dash` or `#!/usr/bin/env python3`. `env` 
 both `/bin` and `/usr/bin`, and runs a program with settings added: `env NAME=value program`.
 
 `files.list` names the programs to bring along, and `tools/mkfiles`
-copies them from the Linux that builds SlopOS (paths as on Debian and
+copies them from the Linux that builds Brix OS (paths as on Debian and
 Ubuntu), with each shared library `ldd` says a program needs: for dash,
 the C library `libc.so.6` and `ld-linux-x86-64.so.2`, the loader that
 puts shared libraries in place. They are not in this repo. They go into
 `build/files`, and `make bare` and `make desk` put that file beside
-SlopOS on the boot disk as `\files`. SlopOS reads it while UEFI still
+Brix OS on the boot disk as `\files`. Brix OS reads it while UEFI still
 runs, so a program too big for the image can live there.
 
 The brick loads dash and the loader side by side and starts the loader,
@@ -526,7 +527,7 @@ On a laptop whose chip the driver knows (the files in `/lib/gpu`), the
 desktop draws through Mesa on the chip instead; a file `~/.cpudraw`
 brings the CPU drawing back at the next login.
 
-![zenity, a GTK4 program, on SlopOS](img/zenity.png)
+![zenity, a GTK4 program, on Brix OS](img/zenity.png)
 
 `make web` adds WebKit (`web.list`). Type
 `/usr/lib/x86_64-linux-gnu/webkitgtk-6.0/MiniBrowser data:text/html,hello`
@@ -535,7 +536,7 @@ three programs that talk through sockets. It needs GL even when GTK
 draws with cairo, so Mesa draws it on the CPU (`LIBGL_ALWAYS_SOFTWARE=1`).
 The files come to 452 MB and live in memory, so QEMU gets 3 GiB.
 
-![WebKit's MiniBrowser on SlopOS](img/minibrowser.png)
+![WebKit's MiniBrowser on Brix OS](img/minibrowser.png)
 
 [gaze](https://github.com/isene/gaze), a GTK4 browser built on WebKit,
 runs the same way: add the path of its binary to `web.list`, run `make
@@ -543,7 +544,7 @@ web`, and start it in glass with an address: `gaze https://en.wikipedia.org`.
 `web.list` brings GLib's TLS module and the certificates it trusts, so
 pages load over https.
 
-![gaze on SlopOS, showing Wikipedia over https](img/gaze.png)
+![gaze on Brix OS, showing Wikipedia over https](img/gaze.png)
 
 `xmessage hi` opens a window too, from the older X11 toolkit. It has no
 text yet, since frame has no X11 fonts of its own (the old core fonts
@@ -566,12 +567,12 @@ renamed and deleted there, and folders made, listed and removed. `fsync`
 waits until the serving program has written the file out. After such writes
 Linux's own `e2fsck` finds the ext4 disk whole.
 
-`mmap` gives a program its own copy of a file's bytes, as for SlopOS's own
+`mmap` gives a program its own copy of a file's bytes, as for Brix OS's own
 files, so SQLite keeps a database with a write-ahead log there while one
 program has it open. A file in such a folder cannot be run as a program yet,
 links in it are not followed, and a file keeps the times the serving program
 gave it. `mv` from another folder into it is refused; copy, then delete. Stop
-the serving program with `kill` before SlopOS is switched off, or its last
+the serving program with `kill` before Brix OS is switched off, or its last
 writes may be missing. Two such folders can be mounted at once.
 
 fuse2fs is GPL, so it is not in this repo. The tests take it from
@@ -593,8 +594,8 @@ laptop keyboards are inside, or a USB one plugged in before it boots. It has not
 To bring your own settings along, run `make homefiles` as yourself first, then
 `sudo tools/mkstick --home /dev/sdX`. It copies your `~/.tilerc`, `~/.framerc`,
 `~/.glassrc` with its fonts, `~/.barerc` and `~/.pointer` to `/home/slop`. tile
-keeps SlopOS's start lines, and your home folder's name becomes `/home/slop` in
-them. Your `~/.launch` comes with the lines SlopOS can run, then SlopOS's own, and
+keeps Brix OS's start lines, and your home folder's name becomes `/home/slop` in
+them. Your `~/.launch` comes with the lines Brix OS can run, then Brix OS's own, and
 `~/.deck/matrix` (deck's Matrix decode) if you have it. `make homefiles CLAUDE=1` adds Claude Code, bash and your Claude login,
 in plain text on the stick, so keep such a stick to yourself.
 
@@ -602,7 +603,7 @@ Or cipher the saved files: `make homefiles CLAUDE=1 CRYPT=1`, then
 `sudo tools/mkstick --home --crypt /dev/sdX`. It asks for a new passphrase
 twice. On the desk the login screen asks for it (it reads the keyboard as
 a US one): the right one opens the files and logs you in, and after a log
-out the same one lets you back in. With no desk, SlopOS asks on the
+out the same one lets you back in. With no desk, Brix OS asks on the
 console, and an empty answer starts it without those files.
 The Claude login then goes to the ciphered part alone, and your
 `~/.ssh/id_ed25519` and `known_hosts` come along there too. Without the
@@ -613,7 +614,7 @@ from the last ten years).
 
 `make homefiles CRYPT=1 WIFI=1` brings wifi for a laptop with Intel's BE201 card: its
 firmware from your Linux, in the clear, and `/etc/wifi` in the ciphered part, with the
-name and password of each network NetworkManager has saved. SlopOS joins the best
+name and password of each network NetworkManager has saved. Brix OS joins the best
 one in reach once you have logged in. On your own, write `/etc/wifi` by hand: a line
 `name=...` for each network, and a line `password=...` after it if it has one.
 
@@ -631,7 +632,7 @@ sudo tools/slopsync pull /dev/sdX2 build/sync.list   # when you are back on Linu
 A pull leaves alone, and names, any file you changed on Linux since the last push.
 A session's log that grew on both sides is joined: the lines from Linux, then the stick's.
 The stick also gets `/etc/alias`, one line such as `/home/you /home/slop`: it gives
-SlopOS's home folder the name your home has on Linux, so the paths a session
+Brix OS's home folder the name your home has on Linux, so the paths a session
 remembers work on both. `getcwd` answers with that name too.
 
 `make homefiles PASS=1` asks for a login password of your own, in place of
@@ -643,26 +644,26 @@ boot and lets in the keys in your `~/.ssh/authorized_keys` and
 `~/.ssh/id_ed25519.pub`, never a password. Each machine makes its own host key
 the first time and keeps it on the stick. Syncthing comes too when your Linux
 has it, with a home of its own. `sudo tools/mkstick --home --update /dev/sdX`
-puts a new SlopOS and settings on a stick made before, and keeps its files.
+puts a new Brix OS and settings on a stick made before, and keeps its files.
 
-SlopOS can keep its files inside another system's disk, with no partition of its
+Brix OS can keep its files inside another system's disk, with no partition of its
 own. On Linux, `tools/mkplace FILE 50` makes FILE (50 GiB, on ext4) and writes
 `build/slopmap`: where on the disk the file's pieces are. Copy that map to the boot
 disk as `\slopmap` (`tools/mkstick --map` does it for a stick).
 At start the nvme brick reads a mark in the file's last 4 KiB; if
-it matches the map, the file is SlopOS's files' place, and the brick writes nowhere
+it matches the map, the file is Brix OS's files' place, and the brick writes nowhere
 else on the disk. Linux must never delete, shorten or move the file while a map of
-it is on a boot disk: SlopOS would then write over whatever took its room.
+it is on a boot disk: Brix OS would then write over whatever took its room.
 `tools/mkcrypt FILE` makes the place in the file a ciphered one, and `tools/slopsync`
 carries files to and from it, as both do for a stick's second partition.
 
 ## How it boots
 
-UEFI loads the file anywhere in memory. SlopOS asks for the screen and the
+UEFI loads the file anywhere in memory. Brix OS asks for the screen and the
 memory map, then calls ExitBootServices.
 
 It builds its own page tables: the first 512 GiB of memory stay where they
-are, and SlopOS itself appears at `0xFFFFFFFF80000000`. From there on, all
+are, and Brix OS itself appears at `0xFFFFFFFF80000000`. From there on, all
 code uses plain fixed addresses. While a program runs, the first 64 GiB
 are its own.
 

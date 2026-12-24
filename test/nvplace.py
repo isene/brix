@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# nvplace.py FOLDER: lay out FOLDER/nvs.img (10 GiB, sparse) as a disk with SlopOS's
+# nvplace.py FOLDER: lay out FOLDER/nvs.img (10 GiB, sparse) as a disk with Brix OS's
 # files' place in three pieces, and write the two maps the test boots with: good.map
 # names the pieces and the mark, bad.map names the pieces with a mark that is not there.
 import struct

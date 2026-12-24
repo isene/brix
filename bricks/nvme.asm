@@ -7,7 +7,7 @@
 ;
 ; A files' place on that disk: when the boot disk has \slopmap (tools/mkplace makes it),
 ; that file says which sectors of the disk one file of another system has, a file made
-; for SlopOS. The brick wakes the disk at START, checks that the file's last block still
+; for Brix OS. The brick wakes the disk at START, checks that the file's last block still
 ; has the map's mark, and offers the file's sectors as disk DK_NVSAVE with DRIVE. Only
 ; there does it write, and each write is checked against the map: no other sector of the
 ; disk is ever written. After a write it tells the disk to make it last (flush).

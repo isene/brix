@@ -1,4 +1,4 @@
-// ps: the programs running on SlopOS, from /proc/ps (pid, parent, state, MiB,
+// ps: the programs running on Brix OS, from /proc/ps (pid, parent, state, MiB,
 // CPU ticks of 10 ms, name).
 reads "/proc/ps"
 
