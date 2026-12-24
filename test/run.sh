@@ -1026,8 +1026,8 @@ fi
 CARDS="$PM -smp 4 -machine pc,pit=off" DISK="$T/disk.img" boot "$T/bare.efi"
 has "brix@"
 # the energy setting: a number up to 255 is taken, and the core checks below run with it set
-type_line "dash -c 'echo e192 > /dev/cores; echo EP\"\"A \$?; echo e > /dev/cores 2>/dev/null; echo EP\"\"B \$?; echo e300 > /dev/cores 2>/dev/null; echo EP\"\"C \$?'"
-seen "EPA 0" && seen "EPB 1" && seen "EPC 1" \
+type_line "dash -c 'echo e192 > /dev/cores; echo EP\"\"A \$?; echo e > /dev/cores 2>/dev/null; echo EP\"\"B \$?; echo e300 > /dev/cores 2>/dev/null; echo EP\"\"C \$?; echo ea > /dev/cores; echo EP\"\"D \$?'"
+seen "EPA 0" && seen "EPB 1" && seen "EPC 1" && seen "EPD 0" \
     && ok "e192 in /dev/cores sets the energy setting; no number, or one over 255, is refused" \
     || bad "e192 in /dev/cores sets the energy setting; no number, or one over 255, is refused"
 # a second core: /dev/cores 1 lets it run the program code the tick cut. Two programs that

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.345 - On battery the CPU weighs saving more
+
+- On battery the CPU's energy setting is 192; with a charger in, or with no battery, it
+  is 128 as before. On the Dell gaze scrolled at 60 pictures a second both ways, and
+  drew 12.62 W at 192 against 13.31 W at 128.
+- `echo e128 > /dev/cores` sets it by hand, and it stays; `echo ea > /dev/cores` lets it
+  follow the charger again.
+- Test: the knob's check takes "ea". QEMU has no battery, so the change itself is first
+  run on the Dell.
+- Cost at rest: one compare every 5 s, in a check that ran already.
+
 ## 0.0.344 - The bar's CPU reading every 10 s, and a knob for the energy setting
 
 - The bar reads the CPU's load every 10 s, as on Linux, where it read every 4 s. Each

@@ -1221,7 +1221,24 @@ lx_dimchk:
         mov dword [lx_dimms], 180000
         mov dword [lx_darkms], 360000
         mov byte [lx_dimset], 1
-.go:    cmp dword [lx_lfull], 0
+.go:    cmp byte [lx_eppman], 0 ; the CPU's energy setting follows the charger: 192 on
+        jne .lit                ; battery, 128 with a charger in or with no battery.
+        mov al, [lx_bflag]      ; Scrolling in gaze drew 0.7 W less at 192, at 60 pictures
+        and al, 3               ; a second both ways (0.0.344 on the Dell).
+        mov ecx, 129
+        cmp al, 1               ; a battery, and no charger
+        jne .ep
+        mov ecx, 193
+.ep:    mov eax, [lx_epp]
+        test eax, eax
+        jnz .ep2
+        mov eax, 129            ; what every core has from its start
+.ep2:   cmp eax, ecx
+        je .lit
+        mov [lx_epp], ecx
+        lea eax, [rcx - 1]
+        call lx_eppset
+.lit:   cmp dword [lx_lfull], 0
         je .r                   ; no brick drives a backlight
         test byte [lx_bflag], 2
         jnz .r                  ; a charger is in
@@ -12626,8 +12643,8 @@ lx_hwio:
         jz .cread               ; threads the tick cuts, 0 brings the one there home
         test rdx, rdx           ; and keeps all on this core. A read: that 0 or 1, the
         jz .inval               ; second core (0 not started, 1 there, 3 broken), and
-        cmp byte [rsi], 'e'     ; "e192": a trial, the CPU's energy setting on every core
-        je .cepp                ; (0 speed first, 255 saving first, 128 at start)
+        cmp byte [rsi], 'e'     ; "e192": the CPU's energy setting on every core, by hand
+        je .cepp                ; (0 speed first, 255 saving first); "ea": by the charger
         movzx eax, byte [rsi]   ; how many times a thread went to it
         sub eax, '0'
         cmp eax, 2              ; (2: as 1, and each thread on the sort of core that suits it)
@@ -12650,7 +12667,13 @@ lx_hwio:
         mov byte [wk_ex], 0
         mov byte [wk_try], 0
         jmp .did
-.cepp:  xor eax, eax
+.cepp:  cmp rdx, 2
+        jb .inval
+        cmp byte [rsi + 1], 'a' ; "ea": it follows the charger again
+        jne .cen
+        mov byte [lx_eppman], 0
+        jmp .did
+.cen:   xor eax, eax
         mov r10d, 1
 .ce1:   cmp r10, rdx
         jae .ce2
@@ -12666,6 +12689,7 @@ lx_hwio:
         jmp .ce1
 .ce2:   cmp r10d, 1
         je .inval               ; no digit
+        mov byte [lx_eppman], 1 ; a number stays until "ea" or the next start
         inc eax
         mov [lx_epp], eax       ; the other cores see it when they next take a thread
         dec eax
@@ -21160,7 +21184,8 @@ lx_rpend:       resb 1          ; a RESUME is on its way
 lx_inev:        resb 1          ; an input event came since the last round
 lx_cut:         resb 1          ; a program ran through a tick in this round
 lx_cores:       resb 1          ; /dev/cores: 1 = a second core may run programs
-lx_epp:         resd 1          ; "eN" to /dev/cores: N + 1, 0 while nobody wrote one
+lx_epp:         resd 1          ; the energy setting + 1, 0 while it is as each core started
+lx_eppman:      resb 1          ; 1: "eN" to /dev/cores set it, and lx_dimchk leaves it
 wk_try:         resb 1          ; lx_wkmore: how often the core asked for now did not come
 wk_ex:          resb 1          ; bit 0: no more cores of this core's sort come, bit 1: of the other
 wk_stay:        resb 1          ; lx_wkone: 1 = it left every thread where it is
