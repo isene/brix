@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.338
+
+- New dim times written to `/dev/backlight` count from that write. They counted from
+  the last key, so a write after a long rest made the screen go dark at once.
+
 ## 0.0.337
 
 - A trial, off unless asked for: the panel itself goes off while the screen is dark.

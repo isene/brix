@@ -12477,6 +12477,7 @@ lx_hwio:
         cmp edi, 2
         jb .ld0
         mov byte [lx_dimset], 1
+        call lx_used            ; the new times count from this write, not from the last key
         jmp .did
 .lnum:  xor eax, eax
         xor ecx, ecx
