@@ -55,7 +55,7 @@ button { font: inherit; background: none; color: var(--soft); border: 1px solid 
 <main>
 <button id="theme">dark / light</button>
 <h1>Brix OS course</h1>
-<p class="soft">Thirteen lessons, as of Brix OS 0.0.339 (22 December 2026). Keep <a href="ATLAS.html">the Atlas</a>
+<p class="soft">Thirteen lessons, as of Brix OS 0.0.340 (22 December 2026). Keep <a href="ATLAS.html">the Atlas</a>
 open in a second tab: each coloured link opens it at the box the lesson talks about.</p>
 
 <nav>
@@ -87,7 +87,7 @@ Click <a class="atlas" href="ATLAS.html#system/base">the base</a> and
 <table>
 <tr><th>Number</th><th>What</th></tr>
 <tr><td>36,100</td><td>lines of assembly: the base and all bricks</td></tr>
-<tr><td>3,041</td><td>lines in the base, <code>slopos.asm</code></td></tr>
+<tr><td>3,041</td><td>lines in the base, <code>brix.asm</code></td></tr>
 <tr><td>15,673</td><td>lines in the linux brick, 43% of all (61% in early December)</td></tr>
 <tr><td>18</td><td>bricks, plus 3 that break on purpose for the tests</td></tr>
 <tr><td>32 bytes</td><td>one message</td></tr>
@@ -100,7 +100,7 @@ Linux kernel answers. The program cannot tell the difference.</p></details>
 
 <section class="l2" id="l2">
 <h2>2 Boot</h2>
-<p>The machine's firmware (UEFI) loads one file, <code>slopos.efi</code>. Brix OS asks UEFI for two
+<p>The machine's firmware (UEFI) loads one file, <code>brix.efi</code>. Brix OS asks UEFI for two
 things, the screen and the map of the memory, and then tells UEFI to leave.</p>
 <ol>
 <li>It builds its own page tables. Brix OS itself sits at <code>0xFFFFFFFF80000000</code>.</li>
@@ -362,7 +362,7 @@ tools/swap base          # a new base, the bricks kept</code></pre>
 <h3>Where things are</h3>
 <table>
 <tr><th>Path</th><th>What</th></tr>
-<tr><td><code>slopos.asm</code></td><td>the base</td></tr>
+<tr><td><code>brix.asm</code></td><td>the base</td></tr>
 <tr><td><code>bricks.inc</code>, <code>types.inc</code></td><td>which bricks; the message types</td></tr>
 <tr><td><code>bricks/</code></td><td>one file per brick</td></tr>
 <tr><td><code>programs/</code></td><td>programs built into the image</td></tr>
@@ -433,11 +433,11 @@ sometimes a copy per call, so each one is measured in watts before it stays.</p>
 <h3>Then the sheet</h3>
 <ol>
 <li>Read the sheet line by line against Brix OS.</li>
-<li>The name is Brix OS since 0.0.339 (it was SlopOS). The files and the repo still say slopos.</li>
+<li>The name is Brix OS since 0.0.339 (it was SlopOS). The repo and the files followed in 0.0.340.</li>
 <li>Put the sheet's PDF in the repo the same day.</li>
 <li>Give it a well designed landing page.</li>
 </ol>
-<p>After that, TFS sends only what changed between machines (in place of slopsync), and compresses.
+<p>After that, TFS sends only what changed between machines (in place of brixsync), and compresses.
 Left out for good: ZFS's disk pools, RAID and deduplication.</p>
 <h3>Along the way</h3>
 <table>

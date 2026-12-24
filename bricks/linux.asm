@@ -5373,7 +5373,7 @@ lx_statfs:
         xor eax, eax
         ret
 
-lx_uts: db "Linux", 0, "slopos", 0, "6.1.0", 0, "#1 Brix OS ", VERSION, 0, "x86_64", 0, "(none)", 0
+lx_uts: db "Linux", 0, "brix", 0, "6.1.0", 0, "#1 Brix OS ", VERSION, 0, "x86_64", 0, "(none)", 0
 
 ; lx_reboot: reboot(magic, magic2, what): save the files that changed, wait until the
 ; disk has them, then start the machine again or switch it off.
@@ -20531,8 +20531,8 @@ lx_rows:        dw 24
 LX_ENVC  equ 16                 ; how many settings LX_ENV has; GTK draws with cairo, WebKit without GL
 lx_boot:                        ; what starts at boot, as lx_args keeps it
 %ifdef DESK
-                dd 3, LX_ENVC   ; slop-greet; once you prove who you are, its
-                db "/bin/slop-greet", 0, "--tz", 0  ; greet-session starts frame and tile
+                dd 3, LX_ENVC   ; brix-greet; once you prove who you are, its
+                db "/bin/brix-greet", 0, "--tz", 0  ; greet-session starts frame and tile
 lx_boot_tz      equ $ - lx_boot ; where the clock's offset stands: lx_tzfix writes it
                 db "+0000", 0
                 db LX_ENV
@@ -20763,7 +20763,8 @@ lx_uname_f:
         LXF EXE, "/bin/elfs", "build/elfs"      ; a test of program files that lie
 %endif
 %ifdef DESK
-        LXF EXE, "/bin/slop-greet", "build/slop-greet"
+lx_greet_f: LXF EXE, "/bin/brix-greet", "build/brix-greet"
+        LXALIAS "/bin/slop-greet", lx_greet_f   ; its name before 0.0.340, for a saved line that has it
         LXF EXE, "/usr/local/bin/greet-session", "build/greet-session"
         LXF EXE, "/usr/local/bin/bolt-greet-auth", "build/greet-auth"
         LXF EXE, "/usr/local/bin/bolt", "programs/bolt"         ; the screen lock
@@ -20871,7 +20872,7 @@ lx_uname_f:
 %ifdef DESK
         LXDEV FT_PROC + 22 * 256, "/dev/vault"
 %endif
-        LXTXT "/etc/hostname", {"slopos", 10}     ; as uname says; bare's prompt reads it
+        LXTXT "/etc/hostname", {"brix", 10}     ; as uname says; bare's prompt reads it
 %ifdef DESK                             ; the one user, as HOME and USER say (ssh needs it)
         LXTXT "/etc/passwd", {"slop:x:0:0:slop:/home/slop:/bin/bare", 10}
 %else

@@ -14,7 +14,7 @@ again after anything that may have moved the file (a copy, a restore from a back
 Never move, shrink or delete FILE while a map of it is on a boot disk: Brix OS would
 write over whatever Linux put in those blocks next. `sudo chattr +i FILE` stops that.
 
-The start of FILE is a files' place as tools/mkcrypt and tools/slopsync know it, so
+The start of FILE is a files' place as tools/mkcrypt and tools/brixsync know it, so
 both work on FILE as they do on a stick's second partition. No root is needed.
 
 With --store FILE is a store instead: a file both systems keep mail and messages in,

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""slopsync [--pass-file FILE] push|pull|ls PLACE [LIST]: carry files between this Linux
+"""brixsync [--pass-file FILE] push|pull|ls PLACE [LIST]: carry files between this Linux
 and a Brix OS stick's ciphered files' place (PLACE: its second partition, or a file).
 
-LIST has a line per file or folder, "/here/on/linux => /there/on/slopos". A line
+LIST has a line per file or folder, "/here/on/linux => /there/on/brix". A line
 "!name" leaves out every file and folder of that name, and "!name/" only folders;
 * stands for any letters.
 
@@ -29,7 +29,7 @@ mk = SourceFileLoader("mkcrypt", os.path.join(os.path.dirname(os.path.abspath(__
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes  # noqa: E402
 
 TOMB = 1  # a nameless entry that keeps a built-in file gone
-STAMP = os.path.expanduser("~" + os.environ.get("SUDO_USER", "") + "/.cache/slopsync.stamp")
+STAMP = os.path.expanduser("~" + os.environ.get("SUDO_USER", "") + "/.cache/brixsync.stamp")
 
 
 def unxts(key: bytes, first: int, data: bytes) -> bytes:
@@ -45,15 +45,15 @@ def load(d, pw: bytes) -> tuple[bytes, bytes, list[tuple[int, str, bytes]]]:
     d.seek(0)
     first = d.read(512)
     if first[:8] != b"SLOPCRPT":
-        sys.exit("slopsync: this is not a ciphered files' place")
+        sys.exit("brixsync: this is not a ciphered files' place")
     rounds = struct.unpack_from("<I", first, 12)[0]
     key, check = mk.keys(pw, first[16:32], rounds)
     if check != first[32:48]:
-        sys.exit("slopsync: that is not the passphrase")
+        sys.exit("brixsync: that is not the passphrase")
     own = unxts(key, 1, d.read(512))
     used, region = struct.unpack_from("<QI", own, 8)
     if own[:8] != b"SLOPDISK" or used + 8 > mk.LX_RAM or region > 2:
-        sys.exit("slopsync: the place makes no sense")
+        sys.exit("brixsync: the place makes no sense")
     off = (mk.LX_RAM >> 9) if region == 2 else 0
     n = (used + 8 + mk.PIECE - 1) // mk.PIECE
     d.seek((off + mk.HEAD) * 512)
@@ -73,7 +73,7 @@ def load(d, pw: bytes) -> tuple[bytes, bytes, list[tuple[int, str, bytes]]]:
 def entry(mode: int, path: str, data: bytes, raw: bytes | None = None) -> bytes:
     name = raw or path.encode(errors="surrogateescape")
     if len(name) > 256 or (not raw and len(name) > 255):
-        sys.exit(f"slopsync: the path {path} is too long")
+        sys.exit(f"brixsync: the path {path} is too long")
     room = (len(data) + 4095) & -4096
     return struct.pack("<QQII", mk.RAM_HDR + room, len(data), mode, mk.RAM_HDR) + name.ljust(256, b"\0") + data.ljust(room, b"\0")
 
@@ -101,7 +101,7 @@ def store(d, first: bytes, key: bytes, files: list) -> int:
     b = b"".join(out)
     used = len(b)
     if used + 8 > mk.LX_RAM:
-        sys.exit(f"slopsync: {used >> 20} MiB of files do not fit in {mk.LX_RAM >> 20}")
+        sys.exit(f"brixsync: {used >> 20} MiB of files do not fit in {mk.LX_RAM >> 20}")
     b += bytes(-(used + 8) % mk.PIECE + 8)
     own = b"SLOPDISK" + struct.pack("<QI", used, 0)
     for i in range(len(b) // mk.PIECE):
@@ -174,7 +174,7 @@ def push(d, first, key, files, lst) -> None:
     os.makedirs(os.path.dirname(STAMP), exist_ok=True)
     with open(STAMP, "w") as f:
         f.write("pushed\n")
-    print(f"slopsync: {n} files went to the stick; it has {used >> 20} MiB of files now")
+    print(f"brixsync: {n} files went to the stick; it has {used >> 20} MiB of files now")
 
 
 def joined(here: bytes, there: bytes) -> bytes:
@@ -220,23 +220,23 @@ def pull(files, lst) -> None:
                             os.chown(here + KEPT, uid, gid)
                         break
                     data = both
-                    print(f"slopsync: grew on both sides, joined: {here}")
+                    print(f"brixsync: grew on both sides, joined: {here}")
             folder = os.path.dirname(here)
             if not os.path.isdir(folder):
                 os.makedirs(folder)
                 os.chown(folder, uid, gid)
-            with open(here + ".slopsync", "wb") as f:
+            with open(here + ".brixsync", "wb") as f:
                 f.write(data)
-            os.chmod(here + ".slopsync", mode & 0o777)
-            os.chown(here + ".slopsync", uid, gid)
-            os.replace(here + ".slopsync", here)
+            os.chmod(here + ".brixsync", mode & 0o777)
+            os.chown(here + ".brixsync", uid, gid)
+            os.replace(here + ".brixsync", here)
             n += 1
             break
-    print(f"slopsync: {n} files came back changed or new")
+    print(f"brixsync: {n} files came back changed or new")
     for x in left:
-        print(f"slopsync: left alone, changed here since the last push: {x}")
+        print(f"brixsync: left alone, changed here since the last push: {x}")
     if left:
-        print(f"slopsync: the stick's copy of each is beside it, with {KEPT} after its name")
+        print(f"brixsync: the stick's copy of each is beside it, with {KEPT} after its name")
 
 
 def main() -> None:

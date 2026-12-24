@@ -29,7 +29,7 @@
 # --deck DIR (with --claude and --crypt; once for each folder) is for going on with a
 # Claude Code session there: it adds deck, fleet, git, make, nasm, ld and python3, and
 # /etc/alias, so your home folder's name here works there too. It writes
-# build/sync.list for tools/slopsync, which carries DIR, its sessions and your Claude
+# build/sync.list for tools/brixsync, which carries DIR, its sessions and your Claude
 # Code settings, hooks, skills and sign-in to the stick and back.
 set -eu
 umask 077
@@ -328,7 +328,7 @@ for d in /sys/bus/pci/devices/*/device; do
     fw=/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri
     if [[ -f $fw ]] && tools/ampfile "$o/amps"; then
         echo "$fw => $fw" >> "$L"
-        echo "$o/amps => /lib/firmware/slopos/amps" >> "$L"
+        echo "$o/amps => /lib/firmware/brix/amps" >> "$L"
     else echo "mkhome: no files for the sound chip here, so Brix OS stays silent"; fi
 done
 if [[ $wifi ]]; then            # the wifi card's firmware, and the networks saved here
@@ -385,7 +385,7 @@ if (( ${#decks[@]} )); then     # a Claude Code session of yours, to go on with 
     echo "$o/etc/alias => /etc/alias" >> "$S"
     there() { printf '%s' "${1/#"$HOME"//home/slop}"; }
     {
-        echo "# made by tools/mkhome --deck, for tools/slopsync"
+        echo "# made by tools/mkhome --deck, for tools/brixsync"
         echo "$o/etc/alias => /etc/alias"
         printf '!%s\n' build/ target/ __pycache__/ node_modules/ synced/ '*.img' '*.efi' '*.o'
         for f in .credentials.json settings.json statusline.sh hooks skills output-styles phrasebook.txt battery.md CLAUDE.md; do
@@ -407,7 +407,7 @@ if (( ${#decks[@]} )); then     # a Claude Code session of yours, to go on with 
             done
         done
     } > build/sync.list
-    echo "mkhome: build/sync.list names what tools/slopsync carries"
+    echo "mkhome: build/sync.list names what tools/brixsync carries"
 fi
 if [[ $pass ]]; then            # a login password of your own, in place of "slop"
     read -r -s -p "New login password for the stick: " p1; echo

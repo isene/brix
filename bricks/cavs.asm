@@ -1435,7 +1435,7 @@ cv_say: lea rdi, [cv_line]
 cv_mask:        dd CV_WIRES
 cv_pins:        db 0x20, 0x60, 0x68, 0x78, 0x68, 0x60, 0x61, 0x41
 cv_zero:        dq 0
-cv_ampname:     db "/lib/firmware/slopos/amps", 0
+cv_ampname:     db "/lib/firmware/brix/amps", 0
 cv_ampname_n    equ $ - cv_ampname
 cv_fwname:      db "/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri", 0
 cv_fwname_n     equ $ - cv_fwname

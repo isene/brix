@@ -11,7 +11,7 @@ import sys
 
 LABEL = re.compile(r"^([A-Za-z_]\w*):", re.M)
 
-base = open("slopos.asm").read()
+base = open("brix.asm").read()
 head, rest = base.split("\nbase_keep:", 1)
 keep, rest = rest.split("\nbase_keep_end:", 1)
 doors = re.findall(r"^\s+DOOR (\w+), ", base, re.M)

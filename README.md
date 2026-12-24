@@ -1,8 +1,8 @@
 # Brix OS - one brick, several bricks, all the Brix
 
-<img src="img/slopos.svg" align="left" width="150" height="150">
+<img src="img/brix.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.339-blue)
+![Version](https://img.shields.io/badge/version-0.0.340-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -41,7 +41,7 @@ file header itself.
 
 The whole design fits in eight lines:
 
-1. **One file boots.** `slopos.efi` is a UEFI program. UEFI hands over the
+1. **One file boots.** `brix.efi` is a UEFI program. UEFI hands over the
    screen and a map of the memory, then Brix OS takes the machine.
 2. **One place to live.** One CPU and one address space for the base and
    its bricks, and no memory allocator: every buffer has a fixed size.
@@ -84,10 +84,10 @@ Delete a line in `bricks.inc` and that brick is gone; nothing else changes.
 
 [ATLAS.md](ATLAS.md) maps the whole system: its parts, a key press step by
 step, how it compares with Linux and BSD, and where each file lives.
-[ATLAS.html](https://raw.githack.com/isene/slopos/master/ATLAS.html) shows it
+[ATLAS.html](https://raw.githack.com/isene/brix/master/ATLAS.html) shows it
 as a map to click through, with the plan to split the linux brick.
 
-[COURSE.html](https://raw.githack.com/isene/slopos/master/COURSE.html) teaches
+[COURSE.html](https://raw.githack.com/isene/brix/master/COURSE.html) teaches
 Brix OS in 13 lessons, each with links into the Atlas, and ends with the roadmap.
 [BATTERY.md](BATTERY.md) tells what Brix OS does to save battery, what each step
 gained, and what is still open.
@@ -110,7 +110,7 @@ gained, and what is still open.
 | disk     | Drives QEMU's virtio disks: says each one is there with `DRIVE`, reads or writes on `DISK`, answers `DONE` (comes with the linux brick) |
 | nvme     | Reads the laptop's own NVMe disk, as `/dev/nvme`: wakes it on the first read, answers `DISK` with `DONE`. It writes only inside a files' place that a map on the boot disk names (`tools/mkplace`), and says that place is there with `DRIVE` |
 | sound    | Drives QEMU's AC97 card: plays the samples `SOUND` lends it, and gives them back with `ROOM` once played (comes with the linux brick) |
-| cavs     | Drives the sound chip of Intel's Arrow Lake laptops (8086:7728) and four Cirrus CS35L56 amplifiers on its SoundWire wires. At boot it starts the chip's firmware (`/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri`) and gives the amplifiers theirs (`/lib/firmware/slopos/amps`, made by `tools/ampfile`), says so with `ROOM`, and lets the chip sleep. A `SOUND` wakes it; 2 s after the last sample it sleeps again (comes with the linux brick) |
+| cavs     | Drives the sound chip of Intel's Arrow Lake laptops (8086:7728) and four Cirrus CS35L56 amplifiers on its SoundWire wires. At boot it starts the chip's firmware (`/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri`) and gives the amplifiers theirs (`/lib/firmware/brix/amps`, made by `tools/ampfile`), says so with `ROOM`, and lets the chip sleep. A `SOUND` wakes it; 2 s after the last sample it sleeps again (comes with the linux brick) |
 | crypt    | Opens a ciphered files' place (AES-256-XTS) with the passphrase typed on the console or at the login screen, then ciphers what the linux brick saves and deciphers what it reads, between `VAULT` and `DISK` (comes with the linux brick) |
 | shell    | Gathers `KEY`s into a line and runs it: `help bricks mem echo clear reboot off` |
 | linux    | Runs Linux programs in user mode (ring 3), walled off from the base and the bricks, answering their system calls: bare (`make bare`) or the CHasm desktop (`make desk`) |
@@ -196,7 +196,7 @@ Add `BRICK hello` to `bricks.inc` and run `make`. A brick keeps `rbx`,
 ## Build and run
 
 ```sh
-make            # needs nasm; makes slopos.efi
+make            # needs nasm; makes brix.efi
 make test       # boots it in QEMU and types at it; needs qemu-system-x86_64 and OVMF
 make run        # try it in this terminal, over the serial port (Ctrl-A X quits)
 make window     # the same in a QEMU window, to see the screen
@@ -365,9 +365,9 @@ program that eats memory never leaves frame or the others with none.
 
 ![The login screen](img/login.png)
 
-`make desk` boots to slop-greet, the login screen: a night sky over a
+`make desk` boots to brix-greet, the login screen: a night sky over a
 valley of toy bricks. Type the password `slop` and press Enter.
-slop-greet then starts greet-session,
+brix-greet then starts greet-session,
 which starts frame, the CHasm X11 display server, and tile, the window
 manager. tile starts its
 status bar, astro and glass, the terminal, and glass starts bare. All of
@@ -436,8 +436,8 @@ The brick plays the parts of Linux they use:
   silence), and `tone` in bare plays a beep.
 
 Mod4 (the Windows key) + Return opens another glass, and Mod4+Tab
-changes the layout. Mod4+Shift+e logs out to slop-greet, and Esc there
-starts a fresh login screen. slop-greet is a copy of bolt-greet, the
+changes the layout. Mod4+Shift+e logs out to brix-greet, and Esc there
+starts a fresh login screen. brix-greet is a copy of bolt-greet, the
 CHasm suite's greeter, with its menu and fingerprint reader taken out;
 it paints its picture itself, at the screen's size. A click in the QEMU window
 hands the mouse to Brix OS; Ctrl+Alt+G gives it back. The settings are
@@ -621,12 +621,12 @@ one in reach once you have logged in. On your own, write `/etc/wifi` by hand: a 
 `make homefiles CLAUDE=1 CRYPT=1 DECK="DIR..."` is for going on with a Claude Code
 session on the stick, in [deck](https://github.com/isene/deck). It adds deck, fleet,
 git, make, nasm, ld and python3, and writes `build/sync.list`: each DIR, its sessions,
-and your Claude Code settings, hooks, skills and sign-in. `tools/slopsync` carries what that
+and your Claude Code settings, hooks, skills and sign-in. `tools/brixsync` carries what that
 list names to the stick's ciphered part and back:
 
 ```
-sudo tools/slopsync push /dev/sdX2 build/sync.list   # before you boot the stick
-sudo tools/slopsync pull /dev/sdX2 build/sync.list   # when you are back on Linux
+sudo tools/brixsync push /dev/sdX2 build/sync.list   # before you boot the stick
+sudo tools/brixsync pull /dev/sdX2 build/sync.list   # when you are back on Linux
 ```
 
 A pull leaves alone, and names, any file you changed on Linux since the last push.
@@ -654,7 +654,7 @@ At start the nvme brick reads a mark in the file's last 4 KiB; if
 it matches the map, the file is Brix OS's files' place, and the brick writes nowhere
 else on the disk. Linux must never delete, shorten or move the file while a map of
 it is on a boot disk: Brix OS would then write over whatever took its room.
-`tools/mkcrypt FILE` makes the place in the file a ciphered one, and `tools/slopsync`
+`tools/mkcrypt FILE` makes the place in the file a ciphered one, and `tools/brixsync`
 carries files to and from it, as both do for a stick's second partition.
 
 ## How it boots

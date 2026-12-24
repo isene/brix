@@ -1,9 +1,9 @@
-; greet-session: what slop-greet runs, as /usr/local/bin/greet-session, once you have
+; greet-session: what brix-greet runs, as /usr/local/bin/greet-session, once you have
 ; proved who you are. Choice 1 is the desktop: frame and tile, started together (tile's
 ; connect waits for frame to listen). When either ends, every program of the session
 ; is asked to end (SIGTERM to its group: the status bar, astro, each glass), and
 ; greet-session returns to the greeter. Any other choice ends at once.
-; slop-greet hands its children a plain console setting, so the desktop's own
+; brix-greet hands its children a plain console setting, so the desktop's own
 ; settings are kept here; they match LX_ENV in bricks/linux.asm.
 ; Build: nasm -f elf64 greet-session.asm -o greet-session.o && ld greet-session.o -o greet-session
 SIGTERM equ 15

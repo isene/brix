@@ -4,16 +4,16 @@
 set -u
 cd "$(dirname "$0")/.."
 V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # Brix OS's version, as uname -r says it
-nasm -f bin slopos.asm -o slopos.efi || exit 1
+nasm -f bin brix.asm -o brix.efi || exit 1
 make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
 OVMF=/usr/share/OVMF
 T=$(mktemp -d /tmp/slopos-test.XXXX)
-nasm -f bin -dTEST slopos.asm -o "$T/test.efi" || exit 1
+nasm -f bin -dTEST brix.asm -o "$T/test.efi" || exit 1
 # SOAK=1 make test: every program in the four-core boot may go to the second core
-nasm -f bin -dBARE -dTEST ${SOAK:+-dCORES_ON} slopos.asm -o "$T/bare.efi" || exit 1
-nasm -f bin -dBARE -dTEST -dNOLINE slopos.asm -o "$T/noline.efi" || exit 1
+nasm -f bin -dBARE -dTEST ${SOAK:+-dCORES_ON} brix.asm -o "$T/bare.efi" || exit 1
+nasm -f bin -dBARE -dTEST -dNOLINE brix.asm -o "$T/noline.efi" || exit 1
 GLUON=; [ -s build/gluon ] && GLUON=-dGLUON  # make gluon puts it in the desk
-nasm -f bin -dDESK $GLUON slopos.asm -o "$T/desk.efi" || exit 1
+nasm -f bin -dDESK $GLUON brix.asm -o "$T/desk.efi" || exit 1
 Q=
 trap 'kill $Q 2>/dev/null; rm -rf "$T"' EXIT
 # boot IMAGE [MiB]: start QEMU on it, with its serial port on fd 3 and its monitor on fd 4
@@ -153,7 +153,7 @@ print(min(a % w for a in at), min(a // w for a in at)) if at else print("none")'
 }
 
 v=$(grep -m1 -oE '^## [0-9.]+' CHANGELOG.md); v=${v#\#\# }
-seen "slop> " && seen "Brix OS $v" && ok "boots to a prompt and says its version, the CHANGELOG's latest" \
+seen "brix> " && seen "Brix OS $v" && ok "boots to a prompt and says its version, the CHANGELOG's latest" \
     || bad "boots to a prompt and says its version, the CHANGELOG's latest"
 type_line help
 seen "help bricks mem echo clear reboot off" && ok "help lists the commands" || bad "help lists the commands"
@@ -258,7 +258,7 @@ type_line off
 for _ in $(seq 100); do kill -0 $Q 2>/dev/null || break; sleep 0.1; done
 kill -0 $Q 2>/dev/null && bad "off switches the machine off" || ok "off switches the machine off"
 boot "$T/test.efi"
-seen "slop> " && hostile M 1 "brick hostile broke: CPU fault 14 $A, started again" \
+seen "brix> " && hostile M 1 "brick hostile broke: CPU fault 14 $A, started again" \
     && hostile J 2 "brick hostile broke: CPU fault 14 $A, started again" \
     && hostile S 3 "brick hostile hung $A, started again" \
     && printf 'H\x7f' >&3 && seen "hostile: back from the door" \
@@ -743,7 +743,7 @@ type_line "seq 4 | tr 3 x > /tmp/k/b"
 type_line "dash -c 'echo D \$(diff /tmp/k/a /tmp/k/b) \$(cmp /tmp/k/a /tmp/k/b) \$(nl /tmp/k/a | head -1) \$(echo abc | rev)'"
 type_line "dash -c 'echo X \$(seq 3 | xargs echo n) \$(yes | head -2) \$(whoami) \$(hostname) \$(uname -smr) \$(du -s /tmp/k) \$(env | grep USER=)'"
 has "D 3c3 < 3 --- > x /tmp/k/a /tmp/k/b differ: byte 5, line 3 1 1 cba" \
-    && has "X n 1 2 3 y y slop slopos Brix OS $V x86_64 1 /tmp/k USER=slop" \
+    && has "X n 1 2 3 y y slop brix Brix OS $V x86_64 1 /tmp/k USER=slop" \
     && ok "diff, cmp, nl, rev, xargs, yes, whoami, hostname, uname, du and env work, and yes stops when head has enough" \
     || bad "diff, cmp, nl, rev, xargs, yes, whoami, hostname, uname, du and env work, and yes stops when head has enough"
 type_line "share"
@@ -1012,7 +1012,7 @@ has "[bare has ended]" && ok "exit ends bare" || bad "exit ends bare"
 # big and small cores: a test image calls cores 0 and 1 big and the rest small. A program
 # that has only worked for long goes to a small core, and stays there (2 in /dev/cores)
 if [ -n "${PM:-}" ]; then
-    nasm -f bin -dBARE -dTEST -dKINDFAKE slopos.asm -o "$T/kind.efi" || exit 1
+    nasm -f bin -dBARE -dTEST -dKINDFAKE brix.asm -o "$T/kind.efi" || exit 1
     CARDS="$PM -smp 4" boot "$T/kind.efi"
     has "slop@"
     seen_re "quiet: [1-3] other cores put to sleep"
@@ -1346,42 +1346,42 @@ seen_re "brick dell broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" &
     && type_line "echo after\"\"dell" && has "afterdell" \
     && ok "a dell brick that breaks starts again and says what it finds, and the programs run on" \
     || bad "a dell brick that breaks starts again and says what it finds, and the programs run on"
-# tools/slopsync, on Linux: it brings back a file Brix OS made, and puts one in the place
+# tools/brixsync, on Linux: it brings back a file Brix OS made, and puts one in the place
 echo "PUSHED-88" > "$T/cpush"
 printf '%s\n' "$T/cpush => /home/slop/pushed.txt" "$T/cback => /c.txt" > "$T/clist2"
-HOME="$T" tools/slopsync --pass-file "$T/cpw" pull "$T/cdisk.img" "$T/clist2" > /dev/null \
+HOME="$T" tools/brixsync --pass-file "$T/cpw" pull "$T/cdisk.img" "$T/clist2" > /dev/null \
     && grep -qx "PLAINTEXT-77" "$T/cback" \
-    && HOME="$T" tools/slopsync --pass-file "$T/cpw" push "$T/cdisk.img" "$T/clist2" > /dev/null \
+    && HOME="$T" tools/brixsync --pass-file "$T/cpw" push "$T/cdisk.img" "$T/clist2" > /dev/null \
     && DISK="$T/cdisk.img" boot "$T/bare.efi" && has "crypt: passphrase: " \
     && type_line "test pass 1" && has "slop@" \
     && type_line "cat /home/slop/pushed.txt /c.txt /home/slop/.secret" \
     && seen "PUSHED-88" && seen "PLAINTEXT-77" && seen "FAKE-SECRET-0123456789" \
-    && ok "tools/slopsync brings a file Brix OS made back to Linux and puts one in the place; the place's other files stay" \
-    || bad "tools/slopsync brings a file Brix OS made back to Linux and puts one in the place; the place's other files stay"
+    && ok "tools/brixsync brings a file Brix OS made back to Linux and puts one in the place; the place's other files stay" \
+    || bad "tools/brixsync brings a file Brix OS made back to Linux and puts one in the place; the place's other files stay"
 # a list that names one place twice (two folders under one CLAUDE.md) puts the file there once
 truncate -s 8200M "$T/tdisk.img"
 printf '%s\n' "$T/cpush => /home/slop/twice.txt" "$T/cpush => /home/slop/twice.txt" > "$T/clist4"
 tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$T/tdisk.img" "$T/clist" > /dev/null \
-    && HOME="$T" tools/slopsync --pass-file "$T/cpw" push "$T/tdisk.img" "$T/clist4" > /dev/null \
-    && [ "$(HOME="$T" tools/slopsync --pass-file "$T/cpw" ls "$T/tdisk.img" | grep -c ' /home/slop/twice.txt$')" = 1 ] \
-    && ok "tools/slopsync puts a file in the place once when the list names it twice" \
-    || bad "tools/slopsync puts a file in the place once when the list names it twice"
+    && HOME="$T" tools/brixsync --pass-file "$T/cpw" push "$T/tdisk.img" "$T/clist4" > /dev/null \
+    && [ "$(HOME="$T" tools/brixsync --pass-file "$T/cpw" ls "$T/tdisk.img" | grep -c ' /home/slop/twice.txt$')" = 1 ] \
+    && ok "tools/brixsync puts a file in the place once when the list names it twice" \
+    || bad "tools/brixsync puts a file in the place once when the list names it twice"
 rm -f "$T/tdisk.img"
 mkdir -p "$T/cj"
 printf 'one\ntwo\nstick\n' > "$T/cj/log.jsonl"
 printf 'stick' > "$T/cj/other.txt"
 echo "$T/cj => /home/slop/cj" > "$T/clist3"
-HOME="$T" tools/slopsync --pass-file "$T/cpw" push "$T/cdisk.img" "$T/clist3" > /dev/null
+HOME="$T" tools/brixsync --pass-file "$T/cpw" push "$T/cdisk.img" "$T/clist3" > /dev/null
 printf 'one\ntwo\nhere\n' > "$T/cj/log.jsonl"
 printf 'here' > "$T/cj/other.txt"
 touch -d '+5 seconds' "$T/cj/log.jsonl" "$T/cj/other.txt"
-HOME="$T" tools/slopsync --pass-file "$T/cpw" pull "$T/cdisk.img" "$T/clist3" > /dev/null
+HOME="$T" tools/brixsync --pass-file "$T/cpw" pull "$T/cdisk.img" "$T/clist3" > /dev/null
 [ "$(cat "$T/cj/log.jsonl")" = "$(printf 'one\ntwo\nhere\nstick')" ] && [ "$(cat "$T/cj/other.txt")" = here ] \
     && [ "$(cat "$T/cj/other.txt.from-slopos")" = stick ] \
-    && HOME="$T" tools/slopsync --pass-file "$T/cpw" push "$T/cdisk.img" "$T/clist3" > /dev/null \
-    && [ "$(HOME="$T" tools/slopsync --pass-file "$T/cpw" ls "$T/cdisk.img" | grep -c 'from-slopos')" = 0 ] \
-    && ok "tools/slopsync pull joins a log of lines that grew on both sides; another changed file stays, with the stick's copy beside it" \
-    || bad "tools/slopsync pull joins a log of lines that grew on both sides; another changed file stays, with the stick's copy beside it"
+    && HOME="$T" tools/brixsync --pass-file "$T/cpw" push "$T/cdisk.img" "$T/clist3" > /dev/null \
+    && [ "$(HOME="$T" tools/brixsync --pass-file "$T/cpw" ls "$T/cdisk.img" | grep -c 'from-slopos')" = 0 ] \
+    && ok "tools/brixsync pull joins a log of lines that grew on both sides; another changed file stays, with the stick's copy beside it" \
+    || bad "tools/brixsync pull joins a log of lines that grew on both sides; another changed file stays, with the stick's copy beside it"
 rm -f "$T/cdisk.img"
 
 # the files' place inside another system's disk: an NVMe disk with three pieces that a
@@ -1425,7 +1425,7 @@ rm -f "$T/nvs.img"
 # the same place ciphered: tools/mkcrypt makes it in a file of the place's size, as it
 # would in the file on the other system's disk; nvmove.py lays the file into the disk's
 # pieces. Brix OS must open it with the passphrase and read the file Linux put there, and
-# tools/slopsync must read what Brix OS wrote once the pieces are a file again.
+# tools/brixsync must read what Brix OS wrote once the pieces are a file again.
 truncate -s 10G "$T/nvs.img"
 python3 -I test/nvplace.py "$T"
 truncate -s $((8200 * 1048576 + 4096)) "$T/place.img"
@@ -1442,7 +1442,7 @@ kill $Q 2>/dev/null
 wait $Q 2>/dev/null
 python3 -I test/nvmove.py "$T" gather
 echo "$T/nback => /nc.txt" > "$T/nlist2"
-HOME="$T" tools/slopsync --pass-file "$T/cpw" pull "$T/place.img" "$T/nlist2" > /dev/null
+HOME="$T" tools/brixsync --pass-file "$T/cpw" pull "$T/place.img" "$T/nlist2" > /dev/null
 [ "$(cat "$T/nback" 2>/dev/null)" = from-slop ] && has "NVC1 FAKE-SECRET-0123456789" && [ "$g0" = "$(nvguards)" ] \
     && ok "a ciphered files' place in the mapped pieces opens with the passphrase, and Linux reads what Brix OS wrote there" \
     || bad "a ciphered files' place in the mapped pieces opens with the passphrase, and Linux reads what Brix OS wrote there"
@@ -1602,18 +1602,18 @@ tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$T/cstick.img" "$T/clist" > /dev
 # on the desk the greeter asks for the passphrase, not the console: the right one opens
 # the ciphered files and is the login; after a log out it is checked against them
 USB="${STICK/stick.img/cstick.img} -device usb-kbd -device usb-mouse" boot "$T/desk.efi" 2048
-has "slop-greet: ready" && ! lines | grep -qF "crypt: passphrase: " && sleep 1 && keys n o ret \
-    && has "slop-greet: auth REFUSED" && ! lines | grep -qF "tile: fork-exec: " \
-    && ok "slop-greet asks for a ciphered stick's passphrase, and a wrong one opens nothing" \
-    || bad "slop-greet asks for a ciphered stick's passphrase, and a wrong one opens nothing"
+has "brix-greet: ready" && ! lines | grep -qF "crypt: passphrase: " && sleep 1 && keys n o ret \
+    && has "brix-greet: auth REFUSED" && ! lines | grep -qF "tile: fork-exec: " \
+    && ok "brix-greet asks for a ciphered stick's passphrase, and a wrong one opens nothing" \
+    || bad "brix-greet asks for a ciphered stick's passphrase, and a wrong one opens nothing"
 keys t e s t spc p a s s spc 1 ret
-has "crypt: the saved files are open" && has "slop-greet: auth ok" \
+has "crypt: the saved files are open" && has "brix-greet: auth ok" \
     && has "frame: first PAGE_FLIP rc=0" && count "tile: fork-exec: " 3 \
     && ok "the right passphrase opens the ciphered files and starts the desk" \
     || bad "the right passphrase opens the ciphered files and starts the desk"
 sleep 3; keys meta_l-shift-e
-count "slop-greet: ready" 2 && sleep 1 && keys n o ret && count "slop-greet: auth REFUSED" 2 \
-    && keys t e s t spc p a s s spc 1 ret && count "slop-greet: auth ok" 2 && count "tile: fork-exec: " 6 \
+count "brix-greet: ready" 2 && sleep 1 && keys n o ret && count "brix-greet: auth REFUSED" 2 \
+    && keys t e s t spc p a s s spc 1 ret && count "brix-greet: auth ok" 2 && count "tile: fork-exec: " 6 \
     && ok "after a log out, the open files' passphrase is the login and no other is" \
     || bad "after a log out, the open files' passphrase is the login and no other is"
 # bolt covers the status bar (its clock's block is cc99cc) until the passphrase is right
@@ -1626,18 +1626,18 @@ has "tile: fork-exec: /usr/local/bin/bolt" && [ "$dark" = 0 ] && [ "$lit" -gt 15
     || bad "bolt locks the screen, and only the open files' passphrase unlocks it ($dark, $lit pixels)"
 rm -f "$T/cstick.img"
 USB="-device qemu-xhci -device usb-kbd -device usb-mouse" boot "$T/desk.efi" 2048
-# login KEYS...: type a password at slop-greet
+# login KEYS...: type a password at brix-greet
 login() { sleep 1; keys "$@" ret; }
-has "slop-greet: ready" && ok "the desk starts with slop-greet, its login screen" \
-    || bad "the desk starts with slop-greet, its login screen"
+has "brix-greet: ready" && ok "the desk starts with brix-greet, its login screen" \
+    || bad "the desk starts with brix-greet, its login screen"
 has "linux: the login screen's clock is at $(date +%z)" \
     && ok "the login screen's clock runs at the time zone file's offset" \
     || bad "the login screen's clock runs at the time zone file's offset"
 login x y z
-has "slop-greet: auth REFUSED" && ok "slop-greet refuses a wrong password" || bad "slop-greet refuses a wrong password"
+has "brix-greet: auth REFUSED" && ok "brix-greet refuses a wrong password" || bad "brix-greet refuses a wrong password"
 keys s l o p ret
-has "slop-greet: auth ok" && ok "slop-greet takes the right password and starts the session" \
-    || bad "slop-greet takes the right password and starts the session"
+has "brix-greet: auth ok" && ok "brix-greet takes the right password and starts the session" \
+    || bad "brix-greet takes the right password and starts the session"
 has "frame: first PAGE_FLIP rc=0" && ok "frame, the CHasm display server, takes the screen" \
     || bad "frame, the CHasm display server, takes the screen"
 # three starts; frame's own lines may land inside tile's, so only the start of each counts
@@ -1763,17 +1763,17 @@ black=$(ink "$T/q.ppm" 000000 -778)     # glass's, there when the workspace neve
     && ok "an empty workspace shows astro's live wallpaper ($plain plain, $black black pixels)" \
     || bad "an empty workspace shows astro's live wallpaper ($plain plain, $black black pixels)"
 keys meta_l-shift-e                     # log out
-count "slop-greet: ready" 2 && has "[tile-strip has ended]" && has "[astro has ended]" && has "[bare has ended]" \
-    && ok "Mod4+Shift+e logs out to slop-greet, and the session's programs end (the bar, astro, bare)" \
-    || bad "Mod4+Shift+e logs out to slop-greet, and the session's programs end (the bar, astro, bare)"
+count "brix-greet: ready" 2 && has "[tile-strip has ended]" && has "[astro has ended]" && has "[bare has ended]" \
+    && ok "Mod4+Shift+e logs out to brix-greet, and the session's programs end (the bar, astro, bare)" \
+    || bad "Mod4+Shift+e logs out to brix-greet, and the session's programs end (the bar, astro, bare)"
 login s l o p
 count "tile: fork-exec: " 6 && ok "a second login starts the desk again" || bad "a second login starts the desk again"
 sleep 3
 keys meta_l-shift-e
-count "slop-greet: ready" 3
-keys esc                                # slop-greet ends, and Brix OS starts a new one
-count "slop-greet: starting" 2 && count "slop-greet: ready" 4 \
-    && ok "Esc ends slop-greet, and Brix OS starts a new one" || bad "Esc ends slop-greet, and Brix OS starts a new one"
+count "brix-greet: ready" 3
+keys esc                                # brix-greet ends, and Brix OS starts a new one
+count "brix-greet: starting" 2 && count "brix-greet: ready" 4 \
+    && ok "Esc ends brix-greet, and Brix OS starts a new one" || bad "Esc ends brix-greet, and Brix OS starts a new one"
 login s l o p                           # 3 sessions and 2 greeters: 10 pictures, in 6 places
 count "tile: fork-exec: " 9 && ok "a third login finds room: each ended program gave its pictures back" \
     || bad "a third login finds room: each ended program gave its pictures back"
@@ -1935,7 +1935,7 @@ swap_in() {
     has "S$swapn 0"
 }
 SR=0x28000                              # room for two linux bricks and sound-c, not three linux bricks
-nasm -f bin -dBARE -dTEST -dSWAP_ROOM=$SR -dSWAPMAP="$T/swap.map" slopos.asm -o "$T/swap.efi" \
+nasm -f bin -dBARE -dTEST -dSWAP_ROOM=$SR -dSWAPMAP="$T/swap.map" brix.asm -o "$T/swap.efi" \
     && python3 test/swapblobs.py "$T/swap.map" "$T" $SR > "$T/places" \
     && tools/mkfiles "$T/swap.list" "$T/swapfiles.asm" && nasm -f bin "$T/swapfiles.asm" -o "$T/swapfiles" \
     && FILES="$T/swapfiles" boot "$T/swap.efi" && has "slop@" && gap 1 && [ "$room" = "$(printf %016x $((SR)))" ] \

@@ -217,7 +217,7 @@ sh_off_text:    db " (unplugged)"
 sh_off_len      equ $ - sh_off_text
 sh_mib:         db " MiB of memory", 10
 sh_mib_len      equ $ - sh_mib
-sh_ps:          db "slop> "
+sh_ps:          db "brix> "
 sh_rubout:      db 8, " ", 8
 sh_nl:          db 10
 sh_hex:         db "0123456789abcdef"

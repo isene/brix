@@ -3,7 +3,7 @@
 file) a ciphered files' place for Brix OS, and put the files LIST names in it.
 
 It asks for a passphrase twice; Brix OS asks for it at each start. Without it the
-files are gone for good. LIST has a line per file, "/here/on/linux => /there/on/slopos"
+files are gone for good. LIST has a line per file, "/here/on/linux => /there/on/brix"
 (tools/mkhome --crypt writes build/secret.list). What was in PLACE before is lost.
 
 The first sector, in the clear: SLOPCRPT, dd 1, dd rounds, 16 bytes of salt, 16 of

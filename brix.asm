@@ -1,6 +1,6 @@
 ; Brix OS: the base the bricks sit on.
 ; It boots from UEFI, sets up interrupts, and hands every message to every brick.
-; Build: nasm -f bin slopos.asm -o slopos.efi
+; Build: nasm -f bin brix.asm -o brix.efi
 
 bits 64
 default rel

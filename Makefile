@@ -1,4 +1,4 @@
-# make: build slopos.efi    make test: check it in QEMU
+# make: build brix.efi    make test: check it in QEMU
 # make run: try it in this terminal (Ctrl-A X quits)    make window: see its screen
 # make bare: the same, running bare (the CHasm shell) in place of the shell
 # make desk: the CHasm desktop (frame, tile, glass) in a QEMU window
@@ -22,23 +22,23 @@ ESP = build/esp
 # the disk that keeps the files programs make: SLOPDISK, then room for 4 GiB;
 # make clean leaves it
 DISK = disk.img
-# an image bigger in memory than slopos.asm's IMG_MAX times 2 MiB restarts the machine
+# an image bigger in memory than brix.asm's IMG_MAX times 2 MiB restarts the machine
 # at boot, so it fails here instead, and make drops it. The last 16 pages of that room
 # are a ring 3 brick's window (WIN_PAGES)
-FITS = s=$$(od -An -tu4 -j144 -N4 $@); m=$$(sed -n 's/^IMG_MAX equ \([0-9]*\).*/\1/p' slopos.asm); \
+FITS = s=$$(od -An -tu4 -j144 -N4 $@); m=$$(sed -n 's/^IMG_MAX equ \([0-9]*\).*/\1/p' brix.asm); \
 	[ $$s -le $$((m * 2097152 - 65536)) ] || { echo "$@ takes $$s bytes, over IMG_MAX"; exit 1; }
 .DELETE_ON_ERROR:
 
-slopos.efi: slopos.asm types.inc bricks.inc bricks/*.asm font.inc
-	nasm -f bin slopos.asm -o $@
+brix.efi: brix.asm types.inc bricks.inc bricks/*.asm font.inc
+	nasm -f bin brix.asm -o $@
 	@$(FITS)
 
 test:
 	test/run.sh
 
-build/esp/EFI/BOOT/BOOTX64.EFI: slopos.efi
+build/esp/EFI/BOOT/BOOTX64.EFI: brix.efi
 	mkdir -p build/esp/EFI/BOOT
-	cp slopos.efi $@
+	cp brix.efi $@
 
 build/vars.fd:
 	mkdir -p build
@@ -95,36 +95,36 @@ build/aslr: LDTEST = -pie --no-dynamic-linker
 # the tools in /bin written in asm, where Simpler has no call for the job
 ASMTOOLS = build/brightnessctl build/aplay build/gputest build/mkdir build/kill build/sync build/reboot build/poweroff build/uname build/env build/ping build/clear build/welcome build/yes build/xargs build/df build/dd build/timeout build/mktemp build/realpath build/nohup build/stat build/truncate build/shuf build/stty build/tty build/chmod build/unlock
 
-build/slop-greet: userland/greetfont.inc userland/slop-wall.inc
+build/brix-greet: userland/greetfont.inc userland/brix-wall.inc
 build/reboot build/poweroff: userland/keeplog.inc
 # make test builds these first: the test image takes them as they are on disk
-asmtools: $(ASMTOOLS) build/greet-session build/greet-auth build/slop-greet
+asmtools: $(ASMTOOLS) build/greet-session build/greet-auth build/brix-greet
 
-$(ASMTOOLS) build/greet-session build/greet-auth build/slop-greet: build/%: userland/%.asm
+$(ASMTOOLS) build/greet-session build/greet-auth build/brix-greet: build/%: userland/%.asm
 	mkdir -p build
 	nasm -f elf64 $< -o $@.o && ld $@.o -o $@
 
-slopos-bare.efi: slopos.asm types.inc bricks.inc bricks/*.asm font.inc programs/* README.md build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap $(ASMTOOLS)
-	nasm -f bin -dBARE slopos.asm -o $@
+brix-bare.efi: brix.asm types.inc bricks.inc bricks/*.asm font.inc programs/* README.md build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap $(ASMTOOLS)
+	nasm -f bin -dBARE brix.asm -o $@
 	@$(FITS)
 
 bare: ESP = build/bare
-bare: slopos-bare.efi build/vars.fd build/files $(DISK)
+bare: brix-bare.efi build/vars.fd build/files $(DISK)
 	mkdir -p build/bare/EFI/BOOT
-	cp slopos-bare.efi build/bare/EFI/BOOT/BOOTX64.EFI
+	cp brix-bare.efi build/bare/EFI/BOOT/BOOTX64.EFI
 	cp build/files build/bare/files
 	$(QEMU) -nographic
 
-slopos-desk.efi: slopos.asm types.inc bricks.inc bricks/*.asm font.inc programs/* README.md $(ASMTOOLS) build/twin build/greet-session build/greet-auth build/slop-greet $(wildcard build/gluon)
+brix-desk.efi: brix.asm types.inc bricks.inc bricks/*.asm font.inc programs/* README.md $(ASMTOOLS) build/twin build/greet-session build/greet-auth build/brix-greet $(wildcard build/gluon)
 	@mkdir -p build
-	nasm -f bin -dDESK $(if $(wildcard build/gluon),-dGLUON) slopos.asm -o $@
+	nasm -f bin -dDESK $(if $(wildcard build/gluon),-dGLUON) brix.asm -o $@
 	@$(FITS)
 
 desk: ESP = build/desk
 desk: MEM = 2048
-desk: slopos-desk.efi build/vars.fd build/files $(DISK)
+desk: brix-desk.efi build/vars.fd build/files $(DISK)
 	mkdir -p build/desk/EFI/BOOT
-	cp slopos-desk.efi build/desk/EFI/BOOT/BOOTX64.EFI
+	cp brix-desk.efi build/desk/EFI/BOOT/BOOTX64.EFI
 	cp build/files build/desk/files
 	$(QEMU) -serial stdio
 
@@ -144,9 +144,9 @@ build/webfiles: files.list web.list tools/mkfiles
 
 web: ESP = build/web
 web: MEM = 3072
-web: slopos-desk.efi build/vars.fd build/webfiles $(DISK)
+web: brix-desk.efi build/vars.fd build/webfiles $(DISK)
 	mkdir -p build/web/EFI/BOOT
-	cp slopos-desk.efi build/web/EFI/BOOT/BOOTX64.EFI
+	cp brix-desk.efi build/web/EFI/BOOT/BOOTX64.EFI
 	cp build/webfiles build/web/files
 	$(QEMU) -serial stdio
 
@@ -155,12 +155,12 @@ web: slopos-desk.efi build/vars.fd build/webfiles $(DISK)
 # running system, since build/ stays on Linux.
 install:
 	@[ -f build/gluon ] || [ ! -f /bin/gluon ] || { mkdir -p build; cp /bin/gluon build/gluon; }
-	rm -f slopos-desk.efi   # always fresh: files copied from Linux carry no times
-	$(MAKE) -s slopos-desk.efi
-	tools/fatput --keep PREV.EFI /dev/boot EFI/BOOT/BOOTX64.EFI slopos-desk.efi
+	rm -f brix-desk.efi   # always fresh: files copied from Linux carry no times
+	$(MAKE) -s brix-desk.efi
+	tools/fatput --keep PREV.EFI /dev/boot EFI/BOOT/BOOTX64.EFI brix-desk.efi
 	tools/swap --save-map   # so tools/swap can build bricks for it once it runs
 
 clean:
-	rm -rf slopos.efi slopos-bare.efi slopos-desk.efi build
+	rm -rf brix.efi brix-bare.efi brix-desk.efi build
 
 .PHONY: test run window bare desk web clean userland gluon homefiles install asmtools

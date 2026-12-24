@@ -34,7 +34,7 @@ BROKEN = {  # what the new base does wrong: (the line, what stands there instead
     "fault": ("\nfault:  cmp", "\nfault:  ud2\n        cmp"),
     "door": ("\npost:   pushfq\n", "\npost:   ud2\n        pushfq\n"),
 }
-source = open("slopos.asm").read()
+source = open("brix.asm").read()
 
 
 def base(tag: str, at: int, text: str) -> int:

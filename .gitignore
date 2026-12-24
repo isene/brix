@@ -1,7 +1,7 @@
-slopos.efi
+brix.efi
 build/
-slopos-bare.efi
-slopos-desk.efi
+brix-bare.efi
+brix-desk.efi
 disk.img
 __pycache__/
 maps/

@@ -1,4 +1,4 @@
-; slop-greet: Brix OS's login screen, a copy of bolt-greet (the CHasm suite's greeter,
+; brix-greet: Brix OS's login screen, a copy of bolt-greet (the CHasm suite's greeter,
 ; github.com/isene/bolt) with the session menu, the fingerprint reader, the lock file,
 ; suspend and power off taken out. It draws on the screen through DRM/KMS, reads the
 ; keyboard from evdev, and asks for one thing: the passphrase.
@@ -13,8 +13,8 @@
 ; bricks, sized to the screen. A file at /usr/local/share/chasm/greeter.bg (raw
 ; pixels, the screen's size) takes its place.
 ;
-; Build:  nasm -f elf64 slop-greet.asm -o slop-greet.o && ld slop-greet.o -o slop-greet
-; Test :  ./slop-greet --fbtest   (one 1920x1200 frame to /tmp/greet_fb.raw, no root)
+; Build:  nasm -f elf64 brix-greet.asm -o brix-greet.o && ld brix-greet.o -o brix-greet
+; Test :  ./brix-greet --fbtest   (one 1920x1200 frame to /tmp/greet_fb.raw, no root)
 
 ; ---- syscalls -------------------------------------------------------------
 %define SYS_READ          0
@@ -191,42 +191,42 @@ path_vault:     db "/dev/vault", 0
 ts_tenth:       dq 0, 100000000         ; 100 ms
 path_tty0:      db "/dev/tty0", 0
 
-log_start:      db "slop-greet: starting", 10
+log_start:      db "brix-greet: starting", 10
 log_start_len   equ $ - log_start
-log_nodrm:      db "slop-greet: DRM init failed (need root, gdm stopped)", 10
+log_nodrm:      db "brix-greet: DRM init failed (need root, gdm stopped)", 10
 log_nodrm_len   equ $ - log_nodrm
-log_nomaster:   db "slop-greet: SET_MASTER failed (another display server running?)", 10
+log_nomaster:   db "brix-greet: SET_MASTER failed (another display server running?)", 10
 log_nomaster_len equ $ - log_nomaster
-log_fbtest:     db "slop-greet: fbtest frame -> /tmp/greet_fb.raw", 10
+log_fbtest:     db "brix-greet: fbtest frame -> /tmp/greet_fb.raw", 10
 log_fbtest_len  equ $ - log_fbtest
-log_auth_ok:    db "slop-greet: auth ok", 10
+log_auth_ok:    db "brix-greet: auth ok", 10
 log_auth_ok_len equ $ - log_auth_ok
-log_auth_no:    db "slop-greet: auth REFUSED", 10
+log_auth_no:    db "brix-greet: auth REFUSED", 10
 log_auth_no_len equ $ - log_auth_no
-log_launch:     db "slop-greet: launching session", 10
+log_launch:     db "brix-greet: launching session", 10
 log_launch_len  equ $ - log_launch
-log_card:       db "slop-greet: opened ", 0
-log_master:     db "slop-greet: DRM master ok", 10
+log_card:       db "brix-greet: opened ", 0
+log_master:     db "brix-greet: DRM master ok", 10
 log_master_len  equ $ - log_master
-log_mode_pre:   db "slop-greet: mode ", 0
-log_wall_ok:    db "slop-greet: wallpaper ok", 10
+log_mode_pre:   db "brix-greet: mode ", 0
+log_wall_ok:    db "brix-greet: wallpaper ok", 10
 log_wall_ok_len equ $ - log_wall_ok
-log_wall_no:    db "slop-greet: no wallpaper (solid bg)", 10
+log_wall_no:    db "brix-greet: no wallpaper (solid bg)", 10
 log_wall_no_len equ $ - log_wall_no
-log_inputs:     db "slop-greet: input devices: ", 0
-log_menu_up:    db "slop-greet: ready", 10
+log_inputs:     db "brix-greet: input devices: ", 0
+log_menu_up:    db "brix-greet: ready", 10
 log_menu_up_len equ $ - log_menu_up
-log_esc:        db "slop-greet: exit (Esc)", 10
+log_esc:        db "brix-greet: exit (Esc)", 10
 log_esc_len     equ $ - log_esc
-log_sig:        db "slop-greet: signal, restoring console", 10
+log_sig:        db "brix-greet: signal, restoring console", 10
 log_sig_len     equ $ - log_sig
-log_devdrop:    db "slop-greet: dropped dead input fd", 10
+log_devdrop:    db "brix-greet: dropped dead input fd", 10
 log_devdrop_len equ $ - log_devdrop
-log_vt_away:    db "slop-greet: VT switched away, released display", 10
+log_vt_away:    db "brix-greet: VT switched away, released display", 10
 log_vt_away_len equ $ - log_vt_away
-log_vt_back:    db "slop-greet: VT back, re-took display", 10
+log_vt_back:    db "brix-greet: VT back, re-took display", 10
 log_vt_back_len equ $ - log_vt_back
-log_chvt:       db "slop-greet: activated own VT", 10
+log_chvt:       db "brix-greet: activated own VT", 10
 log_chvt_len    equ $ - log_chvt
 str_x:          db "x", 0
 str_nl:         db 10, 0
@@ -1733,7 +1733,7 @@ load_wallpaper:
     pop rbx
     ret
 
-%include "userland/slop-wall.inc"
+%include "userland/brix-wall.inc"
 
 ; ============================================================================
 ; DRM: init / reassert / teardown (frame.asm's proven sequences)

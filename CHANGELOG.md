@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.340
+
+- The rename goes on: the repo is `isene/brix`, the base is `brix.asm`, the images are
+  `brix.efi`, `brix-bare.efi` and `brix-desk.efi`, and the tools are `tools/brixsync` and
+  `brix-greet`. The host name is `brix` and the small shell's prompt is `brix> `. A new
+  stick gets the label BRIX; `mkstick --update` takes a stick with the old label too.
+- Kept: the user `slop` and its home, the boot disk's `\slopmap` and `\slopstore`, and
+  the marks inside a files' place, so every disk and stick made before still works.
+
 ## 0.0.339
 
 - SlopOS is now **Brix OS**: one brick, several bricks, all the Brix. The screen's first

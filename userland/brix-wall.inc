@@ -1,4 +1,4 @@
-; paint_wall: slop-greet's login picture, painted into wallpaper_buf at the screen's
+; paint_wall: brix-greet's login picture, painted into wallpaper_buf at the screen's
 ; size: a night sky that warms toward the ground, stars, a valley of toy bricks along
 ; the bottom (low in the middle, where the passphrase box sits), and the name, a
 ; colour to each letter. The same picture every time: the dice start from one seed.

@@ -3,7 +3,7 @@
 # the Brix OS desktop on a real PC and keeps the files programs make. It wipes the stick.
 # Partition 1 (768 MiB, FAT32) has Brix OS and \files; partition 2, the rest,
 # starts with the mark SLOPDISK and keeps the files. Run as root after
-# make slopos-desk.efi build/files. --home takes build/homefiles instead (make
+# make brix-desk.efi build/files. --home takes build/homefiles instead (make
 # homefiles): your own settings, for a stick only you use. --update puts a new Brix OS
 # and \files on a stick made before, and keeps the files it saved.
 # --crypt makes partition 2 a ciphered files' place (tools/mkcrypt): it asks for a
@@ -30,18 +30,18 @@ n=${d##*/}
 [[ $(< "/sys/block/$n/removable") == 1 ]] || { echo "mkstick: $d is not removable"; exit 1; }
 ! grep -q "^$d" /proc/mounts || { echo "mkstick: $d is mounted"; exit 1; }
 (( $(< "/sys/block/$n/size") >= (1 + 768 + 4099) * 2048 )) || { echo "mkstick: $d is too small"; exit 1; }
-[[ -f slopos-desk.efi && -f $f ]] || { echo "mkstick: first make slopos-desk.efi $f"; exit 1; }
+[[ -f brix-desk.efi && -f $f ]] || { echo "mkstick: first make brix-desk.efi $f"; exit 1; }
 [[ ! $mp || -f build/slopmap ]] || { echo "mkstick: first make build/slopmap (tools/mkplace)"; exit 1; }
 p=$d
 [[ $d == *[0-9] ]] && p=${d}p        # /dev/mmcblk0 has /dev/mmcblk0p1
 if [[ $u ]]; then
     k=SLOPDISK
     [[ $c ]] && k=SLOPCRPT          # a stick in the clear would show the files meant to be secret
-    [[ $(blkid -o value -s LABEL "${p}1") == SLOPOS && $(head -c 8 "${p}2") == "$k" ]] \
+    [[ $(blkid -o value -s LABEL "${p}1") == @(BRIX|SLOPOS) && $(head -c 8 "${p}2") == "$k" ]] \
         || { echo "mkstick: $d is not a Brix OS stick${c:+ with ciphered files}"; exit 1; }
     m=$(mktemp -d)
     mount "${p}1" "$m"
-    cp slopos-desk.efi "$m/EFI/BOOT/BOOTX64.EFI"
+    cp brix-desk.efi "$m/EFI/BOOT/BOOTX64.EFI"
     cp "$f" "$m/files"
     [[ ! $mp ]] || cp build/slopmap "$m/slopmap"
     umount "$m"
@@ -55,11 +55,11 @@ read -rp "Wipe $d? Type $n to go on: " a
 [[ $a == "$n" ]] || exit 1
 printf 'label: dos\nstart=2048, size=768MiB, type=ef\ntype=da\n' | sfdisk -q "$d"
 udevadm settle
-mkfs.fat -F 32 -s 1 -n SLOPOS "${p}1" > /dev/null
+mkfs.fat -F 32 -s 1 -n BRIX "${p}1" > /dev/null
 m=$(mktemp -d)
 mount "${p}1" "$m"
 mkdir -p "$m/EFI/BOOT"
-cp slopos-desk.efi "$m/EFI/BOOT/BOOTX64.EFI"
+cp brix-desk.efi "$m/EFI/BOOT/BOOTX64.EFI"
 cp "$f" "$m/files"
 [[ ! $mp ]] || cp build/slopmap "$m/slopmap"
 umount "$m"

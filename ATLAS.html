@@ -302,11 +302,11 @@ marker#arrow-legacy path { fill: var(--ink-muted); }
 // =====================================================================
 // Data. Every node is clickable; the drawer shows its `body`.
 // Cross-references use {view, id} so a chip can jump between views.
-// Facts come from the Brix OS source (slopos.asm, bricks/, types.inc).
+// Facts come from the Brix OS source (brix.asm, bricks/, types.inc).
 // =====================================================================
 // ==== DATA BLOCK ====
 // atlas.py drops a system's own data in here. See DATA-FORMAT.md.
-// Brix OS, from the source: slopos.asm, bricks/*.asm, bricks.inc, types.inc.
+// Brix OS, from the source: brix.asm, bricks/*.asm, bricks.inc, types.inc.
 const PART_BODIES = {};
 
 const T = (head, rows) => `<table><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>` +
@@ -356,7 +356,7 @@ const SYSTEM = {
       title: 'shell brick', sub: 'in place of linux: help, bricks, mem',
       body: `<p>A tiny shell for the 20 KB image: <code>help bricks mem echo clear reboot off</code>.
         After a FAULT it drops the half-typed line and asks again.</p>` },
-    { id: 'base', kind: 'gateway', x: 40, y: 470, w: 1400, h: 88, kicker: 'slopos.asm · 1,078 lines',
+    { id: 'base', kind: 'gateway', x: 40, y: 470, w: 1400, h: 88, kicker: 'brix.asm · 1,078 lines',
       title: 'The base', sub: 'interrupts become messages; one loop hands each message to the bricks whose manifest hears it',
       body: `<p>Five jobs: boot from UEFI, build page tables, turn each interrupt into an <code>IRQ</code>
         message, run the loop, and unplug a brick that crashes or runs 10 s without a break. A brick's manifest names what it hears and
@@ -365,7 +365,7 @@ const SYSTEM = {
         until the next interrupt, by <code>MWAIT</code> at its deepest C-state when it has one, else <code>HLT</code>.</p>`,
       link: { view: 'flows', id: 'f-1-4' } },
     { id: 'uefi', kind: 'external', x: 1100, y: 620, w: 340, h: 88, kicker: 'firmware',
-      title: 'UEFI', sub: 'loads slopos.efi, hands over screen and memory',
+      title: 'UEFI', sub: 'loads brix.efi, hands over screen and memory',
       body: `<p>Starts Brix OS as a UEFI program. The base reads <code>\\files</code> through it, takes the
         screen and the memory map, and leaves it for good (ExitBootServices).</p>` },
     { id: 'hw', kind: 'external', x: 480, y: 620, w: 520, h: 88, kicker: 'one CPU',
@@ -373,8 +373,8 @@ const SYSTEM = {
       body: `<p>Brix OS uses one CPU. The disk and sound bricks drive the virtio disks and the AC97 card; the virtio
         network card is driven from inside the linux brick.</p>` },
     { id: 'boot', kind: 'shared', x: 1100, y: 770, w: 340, h: 76, kicker: 'the boot disk',
-      title: 'slopos.efi and \\files', sub: 'the image; dash, zenity, WebKit',
-      body: `<p><code>slopos.efi</code> is the image. <code>\\files</code> holds Debian programs and their
+      title: 'brix.efi and \\files', sub: 'the image; dash, zenity, WebKit',
+      body: `<p><code>brix.efi</code> is the image. <code>\\files</code> holds Debian programs and their
         shared libraries at their Debian paths (<code>tools/mkfiles</code> builds it).</p>` },
   ],
   edges: [
@@ -568,7 +568,7 @@ function step(id, actor, title, part, body) { return { id, actor, title, part, b
 const FLOWS = {
   flows: [
     { id: 'f-1', title: 'Boot', sub: 'from firmware to the loop', steps: [
-      step('f-1-1', 'ops', 'UEFI loads slopos.efi', null, `<p>The firmware starts the image as a UEFI program.</p>`),
+      step('f-1-1', 'ops', 'UEFI loads brix.efi', null, `<p>The firmware starts the image as a UEFI program.</p>`),
       step('f-1-2', 'ai', 'Reads \\files', null, `<p><code>files_load</code> reads <code>\\files</code> from the boot disk while UEFI still runs.</p>`),
       step('f-1-3', 'ai', 'Leaves UEFI', null, `<p>Takes the screen and memory map, calls ExitBootServices, builds page tables and moves to <code>0xFFFFFFFF80000000</code>.</p>`),
       step('f-1-4', 'ai', 'START to every brick', null, `<p>One message, heard by each brick in <code>bricks.inc</code> order. Each finds its hardware.</p>`),
@@ -644,7 +644,7 @@ const ORIGIN = {
   nodes: [
     { id: 'o-asm', kind: 'part', x: 40, y: 40, w: 440, h: 96, kicker: 'from scratch',
       title: 'Assembly', sub: 'the base, every brick, the CHasm programs',
-      body: `<p>Written from nothing in x86-64 assembly: the base (<code>slopos.asm</code>), every brick in
+      body: `<p>Written from nothing in x86-64 assembly: the base (<code>brix.asm</code>), every brick in
         <code>bricks/</code>, and the CHasm programs: bare, show, glass, tile, strip, frame, bolt and the
         <code>bits-*</code> bar segments.</p><p>Also 30 small tools in <code>/bin</code>: mkdir, kill, env, dd, aplay ...</p>` },
     { id: 'o-simpler', kind: 'person', x: 520, y: 40, w: 440, h: 96, kicker: 'from scratch',

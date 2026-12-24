@@ -2,16 +2,16 @@
 
 A map of Brix OS: its parts, how a key press travels through them, how it
 compares with Linux and BSD, and where each file lives. It is kept up to
-date with each release. [ATLAS.html](https://raw.githack.com/isene/slopos/master/ATLAS.html)
+date with each release. [ATLAS.html](https://raw.githack.com/isene/brix/master/ATLAS.html)
 is the same map to click through, with the plan to split the linux brick.
 
 ## The picture
 
 ```
                 UEFI firmware
-                     │  loads slopos.efi, hands over the screen and the memory map
+                     │  loads brix.efi, hands over the screen and the memory map
                      ▼
- ┌────────────────────────── the base: slopos.asm ──────────────────────────┐
+ ┌────────────────────────── the base: brix.asm ──────────────────────────┐
  │ boot · page tables · interrupt entry · a queue of 32-byte messages · loop │
  └───────────────────────────────────────────────────────────────────────────┘
         │ each message goes to every brick, in the order bricks.inc lists them
@@ -28,7 +28,7 @@ is the same map to click through, with the plan to split the linux brick.
 
 ### The base
 
-`slopos.asm` (1,280 lines) does five jobs and nothing else:
+`brix.asm` (1,280 lines) does five jobs and nothing else:
 
 1. Boots as a UEFI program, takes the screen and the memory map, and leaves UEFI.
 2. Builds its own page tables and moves itself to `0xFFFFFFFF80000000`.
@@ -64,12 +64,12 @@ shows per brick and per message type how many came, how long each took and the l
 Off, as Brix OS starts, it costs one compare per message.
 
 A brick reaches every helper through a door: a short jump through one table (`doors` in
-`slopos.asm`). `test/doors.py` checks that no brick goes around the doors. What the base knows while it
+`brix.asm`). `test/doors.py` checks that no brick goes around the doors. What the base knows while it
 runs is one block of memory, from `base_state` to `base_state_end`, where nothing moves and
 new variables go last.
 
 So the base can be swapped too, with every program left running: `tools/swap base` builds
-`slopos.asm` for the swap room, and between two messages the doors lead to the new one
+`brix.asm` for the swap room, and between two messages the doors lead to the new one
 (`base_apply`). It runs on trial for a second. All interrupts and faults come to the old
 base first (`trial_in`), which goes back to work if the new one breaks, or leaves messages
 lying for 0.3 s. A new base must keep the shape of the frames `irq` and `fault` hand to the
@@ -272,8 +272,8 @@ It shares one thing with BSD: one repo makes the whole system.
 ### The repo
 
 ```
-slopos/
-├── slopos.asm     the base
+brix/
+├── brix.asm       the base
 ├── bricks.inc     which bricks are in, in the order they hear messages
 ├── types.inc      the message types
 ├── font.inc       the 8x13 font (tools/font.py writes it)
@@ -323,7 +323,7 @@ Files come from three places, searched in this order:
 
 | Origin | Parts |
 |---|---|
-| Written from scratch in assembly | The base (`slopos.asm`), every brick in `bricks/`, the CHasm programs (bare, show, glass, tile, strip, frame, bolt, the `bits-*` bar segments) and 30 small tools in `/bin` (mkdir, kill, env, dd, aplay ...) |
+| Written from scratch in assembly | The base (`brix.asm`), every brick in `bricks/`, the CHasm programs (bare, show, glass, tile, strip, frame, bolt, the `bits-*` bar segments) and 30 small tools in `/bin` (mkdir, kill, env, dd, aplay ...) |
 | Written in Simpler | 66 tools in `/bin`: ls, cat, cp, mv, rm, sort, find, diff, ps, grep, awk ..., and the readers of FAT sticks and Linux disks, `fat` and `ext4` (`userland/*.smplr`) |
 | Written in Rust, our own | The Fe2O3 programs (scribe, pointer, astro, tock, launch, the configurators), gaze and deck |
 | Taken unchanged from Debian or Ubuntu | dash, zenity, ssh, e2fsck and fuse2fs, glibc and its loader, and what gaze needs: WebKit, GTK, Mesa and GStreamer. They are copied from the builder's Linux at build time and are not in the repo |
