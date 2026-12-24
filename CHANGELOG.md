@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.335
+
+- At rest the timer sleeps up to 500 ms again, as in 0.0.332: 3 wake-ups a second
+  for 12, and about 0.1 W less. On 0.0.334 a held Delete followed on the screen in
+  six tries of six at 500 ms, so the stale screen was not the timer's doing.
+- The log line of 0.0.334 showed once, at boot: the panel does miss the word that a
+  new picture came. The second word 20 to 40 ms later stays.
+
 ## 0.0.334
 
 - A trial cure for the held Delete key whose screen stopped following. The screen

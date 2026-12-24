@@ -905,7 +905,7 @@ tk=$(lines | grep -a '^TK ' | tail -1)
 python3 -c 'import sys
 m, n, u, v, h1, h2 = map(float, sys.argv[1:7])
 sys.exit(not (m == 100 and n < 120 and 2.9 < v - u < 3.4 and 2.9 < h2 - h1 < 5.5))' ${tk#TK } "$h1" "${h2:-0}" 2>/dev/null \
-    && has "TL 10" && has "TS 100" \
+    && has "TL 10" && has "TS 500" \
     && ok "with /dev/tick at 100 the timer wakes an idle CPU far less, and the clock stays right (${tk#TK }: longest period, wake-ups in 3 s, uptime before and after)" \
     || bad "with /dev/tick at 100 the timer wakes an idle CPU far less, and the clock stays right (${tk:-nothing}: longest period, wake-ups in 3 s, uptime before and after)"
 # A short sleep costs one timer wake-up, not three, and a stopped program costs none.
