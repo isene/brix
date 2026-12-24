@@ -2,7 +2,7 @@
 
 <img src="img/brix.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.342-blue)
+![Version](https://img.shields.io/badge/version-0.0.343-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -648,8 +648,8 @@ puts a new Brix OS and settings on a stick made before, and keeps its files.
 
 Brix OS can keep its files inside another system's disk, with no partition of its
 own. On Linux, `tools/mkplace FILE 50` makes FILE (50 GiB, on ext4) and writes
-`build/slopmap`: where on the disk the file's pieces are. Copy that map to the boot
-disk as `\slopmap` (`tools/mkstick --map` does it for a stick).
+`build/brixmap`: where on the disk the file's pieces are. Copy that map to the boot
+disk as `\brixmap` (`tools/mkstick --map` does it for a stick).
 At start the nvme brick reads a mark in the file's last 4 KiB; if
 it matches the map, the file is Brix OS's files' place, and the brick writes nowhere
 else on the disk. Linux must never delete, shorten or move the file while a map of

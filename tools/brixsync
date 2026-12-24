@@ -178,7 +178,7 @@ def push(d, first, key, files, lst) -> None:
     os.makedirs(os.path.dirname(STAMP), exist_ok=True)
     with open(STAMP, "w") as f:
         f.write("pushed\n")
-    print(f"brixsync: {n} files went to the stick; it has {used >> 20} MiB of files now")
+    print(f"brixsync: {n} files went to the place; it has {used >> 20} MiB of files now")
 
 
 def joined(here: bytes, there: bytes) -> bytes:
@@ -240,7 +240,7 @@ def pull(files, lst) -> None:
     for x in left:
         print(f"brixsync: left alone, changed here since the last push: {x}")
     if left:
-        print(f"brixsync: the stick's copy of each is beside it, with {KEPT} after its name")
+        print(f"brixsync: the place's copy of each is beside it, with {KEPT} after its name")
 
 
 def main() -> None:
@@ -253,7 +253,7 @@ def main() -> None:
         with open(pf, "rb") as f:
             pw = f.readline().rstrip(b"\r\n")
     else:
-        pw = getpass.getpass("The stick's passphrase: ").encode()
+        pw = getpass.getpass("The place's passphrase: ").encode()
     with open(a[1], "r+b" if a[0] == "push" else "rb") as d:
         first, key, files = load(d, pw)
         if a[0] == "ls":

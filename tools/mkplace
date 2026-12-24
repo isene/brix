@@ -5,8 +5,8 @@ Linux disk, and write the map that tells Brix OS's nvme brick where the file's s
 Brix OS has no partition of its own this way: it keeps its files inside one big file
 on a Linux ext4 disk. FILE is made GIB big (50 if not said, 9 at least) and written
 full of zeros, so that every block of it is on the disk. Its last 4 KiB get a mark,
-SLOPFILE and 32 random bytes. The map (build/slopmap, or OUT) lists the pieces of the
-disk the file has; copy it to the boot disk as \\slopmap, beside \\files. Brix OS writes
+SLOPFILE and 32 random bytes. The map (build/brixmap, or OUT) lists the pieces of the
+disk the file has; copy it to the boot disk as \\brixmap, beside \\files. Brix OS writes
 only inside those pieces, and only if the mark is still where the map says.
 
 A FILE that is there already is kept as it is: only its map is written anew. Run it
@@ -20,7 +20,7 @@ both work on FILE as they do on a stick's second partition. No root is needed.
 With --store FILE is a store instead: a file both systems keep mail and messages in,
 1 GiB at least (8 if not said). It gets the same mark and no files' place inside; make
 an ext4 file system in all of it but the last 4 KiB (the line this prints says how).
-Its map is build/slopstore, or OUT; copy it to the boot disk as \\slopstore.
+Its map is build/brixstore, or OUT; copy it to the boot disk as \\brixstore.
 
 --heal first writes zeros to every part of FILE that Linux reads as zeros but has no
 written block for: a hole, or a block set aside and not written. mkfs.ext4 and a mount
@@ -97,7 +97,7 @@ def main():
     mend = "--heal" in a
     if mend:
         a.remove("--heal")
-    out = "build/slopstore" if store else "build/slopmap"
+    out = "build/brixstore" if store else "build/brixmap"
     least = 1 if store else 9
     if "--map" in a:
         k = a.index("--map")

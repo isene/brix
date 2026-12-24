@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.343 - The map on the boot disk is named brixmap
+
+- The base reads `\brixmap` and `\brixstore` from the boot disk. A boot disk written
+  before this release has `\slopmap` and `\slopstore`; the base reads those when the
+  new names are not there.
+- `tools/mkplace` and `tools/mkstick` write `build/brixmap` and `build/brixstore`.
+- `tools/brixsync` says "the place" where it said "the stick": on the laptop the files
+  go to a file on the disk, not to a stick.
+- Test: one check boots with the map under its old name.
+- Cost at rest: none.
+
 ## 0.0.342
 
 - The login screen shows the name alone: the line "Simple Lego Open Project OS" under

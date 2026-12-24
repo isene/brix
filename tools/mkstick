@@ -9,7 +9,7 @@
 # --crypt makes partition 2 a ciphered files' place (tools/mkcrypt): it asks for a
 # passphrase, which Brix OS asks for at each start, and puts the secret files of
 # make homefiles CRYPT=1 in it. With --update it only checks the stick is a ciphered one.
-# --map puts build/slopmap (tools/mkplace) on the stick as \slopmap: Brix OS then keeps
+# --map puts build/brixmap (tools/mkplace) on the stick as \brixmap: Brix OS then keeps
 # its files in the place the map names on the PC's own disk, and the stick only boots.
 set -eu
 cd "$(dirname "$0")/.."
@@ -31,7 +31,7 @@ n=${d##*/}
 ! grep -q "^$d" /proc/mounts || { echo "mkstick: $d is mounted"; exit 1; }
 (( $(< "/sys/block/$n/size") >= (1 + 768 + 4099) * 2048 )) || { echo "mkstick: $d is too small"; exit 1; }
 [[ -f brix-desk.efi && -f $f ]] || { echo "mkstick: first make brix-desk.efi $f"; exit 1; }
-[[ ! $mp || -f build/slopmap ]] || { echo "mkstick: first make build/slopmap (tools/mkplace)"; exit 1; }
+[[ ! $mp || -f build/brixmap ]] || { echo "mkstick: first make build/brixmap (tools/mkplace)"; exit 1; }
 p=$d
 [[ $d == *[0-9] ]] && p=${d}p        # /dev/mmcblk0 has /dev/mmcblk0p1
 if [[ $u ]]; then
@@ -43,7 +43,7 @@ if [[ $u ]]; then
     mount "${p}1" "$m"
     cp brix-desk.efi "$m/EFI/BOOT/BOOTX64.EFI"
     cp "$f" "$m/files"
-    [[ ! $mp ]] || cp build/slopmap "$m/slopmap"
+    [[ ! $mp ]] || cp build/brixmap "$m/brixmap"
     umount "$m"
     rmdir "$m"
     sync
@@ -61,7 +61,7 @@ mount "${p}1" "$m"
 mkdir -p "$m/EFI/BOOT"
 cp brix-desk.efi "$m/EFI/BOOT/BOOTX64.EFI"
 cp "$f" "$m/files"
-[[ ! $mp ]] || cp build/slopmap "$m/slopmap"
+[[ ! $mp ]] || cp build/brixmap "$m/brixmap"
 umount "$m"
 rmdir "$m"
 if [[ $c ]]; then

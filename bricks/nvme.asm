@@ -5,14 +5,14 @@
 ; for reads and writes) and reads the disk's size; that takes about half a second, once.
 ; A request goes in steps of 64 KiB at most. One request at a time. Idle, it does nothing.
 ;
-; A files' place on that disk: when the boot disk has \slopmap (tools/mkplace makes it),
+; A files' place on that disk: when the boot disk has \brixmap (tools/mkplace makes it),
 ; that file says which sectors of the disk one file of another system has, a file made
 ; for Brix OS. The brick wakes the disk at START, checks that the file's last block still
 ; has the map's mark, and offers the file's sectors as disk DK_NVSAVE with DRIVE. Only
 ; there does it write, and each write is checked against the map: no other sector of the
 ; disk is ever written. After a write it tells the disk to make it last (flush).
 ;
-; A store on that disk: a second such file, named by \slopstore in the same way, is
+; A store on that disk: a second such file, named by \brixstore in the same way, is
 ; offered as disk DK_STORE. It is in the clear and has an ext4 file system that Linux
 ; mounts too, so mail and messages are the same on both systems. The same checks: the
 ; mark, and every write inside the map's pieces.
@@ -258,7 +258,7 @@ nv_booted:
         mov edx, nv_tsbad_len
         jmp print
 
-; nv_file0: the map file eax (0 \slopmap, 1 \slopstore), as the base loaded it, in
+; nv_file0: the map file eax (0 \brixmap, 1 \brixstore), as the base loaded it, in
 ; nv_file: rsi = it, rcx = its bytes, 0 for none.
 nv_file0:
         lea rdi, [nv_file]

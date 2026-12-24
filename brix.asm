@@ -1815,7 +1815,7 @@ b_nap:  push rax
         ret
 
 ; bootfile: copy a file the base loaded from the boot disk into rcx bytes of room at rdi:
-; eax = 0 for \slopmap, 1 for \slopstore. rax = its bytes, 0 if there is none or it does
+; eax = 0 for \brixmap, 1 for \brixstore. rax = its bytes, 0 if there is none or it does
 ; not fit. Changes rcx rdi.
 b_bootfile:
         push rsi
@@ -2852,7 +2852,7 @@ hung:   call r3_out
 
 ; files_load: rbx = UEFI's boot services. Read \files from the disk we booted from into
 ; memory UEFI marks as ours (files_at, files_n bytes). No such file: files_n stays 0.
-; Then the same for \slopmap (map_at, map_n): where the nvme brick's files' place is.
+; Then the same for \brixmap (map_at, map_n): where the nvme brick's files' place is.
 files_load:
         push r12
         push r13
@@ -2865,10 +2865,19 @@ files_load:
         lea r13, [map_at]
         lea r14, [map_n]
         call file_load
-        lea r12, [store_name]
+        cmp qword [map_n], 0
+        jne .store
+        lea r12, [map_old]              ; a boot disk written before 0.0.343
+        call file_load
+.store: lea r12, [store_name]
         lea r13, [store_at]
         lea r14, [store_n]
         call file_load
+        cmp qword [store_n], 0
+        jne .done
+        lea r12, [store_old]
+        call file_load
+.done:
         pop r14
         pop r13
         pop r12
@@ -2951,8 +2960,12 @@ sfs_guid:                       ; EFI_SIMPLE_FILE_SYSTEM_PROTOCOL
 files_name:
         dw __utf16__('\files'), 0
 map_name:
-        dw __utf16__('\slopmap'), 0
+        dw __utf16__('\brixmap'), 0
 store_name:
+        dw __utf16__('\brixstore'), 0
+map_old:
+        dw __utf16__('\slopmap'), 0
+store_old:
         dw __utf16__('\slopstore'), 0
 gop_guid:
         dd 0x9042a9de
@@ -3148,9 +3161,9 @@ efi_table:      resq 1
 gop:            resq 1
 files_at:       resq 1          ; \files from the boot disk: its physical address
 files_n:        resq 1          ; and size, 0 if there was none
-map_at:         resq 1          ; \slopmap from the boot disk, the same way: where the
+map_at:         resq 1          ; \brixmap from the boot disk, the same way: where the
 map_n:          resq 1          ; nvme brick's files' place is on the laptop's own disk
-store_at:       resq 1          ; \slopstore: where that disk's store is, the file both
+store_at:       resq 1          ; \brixstore: where that disk's store is, the file both
 store_n:        resq 1          ; Linux and Brix OS keep mail and messages in
 fl_p:           resq 1
 fl_root:        resq 1

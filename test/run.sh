@@ -23,8 +23,8 @@ boot() {
     mkdir -p "$T/esp/EFI/BOOT"
     cp "$1" "$T/esp/EFI/BOOT/BOOTX64.EFI"
     [ -n "${NOFILES:-}" ] || cp "${FILES:-build/testfiles}" "$T/esp/files"
-    [ -z "${MAP:-}" ] || cp "$MAP" "$T/esp/slopmap"
-    [ -z "${STORE:-}" ] || cp "$STORE" "$T/esp/slopstore"
+    [ -z "${MAP:-}" ] || cp "$MAP" "$T/esp/${MAPNAME:-brixmap}"
+    [ -z "${STORE:-}" ] || cp "$STORE" "$T/esp/brixstore"
     cp $OVMF/OVMF_VARS_4M.fd "$T/vars.fd"
     mkfifo "$T/s.in" "$T/s.out" "$T/m.in" "$T/m.out"
     # An IDE disk made one boot in three stall in the firmware; virtio does not.
@@ -1442,7 +1442,8 @@ echo "$T/nsec => /home/brix/.secret" > "$T/nlist"
 tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$T/place.img" "$T/nlist" > /dev/null
 python3 -I test/nvmove.py "$T" lay
 g0=$(nvguards)
-NET=" " CARDS="$NVS" MAP="$T/good.map" boot "$T/bare.efi" 384
+# this boot disk has the map under its name from before 0.0.343
+NET=" " CARDS="$NVS" MAP="$T/good.map" MAPNAME=slopmap boot "$T/bare.efi" 384
 has "crypt: passphrase: " && type_line "test pass 1" && has "crypt: the saved files are open" && has "brix@" \
     && type_line "dash -c 'echo NV\"\"C1 \$(cat /home/brix/.secret); echo from-slop > /nc.txt; sync; echo NV\"\"C2'" \
     && has "NVC1 FAKE-SECRET-0123456789" && has "NVC2" && sleep 2
