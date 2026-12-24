@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.346 - ferry, the Fe2O3 file sync, is in /bin
+
+- `/bin/ferry` is ferry 0.1.0, built static. It keeps folders the same on several
+  machines through one relay; `~/.ferry/config` names the relay and the folders.
+- Test: it starts and says its version. A sync through a relay is first run on the Dell.
+- Cost at rest: none while it does not run.
+
 ## 0.0.345 - On battery the CPU weighs saving more
 
 - On battery the CPU's energy setting is 192; with a charger in, or with no battery, it

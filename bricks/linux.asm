@@ -20700,6 +20700,7 @@ lx_sh:  LXALIAS "/bin/sh", lx_bare      ; dash instead, when the boot disk bring
         LXF EXE, "/bin/scribe", "programs/scribe"
         LXF EXE, "/bin/pointer", "programs/pointer"
         LXF EXE, "/bin/roam", "programs/roam"   ; Fe2O3's wifi picker, on /dev/wifi and /etc/wifi
+        LXF EXE, "/bin/ferry", "programs/ferry" ; Fe2O3's file sync, through a relay it is told of
         LXF EXE, "/bin/ext4", "programs/ext4"   ; reads a Linux disk's files from /dev/nvme
         LXF EXE, "/bin/fat", "programs/fat"     ; reads a FAT stick's files from /dev/stick
         LXF EXE, "/bin/bareconf", "programs/bareconf"

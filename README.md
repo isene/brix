@@ -2,7 +2,7 @@
 
 <img src="img/brix.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.345-blue)
+![Version](https://img.shields.io/badge/version-0.0.346-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -345,6 +345,10 @@ password the first time), `f` to forget one, `r` to scan anew when on
 no network, `d` or `w` to switch wifi off and `w` to switch it on. It is roam built with
 `--no-default-features`, which reads these files where Linux's build
 asks NetworkManager.
+
+[ferry](https://github.com/isene/ferry) keeps folders the same on several machines. Each
+machine talks only to one relay, named in `~/.ferry/config`, and the files are ciphered
+before they leave. `/bin/ferry` is its static build.
 
 ![show on Brix OS](img/show.png)
 
