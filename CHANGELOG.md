@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.336
+
+- bare 0.2.63. After Up, Home and Delete to an empty line, the next Up loaded the
+  same history line but drew nothing, so the line was there unseen. That was the
+  "screen that stopped following" of 0.0.332: a fault in bare, not in the timer or
+  the panel.
+- Also in that bare: Home, End and Delete work on a line wider than the screen.
+
 ## 0.0.335
 
 - At rest the timer sleeps up to 500 ms again, as in 0.0.332: 3 wake-ups a second
