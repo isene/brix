@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.334
+
+- A trial cure for the held Delete key whose screen stopped following. The screen
+  brick tells the panel about a new picture before it draws. A panel that is just
+  going into self refresh may miss that, and then shows its old copy until the next
+  picture. Now the brick tells it once more, 20 to 40 ms after the last picture.
+- If the panel shows its own copy that soon, it missed the first word, and the log
+  says so once: "screen: the panel kept its own copy after a new picture". That line
+  is the proof or the disproof of this guess.
+- Cost: the screen brick hears each TICK (one compare), and asks for two ticks 20 ms
+  apart after a picture. Nothing more at rest.
+
 ## 0.0.333
 
 - The timer's longest sleep is 100 ms again. With 500 (and with 250) a held Delete

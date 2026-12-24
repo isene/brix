@@ -10,9 +10,9 @@ SC_PAPER equ 0x1B2340
 
 ; What this brick may hear and send, and the interrupt lines it may open (types.inc)
 %ifdef TEST
-screen_hears equ bit(START) | bit(TEXT) | bit(CLEAR) | bit(PICTURE) | bit(POINTER) | bit(KEY)
+screen_hears equ bit(START) | bit(TEXT) | bit(CLEAR) | bit(PICTURE) | bit(POINTER) | bit(KEY) | bit(TICK)
 %else
-screen_hears equ bit(START) | bit(TEXT) | bit(CLEAR) | bit(PICTURE) | bit(POINTER)
+screen_hears equ bit(START) | bit(TEXT) | bit(CLEAR) | bit(PICTURE) | bit(POINTER) | bit(TICK)
 %endif
 screen_sends equ bit(SIZE)
 screen_lines equ 0
@@ -32,6 +32,8 @@ screen:
         je sc_picture
         cmp eax, POINTER
         je sc_pointer
+        cmp eax, TICK
+        je sc_tick
         cmp byte [sc_off], 0
         jne .done               ; a program draws the screen now
         call sc_wake
@@ -750,8 +752,43 @@ sc_picture:
         jmp .row
 .done:  pop r12
         pop rbx
-        mov r9d, 1
+        cmp qword [sc_reg], 1
+        jbe .p                  ; no panel with self refresh
+        mov byte [sc_late], 2   ; tell the panel once more, 20 to 40 ms from now
+        mov eax, 20
+        call tick_want
+.p:     mov r9d, 1
         jmp sc_paint
+
+; sc_tick: a TICK. A panel that was just going into self refresh when sc_wake wrote can
+; miss it, and then shows its old copy until the next picture. So 20 to 40 ms after the
+; last picture, write once more. The panel needs 50 ms of still picture to go back into
+; self refresh, so if it shows its own copy this soon, it missed the first write: say so
+; once in the log. At rest this is one compare for each TICK.
+sc_tick:
+        cmp byte [sc_late], 0
+        je .r
+        dec byte [sc_late]
+        jz .now
+        mov eax, 20
+        jmp tick_want
+.now:   mov rax, [sc_reg]
+        mov eax, [rax + SC_PSRST]
+        shr eax, 29             ; 1 to 3: going into self refresh, in it, link off
+        dec eax
+        cmp eax, 2
+        ja .w
+        inc dword [sc_miss]
+        cmp dword [sc_miss], 1
+        jne .w
+        lea rsi, [sc_missm]
+        mov edx, sc_missm_n
+        call print
+.w:     call sc_wake
+.r:     ret
+SC_PSRST equ 0x60840            ; self refresh status, transcoder A: its state in bits 29 to 31
+sc_missm:       db "screen: the panel kept its own copy after a new picture; told it again", 10
+sc_missm_n      equ $ - sc_missm
 
 ; sc_pointer: a POINTER message. Put back what is under the pointer, then draw its
 ; new picture at its new place.
@@ -967,6 +1004,7 @@ sc_alt_text:    resb SC_COLS * SC_ROWS  ; what screen_away kept, in the same ord
                 resd 2
 sc_alt:         resb 1          ; on the other screen
 sc_off:         resb 1          ; a program draws the screen: draw nothing
+sc_late:        resb 1          ; ticks until sc_tick tells the panel once more, 0 for none
                 alignb 8
 sc_pic:         resq 1          ; the picture shown (physical), 0 for none
 sc_picw:        resd 1          ; its width, height and bytes per line
@@ -979,4 +1017,5 @@ sc_ptry:        resd 1
 sc_ptrw:        resd 1          ; its width and height
 sc_ptrh:        resd 1
 sc_reg:         resq 1          ; Intel's screen registers (sc_find): 0 not looked, 1 none
+sc_miss:        resd 1          ; times the panel kept its own copy after a picture (sc_tick)
 section .text
