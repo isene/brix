@@ -92,7 +92,7 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | Brick | Lines | What it owns |
 |-------|------:|--------------|
 | serial | 89 | the first serial port: `TEXT` out, `KEY` in |
-| screen | 982 | the screen UEFI handed over: draws `TEXT` in the 8x13 font, and the pictures and pointer frame lends with `PICTURE` and `POINTER` |
+| screen | 1,021 | the screen UEFI handed over: draws `TEXT` in the 8x13 font, and the pictures and pointer frame lends with `PICTURE` and `POINTER` |
 | keyboard | 226 | the PS/2 chip: `SCAN`, `KEY` and `MOUSE` |
 | usb | 1,759 | the xHCI USB chip: keyboards, mice, hubs, one stick |
 | timer | 344 | the CPU's own timer, else the PIT chip, or the HPET when the PIT stands still: a `TICK` 100 times a second; the clock chip, read once for `CLOCK` |
@@ -113,7 +113,7 @@ crypt keep their memory as it was and get SWAP, so programs and keys survive.
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 | hostile | 77 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
 
-The base and the bricks come to 45,789 lines of assembly. The linux brick is
+The base and the bricks come to 45,828 lines of assembly. The linux brick is
 46% of them.
 
 ### A key press, step by step
