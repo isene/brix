@@ -2,7 +2,7 @@
 
 <img src="img/brix.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.351-blue)
+![Version](https://img.shields.io/badge/version-0.0.352-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -599,16 +599,22 @@ one commit record. What follows the last whole commit does not count, so a power
 cut in a save loses that save alone. Every record has a checksum (`tfs check`),
 and a named commit is a snapshot that can be read as the image was then.
 
-`tfsd img /mnt [@snapshot]` shows such an image as a folder, read only, through
-FUSE. It is an ordinary program, so it runs outside the base, behind the wall:
+`tfsd img /mnt [@snapshot]` shows such an image as a folder, through FUSE. It
+is an ordinary program, so it runs outside the base, behind the wall:
 
     /mnt/files/...       every file, as the tree its paths make
     /mnt/tag/NAME/...    the same tree with only the files under that tag
     /mnt/type/EXT/...    the same tree with only the files of that type
 
-Limits of this version: a file is one record, nothing is ever freed, tfsd reads
-the image once at its start (a later `tfs put` shows in a new tfsd), and saves
-go through `tfs`, never through the folder.
+Under `files/` programs make, change, rename and remove files as in any folder.
+A file's new bytes stay in memory while it is open; its close adds them to the
+image as one record and a commit. A renamed file keeps its tags. `tag/`,
+`type/` and a snapshot are read only.
+
+Limits of this version: a file is one record (1 GiB at most, eight open for
+writing at once), nothing is ever freed, a folder is not renamed, an empty
+folder made with `mkdir` lasts until tfsd ends, and tfsd reads the image once
+at its start (a `tfs put` from outside shows in a new tfsd).
 
 ## On a real PC
 

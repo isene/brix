@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.352 - tfsd takes saves through its folder
+
+- Under `files/` a program can make, write, cut, rename and remove files, and
+  make folders. A file's new bytes stay in memory while it is open; its close
+  adds one record and one commit to the image, so old bytes are never written
+  over and a power cut loses that save alone.
+- A renamed file keeps its tags. `tag/`, `type/` and a snapshot stay read only.
+- Two more checks in the suite: the saves as programs see them, and the same
+  image read back by `tfs` with every record whole.
+
 ## 0.0.351 - tfs and tfsd: files with tags, first version
 
 - `tfs` (in Simpler) keeps files with tags in one image file: one fixed path per

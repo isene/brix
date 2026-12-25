@@ -1,4 +1,4 @@
-; tfsd: serves a TFS image as a folder, read only: tfsd IMAGE FOLDER [@SNAPSHOT]
+; tfsd: serves a TFS image as a folder: tfsd IMAGE FOLDER [@SNAPSHOT]
 ;
 ; A TFS image keeps files flat, each under one fixed path, with tags (tools/tfs makes
 ; and changes one; its head says how the image is laid out). tfsd reads the image
@@ -8,13 +8,17 @@
 ;   FOLDER/tag/NAME/...   the same tree with only the files under that tag, or under
 ;                         a tag that lies under it
 ;   FOLDER/type/EXT/...   the same tree with only the files of that type
-; A folder here is a view, made when it is asked for. Nothing is written: a save
-; goes through `tfs put`, and a new tfsd shows it.
+; A folder here is a view, made when it is asked for.
+; Under files/ a program can make, change, rename and remove files. A file's new
+; bytes are kept in memory while it is open; when it is closed they go to the
+; image's end as one record, and then one commit: old bytes are never written over.
+; A snapshot, tag/ and type/ are read only. A folder made with mkdir is kept in
+; memory until a file is saved in it.
 ; It sleeps in one read() of /dev/fuse, so it costs nothing while nobody asks.
 ; Build: nasm -f elf64 tfsd.asm -o tfsd.o && ld tfsd.o -o tfsd
 default rel
 
-%define MAXF   2048             ; files
+%define MAXF   8192             ; files
 %define FSZ    48               ; a file: dq path, dd its length, dd 1 while it is there,
                                 ; dq where its bytes start, dq how many, dq time, dq tags
 %define MAXK   512              ; tags
@@ -22,10 +26,14 @@ default rel
 %define PSZ    48               ; one: dq sort, dq a, dq b, dq place, dq length, dq time
 %define MAXN   4096             ; nodes
 %define NSZ    32               ; a node: dd kind, dd arg, dq prefix, dd its length, dd 0, dq type
-%define HEAPSZ (1 << 20)        ; every text kept
+%define HEAPSZ (2 << 20)        ; every text kept
 %define CHUNK  65536
 %define IBUF   0x21000
 %define DBUF   0x40000
+%define W_N    8                ; files open for writing at once
+%define WSZ    48               ; one: dd in use, dd changed, dq which file, dq its
+                                ; bytes, dq room there, dq how many bytes
+%define RBSZ   0x22000          ; records on their way to the image
 
 K_ROOT  equ 0
 K_ALL   equ 1                   ; the tree of every file
@@ -67,7 +75,19 @@ _start:
         je .ok
         cmp byte [found], 0
         je nosnap
-.ok:    mov dword [nodes], K_ROOT               ; node 1: the folder itself
+.ok:    cmp qword [want], 0     ; a snapshot is read only
+        jne .ro
+        mov eax, 2              ; open(image, write only, at its end)
+        mov rdi, [img_name]
+        mov esi, 0x401
+        xor edx, edx
+        syscall
+        test rax, rax
+        js .ro
+        mov [wfd], eax
+        jmp .w
+.ro:    mov byte [ro], 1
+.w:     mov dword [nodes], K_ROOT               ; node 1: the folder itself
         mov dword [nodes + NSZ], K_ALL          ; 2: files
         mov dword [nodes + 2 * NSZ], K_TAGS     ; 3: tag
         mov dword [nodes + 3 * NSZ], K_TYPES    ; 4: type
@@ -109,6 +129,7 @@ _start:
         syscall
         test rax, rax
         js nomount
+        mov byte [serving], 1
         jmp serve
 
 usage:  lea rsi, [m_usage]
@@ -155,16 +176,20 @@ memeq:                          ; rdi, rsi = two places, ecx = how many bytes. Z
         ret
 
 heap_add:                       ; rsi = bytes, ecx = how many. rax = their copy, with a 0
-        mov rdi, [heap_at]      ; after. Changes rcx rdx rsi rdi.
+        mov rdi, [heap_at]      ; after (0 when full). Changes rcx rdx rsi rdi.
         lea rax, [rdi + rcx + 1]
         lea rdx, [heap + HEAPSZ]
         cmp rax, rdx
-        ja full
+        ja .full
         mov rax, rdi
         rep movsb
         mov byte [rdi], 0
         inc rdi
         mov [heap_at], rdi
+        ret
+.full:  cmp byte [serving], 0   ; while reading the image: say so and end
+        je full
+        xor eax, eax            ; while serving: rax = 0, and the caller refuses
         ret
 
 pread:                          ; rsi = where to, rdx = how many, r10 = from where in the
@@ -326,6 +351,9 @@ load:
         jmp .next
 .commit:
         call apply
+        lea rsi, [pbuf]
+        call atoi
+        mov [seq], rax          ; the last commit's number
         lea rsi, [pbuf]         ; "number, line end, time, line end, name"
         xor ecx, ecx            ; line ends seen
 .cn:    mov al, [rsi]
@@ -905,6 +933,8 @@ node_get:
         mov rsi, r13
         mov ecx, r14d
         call heap_add
+        test rax, rax
+        jz .o
 .np:    mov [rbx + 8], rax
         inc dword [node_n]
         mov eax, [node_n]
@@ -1049,6 +1079,8 @@ lookup:
 .ycopy: mov rsi, r13
         mov ecx, r14d
         call heap_add
+        test rax, rax
+        jz .none
         mov rdx, rax
 .ynode: mov edi, K_TYPE
         xor esi, esi
@@ -1077,12 +1109,20 @@ attr:
         je .file
         mov dword [rdi + 60], 0x416D    ; a folder all may read and enter
         mov dword [rdi + 64], 2
-        ret
+        cmp byte [ro], 0
+        jne .r
+        mov dword [rdi + 60], 0x41ED    ; and its owner may change
+.r:     ret
 .file:  mov eax, [r12 + 4]
+        call slot_find
+        mov r8, rdx
         imul rax, rax, FSZ
         lea rax, [files + rax]
         mov rdx, [rax + 24]
-        mov [rdi + 8], rdx      ; size
+        test r8, r8
+        jz .sz
+        mov rdx, [r8 + 32]      ; open for writing: as long as it is there
+.sz:    mov [rdi + 8], rdx      ; size
         add rdx, 511
         shr rdx, 9
         mov [rdi + 16], rdx     ; 512-byte blocks
@@ -1092,6 +1132,463 @@ attr:
         mov [rdi + 40], rdx
         mov dword [rdi + 60], 0x8124    ; a file all may read
         mov dword [rdi + 64], 1
+        cmp byte [ro], 0
+        jne .fr
+        mov dword [rdi + 60], 0x81A4    ; and its owner may change
+.fr:    ret
+
+; ---- saves ----
+
+now:                            ; rax = the clock, in seconds. Changes rcx rsi rdi r11.
+        sub rsp, 16
+        mov eax, 228
+        xor edi, edi
+        mov rsi, rsp
+        syscall
+        mov rax, [rsp]
+        add rsp, 16
+        ret
+
+utoa:                           ; rax = a number, rdi = where its digits go. rdi = past
+        lea rsi, [numb + 24]    ; them. Changes rax rcx rdx rsi.
+        mov ecx, 10
+.d:     xor edx, edx
+        div rcx
+        add dl, '0'
+        dec rsi
+        mov [rsi], dl
+        test rax, rax
+        jnz .d
+        lea rcx, [numb + 24]
+        sub rcx, rsi
+        rep movsb
+        ret
+
+wr_all:                         ; rsi = bytes, rdx = how many: all of them to the image's
+        push rbx                ; end. rax = 0, or below 0.
+        push r12
+        mov rbx, rsi
+        mov r12, rdx
+.l:     test r12, r12
+        jz .ok
+        mov eax, 1
+        mov edi, [wfd]
+        mov rsi, rbx
+        mov rdx, r12
+        syscall
+        test rax, rax
+        jle .bad
+        add rbx, rax
+        sub r12, rax
+        jmp .l
+.ok:    xor eax, eax
+        jmp .o
+.bad:   mov rax, -5
+.o:     pop r12
+        pop rbx
+        ret
+
+; rec_small: al = a record's sort, rsi = its payload, ecx = the payload's length. The
+; whole record goes to the end of rbuf. rax = 0, or below 0 when rbuf is full.
+rec_small:
+        push rbx
+        push r12
+        push r13
+        mov r12, rsi
+        mov r13d, ecx
+        mov ebx, [rb_len]
+        lea edx, [rbx + rcx + 13]
+        cmp edx, RBSZ
+        ja .full
+        lea rdi, [rbuf + rbx]
+        mov dword [rdi], 'TFS1'
+        mov [rdi + 4], al
+        mov [rdi + 5], ecx
+        add rdi, 9
+        rep movsb
+        mov eax, 2166136261
+        lea rsi, [rbuf + rbx + 4]
+        lea ecx, [r13 + 5]
+        call fnv
+        lea edx, [rbx + r13 + 9]
+        mov [rbuf + rdx], eax
+        add edx, 4
+        mov [rb_len], edx
+        xor eax, eax
+        jmp .o
+.full:  mov rax, -27
+.o:     pop r13
+        pop r12
+        pop rbx
+        ret
+
+rec_commit:                     ; one commit record to the end of rbuf. rax = 0 or below.
+        lea rdi, [cbuf]
+        mov rax, [seq]
+        inc rax
+        call utoa
+        mov byte [rdi], 10
+        inc rdi
+        push rdi
+        call now
+        pop rdi
+        call utoa
+        mov byte [rdi], 10
+        inc rdi
+        lea rsi, [cbuf]
+        mov rcx, rdi
+        sub rcx, rsi
+        mov al, 5
+        jmp rec_small
+
+rb_flush:                       ; what is in rbuf goes to the image's end. rax = 0 or below.
+        lea rsi, [rbuf]
+        mov edx, [rb_len]
+        mov dword [rb_len], 0
+        jmp wr_all
+
+; rec_file: a file's record goes to the image's end, all but its checksum: rdi = the
+; path, esi = its length, rdx = the bytes, rcx = how many, r8 = the time. rax = where
+; the bytes start in the image, or below 0. The checksum is left as rbuf's first four
+; bytes: the caller adds the commit and sends both.
+rec_file:
+        push rbx
+        push r12
+        push r13
+        push r14
+        push r15
+        push rbp
+        mov r12, rdi
+        mov r13d, esi
+        mov r14, rdx
+        mov r15, rcx
+        mov rbp, r8
+        mov dword [rb_len], 0
+        lea rdi, [rbuf + 9]
+        mov rsi, r12
+        mov ecx, r13d
+        rep movsb
+        mov byte [rdi], 10
+        inc rdi
+        mov rax, rbp
+        call utoa
+        mov byte [rdi], 10
+        inc rdi
+        lea rax, [rbuf]
+        sub rdi, rax
+        mov ebx, edi            ; ebx: the head's length
+        mov dword [rbuf], 'TFS1'
+        mov byte [rbuf + 4], 1
+        lea rax, [rbx - 9]
+        add rax, r15
+        mov [rbuf + 5], eax
+        mov eax, 2166136261
+        lea rsi, [rbuf + 4]
+        lea ecx, [rbx - 4]
+        call fnv
+        mov rsi, r14
+        mov rcx, r15
+        call fnv
+        mov ebp, eax            ; ebp: the checksum
+        mov eax, 8              ; lseek(image, 0, its end)
+        mov edi, [wfd]
+        xor esi, esi
+        mov edx, 2
+        syscall
+        test rax, rax
+        js .o
+        lea r12, [rax + rbx]    ; r12: where the bytes will start
+        lea rsi, [rbuf]
+        mov edx, ebx
+        call wr_all
+        test rax, rax
+        js .o
+        mov rsi, r14
+        mov rdx, r15
+        call wr_all
+        test rax, rax
+        js .o
+        mov [rbuf], ebp
+        mov dword [rb_len], 4
+        mov rax, r12
+.o:     pop rbp
+        pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbx
+        ret
+
+file_new:                       ; rdi = a path that stays, ecx = its length. rax = a new
+        mov eax, [file_n]       ; file under it, empty, or 0 when there is room for no more.
+        cmp eax, MAXF           ; Changes rdx.
+        jae .no
+        inc dword [file_n]
+        imul rax, rax, FSZ
+        lea rax, [files + rax]
+        mov [rax], rdi
+        mov [rax + 8], ecx
+        mov dword [rax + 12], 1
+        xor edx, edx
+        mov [rax + 16], rdx
+        mov [rax + 24], rdx
+        mov [rax + 32], rdx
+        mov [rax + 40], rdx
+        ret
+.no:    xor eax, eax
+        ret
+
+file_idx:                       ; rax = a file. eax = which it is. Changes rcx rdx.
+        lea rdx, [files]
+        sub rax, rdx
+        xor edx, edx
+        mov ecx, FSZ
+        div rcx
+        ret
+
+; mkpath: r12 = a folder's node, rsi = a name with its 0. cand = the path of that name
+; in the folder, cand_n = its length, rax = 0. Below 0: the folder is not under files/,
+; or the name cannot be a file's.
+mkpath:
+        mov rax, -30
+        cmp dword [r12], K_ALL
+        jne .r
+        mov rdi, rsi
+        call strlen
+        mov rdx, rax
+        mov rax, -22
+        test rdx, rdx
+        jz .r
+        mov ecx, [r12 + 16]
+        lea r8, [rcx + rdx + 1]
+        mov rax, -36
+        cmp rdx, 255
+        ja .r
+        cmp r8, 4000
+        ja .r
+        mov [cand_n], r8d
+        push rsi
+        mov rsi, [r12 + 8]
+        lea rdi, [cand]
+        rep movsb
+        mov al, '/'
+        stosb
+        pop rsi
+.c:     lodsb
+        test al, al
+        jz .end
+        cmp al, 32              ; a line end in a path would break its record
+        jb .inv
+        cmp al, '/'
+        je .inv
+        stosb
+        jmp .c
+.end:   mov byte [rdi], 0
+        xor eax, eax
+.r:     ret
+.inv:   mov rax, -22
+        ret
+
+slot_find:                      ; eax = which file. rdx = the slot it is open for writing
+        lea rdx, [slots]        ; in, or 0. Changes rcx.
+        mov ecx, W_N
+.l:     cmp dword [rdx], 0
+        je .n
+        cmp [rdx + 8], rax
+        je .r
+.n:     add rdx, WSZ
+        dec ecx
+        jnz .l
+        xor edx, edx
+.r:     ret
+
+slot_fh:                        ; rax = a handle from a question. rdx = its slot, or 0.
+        dec rax
+        cmp rax, W_N
+        jae .no
+        imul rdx, rax, WSZ
+        lea rdx, [slots + rdx]
+        cmp dword [rdx], 0
+        jne .r
+.no:    xor edx, edx
+.r:     ret
+
+slot_no:                        ; rdx = a slot. rax = its handle. Changes rcx rdx.
+        lea rax, [slots]
+        sub rdx, rax
+        mov rax, rdx
+        xor edx, edx
+        mov ecx, WSZ
+        div rcx
+        inc rax
+        ret
+
+; slot_open: edi = which file, esi = 1 to start with the bytes it has. rax = a slot
+; with those bytes in memory, or 0 when eight are open or memory is short.
+slot_open:
+        push rbx
+        push r12
+        push r13
+        mov r12d, edi
+        mov r13d, esi
+        lea rbx, [slots]
+        mov ecx, W_N
+.l:     cmp dword [rbx], 0
+        je .got
+        add rbx, WSZ
+        dec ecx
+        jnz .l
+        jmp .no
+.got:   imul rax, r12, FSZ
+        lea rax, [files + rax]
+        xor edx, edx
+        test r13d, r13d
+        jz .len
+        mov rdx, [rax + 24]
+.len:   mov [rbx + 32], rdx
+        lea rsi, [rdx + 0x1FFFF]
+        and rsi, ~0xFFFF        ; room for 64 KiB more at least
+        mov [rbx + 24], rsi
+        mov eax, 9              ; mmap(0, room, read and write, private, no file)
+        xor edi, edi
+        mov edx, 3
+        mov r10d, 0x22
+        mov r8, -1
+        xor r9d, r9d
+        syscall
+        cmp rax, -4096
+        ja .no
+        mov [rbx + 16], rax
+        mov [rbx + 8], r12
+        mov dword [rbx], 1
+        mov dword [rbx + 4], 0
+        mov rdx, [rbx + 32]
+        test rdx, rdx
+        jz .ok
+        imul rax, r12, FSZ
+        mov r10, [files + rax + 16]
+        mov rsi, [rbx + 16]
+        call pread
+        cmp rax, [rbx + 32]
+        je .ok
+        mov rdi, rbx
+        call slot_close
+        jmp .no
+.ok:    mov rax, rbx
+        jmp .o
+.no:    xor eax, eax
+.o:     pop r13
+        pop r12
+        pop rbx
+        ret
+
+slot_close:                     ; rdi = a slot: its memory goes back. Keeps rdi.
+        push rdi
+        mov eax, 11
+        mov rsi, [rdi + 24]
+        mov rdi, [rdi + 16]
+        syscall
+        pop rdi
+        mov dword [rdi], 0
+        ret
+
+; slot_room: rdi = a slot, rsi = how many bytes it must have room for. rax = 0, or
+; below 0 (over 1 GiB, or memory is short). Keeps rdi.
+slot_room:
+        cmp rsi, [rdi + 24]
+        jbe .ok
+        mov rax, -27
+        cmp rsi, 1 << 30
+        ja .r
+        push rbx
+        mov rbx, rdi
+        lea rdx, [rsi + 0x1FFFF]
+        and rdx, ~0xFFFF
+        push rdx
+        mov eax, 25             ; mremap(bytes, room, new room, may move)
+        mov rdi, [rbx + 16]
+        mov rsi, [rbx + 24]
+        mov r10d, 1
+        syscall
+        pop rdx
+        mov rdi, rbx
+        pop rbx
+        cmp rax, -4096
+        ja .nomem
+        mov [rdi + 16], rax
+        mov [rdi + 24], rdx
+.ok:    xor eax, eax
+.r:     ret
+.nomem: mov rax, -12
+        ret
+
+; slot_size: rdi = a slot, rsi = the length its file gets: cut, or longer with zeros.
+; rax = 0 or below.
+slot_size:
+        push rbx
+        push r12
+        mov rbx, rdi
+        mov r12, rsi
+        call slot_room
+        test rax, rax
+        js .o
+        mov rcx, r12
+        sub rcx, [rbx + 32]
+        jbe .set
+        mov rdi, [rbx + 16]
+        add rdi, [rbx + 32]
+        xor eax, eax
+        rep stosb
+.set:   mov [rbx + 32], r12
+        mov dword [rbx + 4], 1
+        xor eax, eax
+.o:     pop r12
+        pop rbx
+        ret
+
+; slot_save: rdi = a slot. If its bytes changed they go to the image as the file's
+; new record, with a commit. rax = 0 or below.
+slot_save:
+        push rbx
+        push r12
+        push r13
+        push r14
+        mov rbx, rdi
+        xor eax, eax
+        cmp dword [rbx + 4], 0
+        je .o
+        imul r12, [rbx + 8], FSZ
+        lea r12, [files + r12]
+        cmp dword [r12 + 12], 0 ; removed while it was open: its bytes go with it
+        je .clean
+        call now
+        mov r13, rax
+        mov rdi, [r12]
+        mov esi, [r12 + 8]
+        mov rdx, [rbx + 16]
+        mov rcx, [rbx + 32]
+        mov r8, r13
+        call rec_file
+        test rax, rax
+        js .o
+        mov r14, rax
+        call rec_commit
+        test rax, rax
+        js .o
+        call rb_flush
+        test rax, rax
+        js .o
+        inc qword [seq]
+        mov [r12 + 16], r14
+        mov rax, [rbx + 32]
+        mov [r12 + 24], rax
+        mov [r12 + 32], r13
+.clean: mov dword [rbx + 4], 0
+        xor eax, eax
+.o:     pop r14
+        pop r13
+        pop r12
+        pop rbx
         ret
 
 ; ---- the questions ----
@@ -1149,25 +1646,49 @@ serve:
         je .zero16
         cmp eax, 28
         je .readdir
-        cmp eax, 18             ; RELEASE, FLUSH, RELEASEDIR, FSYNC, FSYNCDIR: nothing to do
-        je .zero0
-        cmp eax, 25
-        je .zero0
-        cmp eax, 29
-        je .zero0
+        cmp eax, 16
+        je .write
+        cmp eax, 18
+        je .release
+        cmp eax, 25             ; FLUSH and FSYNC: what is changed goes to the image now
+        je .flush
         cmp eax, 20
+        je .flush
+        cmp eax, 29             ; RELEASEDIR and FSYNCDIR: nothing to do
         je .zero0
         cmp eax, 30
         je .zero0
+        cmp eax, 35
+        je .create
+        cmp eax, 4
+        je .setattr
+        cmp eax, 10
+        je .unlink
+        cmp eax, 12
+        je .rename
+        cmp eax, 9
+        je .mkdir
+        cmp eax, 11
+        je .rmdir
         cmp eax, 22             ; GETXATTR and LISTXATTR: there are none
         je .nosys
         cmp eax, 23
         je .nosys
         cmp eax, 17             ; STATFS
         je .nosys
-        mov eax, -30            ; all else would change something: read only
-        call refuse
+.erofs: mov eax, -30            ; all else would change what cannot be changed
+.fail:  call refuse             ; eax = an error number
         jmp .rd
+.emfile: mov eax, -24
+        jmp .fail
+.ebadf: mov eax, -9
+        jmp .fail
+.nospc: mov eax, -28
+        jmp .fail
+.eexist: mov eax, -17
+        jmp .fail
+.einval: mov eax, -22
+        jmp .fail
 .nosys: mov eax, -38
         call refuse
         jmp .rd
@@ -1201,7 +1722,7 @@ serve:
         call lookup
         test eax, eax
         jz .enoent
-        mov ebx, eax
+.entry: mov ebx, eax            ; eax = a node: tell its number and facts
         lea rdi, [obuf + 16]
         mov ecx, 16
         xor eax, eax
@@ -1224,14 +1745,30 @@ serve:
         mov edx, 104
         call answer
         jmp .rd
-.open:  test dword [ibuf + 40], 3       ; for writing: no
+.open:  test dword [ibuf + 40], 3       ; for reading: no handle is needed
         jz .zero16
-        mov eax, -30
-        call refuse
+        cmp byte [ro], 0
+        jne .erofs
+        cmp dword [r12], K_FILE
+        jne .isdir
+        mov edi, [r12 + 4]      ; for writing: its bytes come into memory
+        mov esi, 1
+        call slot_open
+        test rax, rax
+        jz .emfile
+        mov rdx, rax
+        call slot_no
+        mov [obuf + 16], rax
+        mov qword [obuf + 24], 0
+        mov edx, 16
+        call answer
         jmp .rd
 .read:  cmp dword [r12], K_FILE
         jne .isdir
         mov eax, [r12 + 4]
+        call slot_find
+        test rdx, rdx
+        jnz .rd_slot
         imul rax, rax, FSZ
         lea rbx, [files + rax]
         mov r10, [ibuf + 48]    ; from where
@@ -1261,6 +1798,454 @@ serve:
 .isdir: mov eax, -21
         call refuse
         jmp .rd
+.rd_slot:                       ; open for writing: read what is in memory
+        mov r10, [ibuf + 48]
+        mov ecx, [ibuf + 56]
+        mov eax, 0x20000
+        cmp ecx, eax
+        cmova ecx, eax
+        mov rax, [rdx + 32]
+        sub rax, r10
+        ja .rs_some
+        xor edx, edx
+        call answer
+        jmp .rd
+.rs_some:
+        cmp rcx, rax
+        cmova rcx, rax
+        mov rsi, [rdx + 16]
+        add rsi, r10
+        lea rdi, [obuf + 16]
+        mov edx, ecx
+        rep movsb
+        call answer
+        jmp .rd
+.write: mov rax, [ibuf + 40]
+        call slot_fh
+        test rdx, rdx
+        jz .ebadf
+        mov r13, rdx
+        mov r14, [ibuf + 48]    ; from where
+        mov r15d, [ibuf + 56]   ; how many
+        lea rsi, [r14 + r15]
+        mov rdi, r13
+        call slot_room
+        test rax, rax
+        js .fail
+        mov rcx, r14            ; a gap after the file's end is zeros
+        sub rcx, [r13 + 32]
+        jbe .w_copy
+        mov rdi, [r13 + 16]
+        add rdi, [r13 + 32]
+        xor eax, eax
+        rep stosb
+.w_copy:
+        mov rdi, [r13 + 16]
+        add rdi, r14
+        lea rsi, [ibuf + 80]
+        mov ecx, r15d
+        rep movsb
+        lea rax, [r14 + r15]
+        cmp rax, [r13 + 32]
+        jbe .w_done
+        mov [r13 + 32], rax
+.w_done:
+        mov dword [r13 + 4], 1
+        mov [obuf + 16], r15d
+        mov dword [obuf + 20], 0
+        mov edx, 8
+        call answer
+        jmp .rd
+.release:                       ; closed: what changed goes to the image
+        mov rax, [ibuf + 40]
+        call slot_fh
+        test rdx, rdx
+        jz .zero0
+        mov r13, rdx
+        mov rdi, rdx
+        call slot_save
+        mov rdi, r13
+        call slot_close
+        jmp .zero0
+.flush: mov rax, [ibuf + 40]
+        call slot_fh
+        test rdx, rdx
+        jz .zero0
+        mov rdi, rdx
+        call slot_save
+        test rax, rax
+        js .fail
+        jmp .zero0
+.setattr:
+        test dword [ibuf + 40], 8       ; only a new length changes anything
+        jz .getattr
+        cmp byte [ro], 0
+        jne .erofs
+        cmp dword [r12], K_FILE
+        jne .isdir
+        test dword [ibuf + 40], 0x40    ; of an open file
+        jz .sa_path
+        mov rax, [ibuf + 48]
+        call slot_fh
+        test rdx, rdx
+        jz .ebadf
+        mov rdi, rdx
+        mov rsi, [ibuf + 56]
+        call slot_size
+        test rax, rax
+        js .fail
+        jmp .getattr
+.sa_path:                       ; of a file by its path: open, cut, save, close
+        mov edi, [r12 + 4]
+        mov esi, 1
+        call slot_open
+        test rax, rax
+        jz .emfile
+        mov r13, rax
+        mov rdi, rax
+        mov rsi, [ibuf + 56]
+        call slot_size
+        mov r14, rax
+        test rax, rax
+        js .sa_end
+        mov rdi, r13
+        call slot_save
+        mov r14, rax
+.sa_end:
+        mov rdi, r13
+        call slot_close
+        mov rax, r14
+        test rax, rax
+        js .fail
+        jmp .getattr
+.create:
+        cmp byte [ro], 0
+        jne .erofs
+        lea rsi, [ibuf + 56]
+        call mkpath
+        test rax, rax
+        js .fail
+        lea rdi, [cand]
+        mov ecx, [cand_n]
+        call file_find
+        mov ebp, 0              ; ebp: 1 for a new file
+        test rax, rax
+        jnz .cr_open
+        lea rsi, [cand]
+        mov ecx, [cand_n]
+        call heap_add
+        test rax, rax
+        jz .nospc
+        mov rdi, rax
+        mov ecx, [cand_n]
+        call file_new
+        test rax, rax
+        jz .nospc
+        mov r13, rax
+        call now
+        mov [r13 + 32], rax
+        mov rax, r13
+        mov ebp, 1
+.cr_open:
+        mov r15, rax            ; r15: the file
+        call file_idx
+        mov r13d, eax           ; r13d: which it is
+        mov edi, eax
+        mov esi, 1
+        call slot_open
+        test rax, rax
+        jz .cr_no
+        mov r14, rax            ; r14: its slot
+        mov [r14 + 4], ebp      ; a new file is saved even with nothing written
+        mov edi, K_FILE
+        mov esi, r13d
+        xor edx, edx
+        lea rcx, [empty]
+        xor r8d, r8d
+        call node_get
+        test eax, eax
+        jz .cr_nonode
+        mov ebx, eax
+        lea rdi, [obuf + 16]
+        mov ecx, 18
+        xor eax, eax
+        rep stosq
+        mov [obuf + 16], rbx
+        lea rdx, [rbx - 1]
+        shl rdx, 5
+        lea r12, [nodes + rdx]
+        lea rdi, [obuf + 16 + 40]
+        call attr
+        mov rdx, r14
+        call slot_no
+        mov [obuf + 16 + 128], rax
+        mov edx, 144
+        call answer
+        jmp .rd
+.cr_nonode:
+        mov rdi, r14
+        call slot_close
+.cr_no: test ebp, ebp           ; nothing came of it: a new file is gone again
+        jz .emfile
+        mov dword [r15 + 12], 0
+        jmp .emfile
+.unlink:
+        cmp byte [ro], 0
+        jne .erofs
+        lea rsi, [ibuf + 40]
+        call mkpath
+        test rax, rax
+        js .fail
+        lea rdi, [cand]
+        mov ecx, [cand_n]
+        call file_find
+        test rax, rax
+        jz .enoent
+        mov r13, rax
+        mov dword [rb_len], 0
+        mov al, 2               ; a "gone" record and a commit
+        lea rsi, [cand]
+        mov ecx, [cand_n]
+        call rec_small
+        call rec_commit
+        test rax, rax
+        js .fail
+        call rb_flush
+        test rax, rax
+        js .fail
+        inc qword [seq]
+        mov dword [r13 + 12], 0
+        jmp .zero0
+.mkdir: cmp byte [ro], 0
+        jne .erofs
+        lea rsi, [ibuf + 48]
+        call mkpath
+        test rax, rax
+        js .fail
+        lea rdi, [cand]
+        mov ecx, [cand_n]
+        call file_find
+        test rax, rax
+        jnz .eexist
+        mov eax, [cand_n]       ; a folder is kept as a path that ends in a slash: it
+        mov word [cand + rax], '/'      ; shows as a folder and is never a file
+        lea rsi, [cand]
+        lea ecx, [rax + 1]
+        call heap_add
+        test rax, rax
+        jz .nospc
+        mov rdi, rax
+        mov ecx, [cand_n]
+        inc ecx
+        call file_new
+        test rax, rax
+        jz .nospc
+        mov r13, rax
+        call now
+        mov [r13 + 32], rax
+        mov edi, K_ALL
+        xor esi, esi
+        xor edx, edx
+        lea rcx, [cand]
+        mov r8d, [cand_n]
+        call node_get
+        test eax, eax
+        jz .nospc
+        jmp .entry
+.rmdir: cmp byte [ro], 0
+        jne .erofs
+        lea rsi, [ibuf + 40]
+        call mkpath
+        test rax, rax
+        js .fail
+        xor r13d, r13d          ; r13: the folder's own entry, r14d: 1 if a file is in it
+        xor r14d, r14d
+        xor r15d, r15d
+        mov ebp, [cand_n]
+.rl:    cmp r15d, [file_n]
+        jae .rdone
+        imul rax, r15, FSZ
+        lea rax, [files + rax]
+        inc r15d
+        cmp dword [rax + 12], 0
+        je .rl
+        mov edx, [rax + 8]
+        cmp edx, ebp
+        jbe .rl
+        mov rdi, [rax]
+        cmp byte [rdi + rbp], '/'
+        jne .rl
+        lea rsi, [cand]
+        mov ecx, ebp
+        call memeq
+        jne .rl
+        lea ecx, [rbp + 1]
+        cmp edx, ecx
+        jne .rother
+        mov r13, rax
+        jmp .rl
+.rother:
+        mov r14d, 1
+        jmp .rl
+.rdone: mov eax, -39            ; not empty
+        test r14d, r14d
+        jnz .fail
+        test r13, r13
+        jz .zero0               ; it was there only through its files, and has none now
+        mov dword [r13 + 12], 0
+        jmp .zero0
+.rename:
+        cmp byte [ro], 0
+        jne .erofs
+        lea rsi, [ibuf + 48]
+        call mkpath
+        test rax, rax
+        js .fail
+        lea rsi, [cand]         ; cand2: the old path
+        lea rdi, [cand2]
+        mov ecx, [cand_n]
+        mov [cand2_n], ecx
+        inc ecx
+        rep movsb
+        lea rdi, [ibuf + 48]
+        call strlen
+        lea r13, [ibuf + rax + 49]      ; the new name
+        mov rdx, [ibuf + 40]    ; the folder it goes to
+        dec rdx
+        mov ecx, [node_n]
+        cmp rdx, rcx
+        jae .enoent
+        shl rdx, 5
+        lea r12, [nodes + rdx]
+        mov rsi, r13
+        call mkpath
+        test rax, rax
+        js .fail
+        lea rdi, [cand2]
+        mov ecx, [cand2_n]
+        call file_find
+        test rax, rax
+        jz .einval              ; a folder is not renamed in this version
+        mov r13, rax            ; r13: the file under its old path
+        mov ecx, [cand_n]
+        cmp ecx, [cand2_n]
+        jne .rn_go
+        lea rdi, [cand]
+        lea rsi, [cand2]
+        call memeq
+        je .zero0               ; onto itself
+.rn_go: xor r14d, r14d          ; r14: its bytes in memory, r15: how many
+        mov r15, [r13 + 24]
+        test r15, r15
+        jz .rn_rec
+        mov eax, 9
+        xor edi, edi
+        mov rsi, r15
+        mov edx, 3
+        mov r10d, 0x22
+        mov r8, -1
+        xor r9d, r9d
+        syscall
+        cmp rax, -4096
+        ja .nospc
+        mov r14, rax
+        mov rsi, r14
+        mov rdx, r15
+        mov r10, [r13 + 16]
+        call pread
+.rn_rec:
+        call now
+        mov rbp, rax            ; rbp: the time
+        lea rdi, [cand]         ; the same bytes under the new path,
+        mov esi, [cand_n]
+        mov rdx, r14
+        mov rcx, r15
+        mov r8, rbp
+        call rec_file
+        mov rbx, rax            ; rbx: where they start now
+        test r14, r14
+        jz .rn_nf
+        mov eax, 11
+        mov rdi, r14
+        mov rsi, r15
+        syscall
+.rn_nf: mov rax, rbx
+        test rax, rax
+        js .fail
+        mov rsi, [r13 + 40]     ; its tags, if it has any,
+        test rsi, rsi
+        jz .rn_gone
+        cmp byte [rsi], 0
+        je .rn_gone
+        push rsi
+        lea rdi, [chunk]
+        lea rsi, [cand]
+        mov ecx, [cand_n]
+        rep movsb
+        mov al, 10
+        stosb
+        pop rsi
+        lea rdx, [chunk + 60000]
+.rt:    lodsb
+        test al, al
+        jz .rtd
+        stosb
+        cmp rdi, rdx
+        jb .rt
+.rtd:   lea rsi, [chunk]
+        mov rcx, rdi
+        sub rcx, rsi
+        mov al, 3
+        call rec_small
+.rn_gone:
+        mov al, 2               ; the old path gone, and one commit for all of it
+        lea rsi, [cand2]
+        mov ecx, [cand2_n]
+        call rec_small
+        call rec_commit
+        test rax, rax
+        js .fail
+        call rb_flush
+        test rax, rax
+        js .fail
+        inc qword [seq]
+        lea rdi, [cand]         ; a file that was under the new path is taken over
+        mov ecx, [cand_n]
+        call file_find
+        test rax, rax
+        jnz .rn_have
+        lea rsi, [cand]
+        mov ecx, [cand_n]
+        call heap_add
+        test rax, rax
+        jz .nospc
+        mov rdi, rax
+        mov ecx, [cand_n]
+        call file_new
+        test rax, rax
+        jz .nospc
+.rn_have:
+        mov [rax + 16], rbx
+        mov [rax + 24], r15
+        mov [rax + 32], rbp
+        mov rdx, [r13 + 40]
+        mov [rax + 40], rdx
+        mov dword [r13 + 12], 0
+        call file_idx           ; a slot open on the old file follows it
+        mov r14d, eax
+        mov rax, r13
+        call file_idx
+        lea rdx, [slots]
+        mov ecx, W_N
+.rs:    cmp dword [rdx], 0
+        je .rsn
+        cmp [rdx + 8], rax
+        jne .rsn
+        mov [rdx + 8], r14
+.rsn:   add rdx, WSZ
+        dec ecx
+        jnz .rs
+        jmp .zero0
 .readdir:
         call list
         mov r8, [ibuf + 48]     ; the number of the first entry wanted
@@ -1319,6 +2304,18 @@ img_fd:    resd 1
 fuse_fd:   resd 1
 file_n:    resd 1
 kin_n:     resd 1
+seq:       resq 1               ; the last commit's number
+wfd:       resd 1               ; the image, open for adding to its end
+rb_len:    resd 1
+cand_n:    resd 1
+cand2_n:   resd 1
+ro:        resb 1               ; 1: nothing may change (a snapshot)
+serving:   resb 1
+numb:      resb 24
+cbuf:      resb 64
+cand2:     resb 4096
+slots:     resb W_N * WSZ
+rbuf:      resb RBSZ
 pend_n:    resd 1
 node_n:    resd 1
 dlen:      resd 1
