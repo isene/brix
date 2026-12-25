@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.360
+
+- frame 0.1.71: the panel's real size now reaches programs. frame 0.1.70 read it
+  only in its `--modeset` test mode, not where the server itself picks the panel,
+  so 0.0.358 and 0.0.359 still said 508 x 286 mm and WebKit kept its 60 Hz timer.
+- Idle cost: none. The size is read once, when frame takes the screen.
+
 ## 0.0.359
 
 - ferry 0.3.2 as `/bin/ferry` (was 0.3.0): its log names each file it sends, and a
