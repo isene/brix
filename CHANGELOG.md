@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.356 - a program's start time in /proc/PID/stat
+
+- The 22nd field of `/proc/PID/stat` is when the program was made, in 1/100 s
+  since boot. It was 0, so fleet could not tell a new program from an ended one
+  that had the same pid in an earlier boot's session file.
+
 ## 0.0.355 - file dates come along, and cmdline has every word
 
 - `tools/brixsync push` carries each file's date. Before, nearly every file in

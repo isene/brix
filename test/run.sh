@@ -600,6 +600,10 @@ type_line "dash -c 'sleep 3 & echo CM\"\"D \$(wc -c < /proc/\$!/cmdline)'"
 seen "CMD 8" \
     && ok "/proc/PID/cmdline has the words a program was started with, not its name alone" \
     || bad "/proc/PID/cmdline has the words a program was started with, not its name alone"
+type_line "dash -c 'read a < /proc/\$\$/stat; set -- \$a; shift 21; [ \$# = 1 ] && [ \$1 -gt 0 ] && echo ST\"\"22 ok'"
+seen "ST22 ok" \
+    && ok "/proc/PID/stat ends with the time the program was made, as its 22nd field" \
+    || bad "/proc/PID/stat ends with the time the program was made, as its 22nd field"
 type_line "dash -c 'ferry --version; echo FY\"\"A \$?; HOME=/tmp ferry status; echo FY\"\"B \$?'"
 has "ferry 0.3" && seen "FYA 0" && seen "FYB 1" \
     && ok "ferry, the Fe2O3 file sync, starts: it says its version, and status with no settings ends with an error" \

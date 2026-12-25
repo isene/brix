@@ -125,7 +125,8 @@ P_SYS    equ P_CUTS + 4         ; dd: the system call it made last (/proc/calls)
 P_SYSA   equ P_CUTS + 8         ; dd: and that call's first argument, often an fd
 P_ARGA   equ (P_CUTS + 12 + 7) / 8 * 8  ; dq: where the words it was started with lie in its
 P_ARGN   equ P_ARGA + 8         ; own memory, dd: and how many bytes, for /proc/N/cmdline
-P_SIZE   equ (P_ARGN + 4 + 63) / 64 * 64
+P_START  equ P_ARGN + 4         ; dd: when it was made, in 1/100 s since boot (/proc/N/stat)
+P_SIZE   equ (P_START + 4 + 63) / 64 * 64
 ; A signal's frame on a program's stack, as Linux lays it out (rt_sigframe): the
 ; restorer's address, the ucontext (its registers at +40, its mask at +296), a siginfo
 SF_UC    equ 8
@@ -4456,6 +4457,13 @@ lx_newproc:
         mov qword [rdx + P_SIGO], 0     ; past P_FX: a program killed in rt_sigsuspend
         mov dword [rdx + P_HELD], 0     ; left its mask to the next one in this place
         mov dword [rdx + P_ARGN], 0
+        push rdx                ; when it was made: fleet tells a new program from an
+        mov rax, [lx_now]       ; ended one with the same pid by this
+        xor edx, edx
+        mov ecx, 10
+        div rcx
+        pop rdx
+        mov [rdx + P_START], eax
         inc dword [lx_nextpid]
         mov eax, [lx_nextpid]
         mov [rdx + P_PID], eax
@@ -14472,10 +14480,15 @@ lx_ppstat:                      ; /proc/N/stat: pid (name) state ppid pgid, then
         call lx_dec
         lea rsi, [lx_pzero2]
         call lx_cat
+        call lx_ppget           ; the 22nd: when it was made (its own, also for a thread)
+        mov eax, [rax + P_START]
+        call lx_dec
+        mov al, 10
+        stosb
 .r:     pop r12
         ret
 lx_pzero: db " 0 0 0 0 0 ", 0
-lx_pzero2: db " 0 0 0 0 0 0 0", 10, 0
+lx_pzero2: db " 0 0 0 0 0 0 ", 0
 
 lx_ppstatus:                    ; /proc/N/status: its name, pids, and in SigCgt the
         push r12                ; signals it has a handler for. astro looks there
