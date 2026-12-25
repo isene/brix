@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.359
+
+- ferry 0.3.2 as `/bin/ferry` (was 0.3.0): its log names each file it sends, and a
+  folder that was never synced on this machine is made and filled.
+- A folder that was synced before and is gone now is skipped with a log line, and
+  the other folders sync on.
+- Idle cost: none. ferry sleeps until a file changes, as before.
+
 ## 0.0.358
 
 - frame 0.1.70: programs are told the panel's real size in mm, the one the card's
