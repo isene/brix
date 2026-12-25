@@ -17431,7 +17431,10 @@ lx_dpiece:                      ; the last piece came (eax = 0): on to the next
         jmp lx_dask
 .all:   mov rax, [lx_dused]
         mov [lx_ram_used], rax
-        call lx_dtidy
+        cmp dword [lx_dsec + 296], 0
+        je .tidy
+        call lx_dnote
+.tidy:  call lx_dtidy
         mov rax, [lx_now]
         add rax, 1000
         mov [lx_dnext], rax
@@ -17488,6 +17491,7 @@ lx_flush:
         je linux.ret
 %endif
         mov byte [lx_fbusy], 1
+        call lx_dchk
         mov qword [lx_fbown], 0 ; the timed save: no program's disk call holds it
         mov dword [lx_fp], 0
         mov eax, 0x40           ; the pieces to write: those that changed and, with two
@@ -17685,6 +17689,168 @@ lx_tslow2:      db "linux: test: that save is whole, and no save follows", 10
 lx_tslow2_len   equ $ - lx_tslow2
 %endif
 
+; lx_dent: is the entry at rsi whole? eax = 0 if so, else the check it fails: 1 its length
+; is not 8-aligned, 2 it is shorter than a header, 3 it goes past the bytes in use, 4 its
+; header's size is wrong, 5 it has more bytes than room, 6 it has a name and is no file
+; and no folder (programs make nothing else, and an alias or a device from the disk would
+; let its writer reach the base's memory). rcx = its length. Changes rax rcx.
+lx_dent:
+        push rdx
+        mov rcx, [rsi]
+        mov eax, 1
+        test cl, 7
+        jnz .r
+        inc eax
+        cmp rcx, RAM_HDR
+        jb .r
+        inc eax
+        mov rdx, lx_ram
+        add rdx, [lx_ram_used]
+        sub rdx, rsi
+        cmp rcx, rdx
+        ja .r
+        inc eax
+        cmp dword [rsi + 20], RAM_HDR
+        jne .r
+        inc eax
+        lea rdx, [rcx - RAM_HDR]
+        cmp [rsi + 8], rdx
+        ja .r
+        inc eax
+        cmp byte [rsi + 24], 0
+        je .ok
+        mov edx, [rsi + 16]
+        cmp edx, DIR
+        je .ok
+        and edx, ~0o777
+        cmp edx, 0x8000
+        jne .r
+.ok:    xor eax, eax
+.r:     pop rdx
+        ret
+
+; lx_dwhat: say "<r8> X of Y fails check N: W W W": where the entry at rsi is in the
+; list, the bytes in use, the check it fails (eax, as lx_dent counts) and its first three
+; words. Changes rax rcx rdx rsi rdi r8-r11.
+lx_dwhat:
+        push rbx
+        push r12
+        mov rbx, rsi
+        mov r12d, eax
+        cld
+        lea rdi, [lx_line]
+        mov rsi, r8
+        call lx_cat
+        mov rax, rbx
+        mov rcx, lx_ram
+        sub rax, rcx
+        mov ecx, 9
+        call lx_hex
+        lea rsi, [lx_dw1]
+        call lx_cat
+        mov rax, [lx_ram_used]
+        mov ecx, 9
+        call lx_hex
+        lea rsi, [lx_dw2]
+        call lx_cat
+        lea eax, [r12 + '0']
+        stosb
+        mov ax, ': '
+        stosw
+        mov rax, [rbx]
+        mov ecx, 16
+        call lx_hex
+        mov rax, lx_ram         ; the next two words, if they are inside the bytes in use
+        add rax, [lx_ram_used]
+        sub rax, rbx
+        cmp rax, 24
+        jb .nl
+        mov al, ' '
+        stosb
+        mov rax, [rbx + 8]
+        mov ecx, 16
+        call lx_hex
+        mov al, ' '
+        stosb
+        mov rax, [rbx + 16]
+        mov ecx, 16
+        call lx_hex
+.nl:    mov al, 10
+        stosb
+        lea rsi, [lx_line]
+        mov rdx, rdi
+        sub rdx, rsi
+        pop r12
+        pop rbx
+        jmp print
+
+; lx_dchk: before a save: is the list whole in memory? If an entry is not, say so, once,
+; and note it in the first sector (the entry's place at 288, the check at 296), which this
+; save writes. The next start reads the note: damage that was in memory came from this
+; brick's own code, and damage with no note from the save, the disk or the load.
+; One read of each file's header per save; nothing when no file changed.
+lx_dchk:
+        cmp dword [lx_dsec + 296], 0
+        jne .q
+        push rsi                ; lx_flush changed only rax and rcx before this: its
+        push rdi                ; callers go on with the rest
+        push rdx
+        push r8
+        push r9
+        push r10
+        push r11
+        mov rsi, lx_ram
+.e:     mov rax, lx_ram
+        add rax, [lx_ram_used]
+        cmp rsi, rax
+        jae .r
+        cmp qword [rsi], 0
+        je .r
+        call lx_dent
+        test eax, eax
+        jnz .bad
+        add rsi, rcx
+        jmp .e
+.bad:   mov [lx_dsec + 296], eax
+        mov rdx, rsi
+        mov rcx, lx_ram
+        sub rdx, rcx
+        mov [lx_dsec + 288], rdx
+        lea r8, [lx_dinmem]
+        call lx_dwhat
+.r:     pop r11
+        pop r10
+        pop r9
+        pop r8
+        pop rdx
+        pop rdi
+        pop rsi
+.q:     ret
+
+; lx_dnote: the first sector says the list was damaged in memory when it was saved: say
+; so, and forget it.
+lx_dnote:
+        cld
+        lea rdi, [lx_line]
+        lea rsi, [lx_dnotem]
+        call lx_cat
+        mov rax, [lx_dsec + 288]
+        mov ecx, 9
+        call lx_hex
+        lea rsi, [lx_dw2]
+        call lx_cat
+        mov eax, [lx_dsec + 296]
+        add al, '0'
+        stosb
+        mov al, 10
+        stosb
+        mov qword [lx_dsec + 288], 0
+        mov dword [lx_dsec + 296], 0
+        lea rsi, [lx_line]
+        mov rdx, rdi
+        sub rdx, rsi
+        jmp print
+
 ; lx_dtidy: after a load, drop the places files left behind (removed, renamed, or
 ; moved to grow) and the files made under /tmp and /dev/shm, and let a file a program made hide
 ; the built-in file of the same name. A save cut short (the power went) can leave an entry
@@ -17699,30 +17865,12 @@ lx_dtidy:
 .e:     mov rcx, [rsi]
         test rcx, rcx
         jz .end
-        test cl, 7              ; a whole entry: 8-aligned, its header, inside the bytes
-        jnz .cut                ; in use, and its bytes inside it
-        cmp rcx, RAM_HDR
-        jb .cut
-        mov rax, lx_ram
-        add rax, [lx_ram_used]
-        sub rax, rsi
-        cmp rcx, rax
-        ja .cut
-        cmp dword [rsi + 20], RAM_HDR
-        jne .cut
-        lea rax, [rcx - RAM_HDR]
-        cmp [rsi + 8], rax
-        ja .cut
+        call lx_dent            ; a whole entry? (eax = 0)
+        test eax, eax
+        jnz .bad
         lea rdx, [rsi + rcx]
         cmp byte [rsi + 24], 0
         je .gone
-        mov eax, [rsi + 16]     ; one with a name is a folder or a file: programs make
-        cmp eax, DIR            ; nothing else, and an alias or a device from the disk
-        je .mok                 ; would let its writer reach the base's memory
-        and eax, ~0o777
-        cmp eax, 0x8000
-        jne .cut
-.mok:
         cmp dword [rsi + 24], '/tmp'
         jne .shm
         cmp byte [rsi + 28], '/'
@@ -17755,6 +17903,42 @@ lx_dtidy:
         je .keep
 .drop:  mov rsi, rdx
         jmp .e
+.bad:   push rax                ; say where it is and what is wrong with it
+        push rsi
+        push rdi
+        lea r8, [lx_dondisk]
+        call lx_dwhat
+        pop rdi
+        pop rsi
+        pop rax
+        cmp eax, 4
+        jb .cut                 ; its length makes no sense: where the next one starts is not known
+        mov rcx, [rsi]          ; its length does: it alone goes, and the next ones load
+        lea rdx, [rsi + rcx]
+        push rdi
+        push rdx
+        push rsi
+        lea rsi, [lx_dskip]
+        mov edx, lx_dskip_len
+        call print
+        pop rsi
+        add rsi, 24             ; its name, as far as it is plain text
+        xor edx, edx
+.sn:    mov al, [rsi + rdx]
+        cmp al, ' '
+        jb .sp
+        cmp al, '~'
+        ja .sp
+        inc edx
+        cmp edx, 255
+        jb .sn
+.sp:    call print
+        lea rsi, [lx_dlast + lx_dlast_len]
+        mov edx, 1
+        call print
+        pop rdx
+        pop rdi
+        jmp .drop
 .cut:   mov qword [rdi], 0      ; the list ends here; all after it is zeroed and given back
         push rdi
         lea rsi, [lx_dcut]
@@ -21209,6 +21393,13 @@ lx_nodisk:      db "linux: the files on the disk will not load, so it stays as i
 lx_nodisk_len   equ $ - lx_nodisk
 lx_dcut:        db "linux: a file on the disk is damaged (a save cut short?), so it and those saved after it are gone", 10
 lx_dcut_len     equ $ - lx_dcut
+lx_dskip:       db "linux: a damaged file on the disk is dropped, and those after it stay: "
+lx_dskip_len    equ $ - lx_dskip
+lx_dondisk:     db "linux: on the disk, entry at ", 0
+lx_dinmem:      db "linux: in memory, entry at ", 0
+lx_dnotem:      db "linux: that list was damaged in memory before it was saved: entry at ", 0
+lx_dw1:         db " of ", 0
+lx_dw2:         db " fails check ", 0
 lx_dlast:       db "linux: the last whole file before it is "
 lx_dlast_len    equ $ - lx_dlast
                 db 10

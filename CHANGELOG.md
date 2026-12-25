@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.0.361
+
+- Touchpad: the start waits 60 ms after power on, waits up to a second for the pad's
+  answer to its reset, and tries power on and reset up to three times. On 0.0.360
+  one start in two failed: the pad gave no bytes right after its reset.
+- Each try leaves a line: `touchpad: reset try 1: answered after 12 ms`.
+- Saved files: an entry that is damaged but has a sane length is dropped alone, and
+  the files after it load. Before, every file saved after it was lost.
+- A damaged entry is told with its place, the check it fails and its first words.
+- Before each save the list is checked in memory. Damage found there is said and
+  noted on the disk, and the next start says so. That tells damage made by the
+  running system from damage made by a save or the disk.
+- Idle cost: none. The check reads each file's header once per save, and a save
+  runs only when a file changed. The touchpad's waits run once, at start.
+
 ## 0.0.360
 
 - frame 0.1.71: the panel's real size now reaches programs. frame 0.1.70 read it

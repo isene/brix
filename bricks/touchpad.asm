@@ -47,6 +47,7 @@ TPD_IO   equ 0xFFFF848000000000 ; the controller's registers and the GPIO pins s
                                 ; uncached (PML4 slot 265): one GiB each
 TPD_WAIT equ 5000               ; µs a report's transfer may wait for its next byte,
 TPD_SLOW equ 25000              ; and one while the pad is set up, as it may wake slowly
+TPD_RESETS equ 3                ; tries of power on and reset before the pad is given up
 TPD_TRIES equ 5                 ; tries for each transfer while the pad is set up
 TPD_LINE equ 14                 ; the GPIO pins' interrupt line, as the firmware has it
 TPD_CYCLE equ 1                 ; 0: no D3 and back to D0 before the controller is set up
@@ -137,24 +138,41 @@ tpd_start:
         jb .fail
         cmp eax, 512
         ja .fail
+        mov byte [tpd_rtry], 0
+; Power on, reset, and the description of its reports: up to TPD_RESETS times, as a pad
+; still busy with its reset holds the bus and gives no bytes (0.0.360, one start in two).
+.pow:   inc byte [tpd_rtry]
+        mov byte [tpd_rgood], 0
         mov byte [tpd_step], 6
-        mov edx, 0x0800         ; on (SET_POWER)
+        mov dword [tpd_rms], 0
+        mov byte [tpd_rans], 0
+        mov edx, 0x0800         ; on (SET_POWER),
         call tpd_cmd
-        jc .fail
+        jc .again
+        mov ecx, 60             ; 60 ms for it to wake, as Linux's driver gives a pad,
+        call tpd_ms
         mov edx, 0x0100         ; and start again (RESET)
         call tpd_cmd
-        jc .fail
-        mov ebx, 500            ; it pulls its pin low when done, within half a second
-.rst:   mov ecx, 1
-        call tpd_ms
+        jc .again
+        xor ebx, ebx            ; it pulls its pin low when done, and then answers two
+.rst:   mov ecx, 1              ; zero bytes. A pin low before that is an old report: read
+        call tpd_ms             ; it and wait on, a second at most
+        inc ebx
+        cmp ebx, 1000
+        jae .rgo
         mov rsi, [tpd_pad]
         test dword [rsi], 2
-        jz .rd
-        dec ebx
         jnz .rst
-.rd:    xor ecx, ecx            ; its answer, two zero bytes (or nothing, if it was slow)
+        xor ecx, ecx
         movzx edx, word [tpd_desc + 10]
         call tpd_xfer
+        jnc .rz
+        add ebx, 130            ; a read that failed took its five tries: about 130 ms
+        jmp .rst
+.rz:    cmp word [tpd_in], 0
+        jne .rst
+        mov byte [tpd_rans], 1
+.rgo:   mov [tpd_rms], ebx
         mov byte [tpd_step], 7  ; the description of its reports
         movzx eax, word [tpd_desc + 6]
         mov [tpd_out], ax
@@ -164,10 +182,12 @@ tpd_start:
         ja .fail
         mov ecx, 2
         call tpd_xfer
-        jc .fail
+        jc .again
         movzx ecx, word [tpd_desc + 4]
         call tpd_parse
-        jc .fail
+        jc .again
+        mov byte [tpd_rgood], 1
+        call tpd_rsay
         mov byte [tpd_step], 8
         call tpd_modes
         jc .fail
@@ -178,6 +198,9 @@ tpd_start:
         jc .fail
         call tpd_hand           ; only now: the pointer must never be left with neither
         jmp .out
+.again: call tpd_rsay           ; say how this try went, then once more from power on
+        cmp byte [tpd_rtry], TPD_RESETS
+        jb .pow
 .fail:  call tpd_fail
 .out:   pop r13
         pop r12
@@ -1888,6 +1911,38 @@ tpd_say:
         call tpd_dec
         jmp tpd_end
 
+; tpd_rsay: "touchpad: reset try N: answered after M ms" (or "no answer in M ms"), then
+; ", and its reports' description did not come (step S)" when the try failed.
+tpd_rsay:
+        lea rdi, [tpd_text]
+        lea rsi, [tpd_rs1]
+        mov ecx, tpd_rs1_n
+        call tpd_put
+        movzx eax, byte [tpd_rtry]
+        call tpd_dec
+        lea rsi, [tpd_rs2]
+        mov ecx, tpd_rs2_n
+        cmp byte [tpd_rans], 0
+        jne .a
+        lea rsi, [tpd_rs3]
+        mov ecx, tpd_rs3_n
+.a:     call tpd_put
+        mov eax, [tpd_rms]
+        call tpd_dec
+        lea rsi, [tpd_rs4]
+        mov ecx, tpd_rs4_n
+        call tpd_put
+        cmp byte [tpd_rgood], 0
+        jne tpd_end
+        lea rsi, [tpd_rs5]
+        mov ecx, tpd_rs5_n
+        call tpd_put
+        movzx eax, byte [tpd_step]
+        call tpd_dec
+        mov al, ')'
+        stosb
+        jmp tpd_end
+
 ; tpd_silent: "touchpad: line 14 is silent (pin XXXXXXXX), so the timer looks every 20 ms"
 tpd_silent:
         lea rdi, [tpd_text]
@@ -2196,6 +2251,16 @@ tpd_key:
         mov dword [tpd_ltr], 0x800
         mov dword [tpd_ltr + 4], 0x800
         call tpd_detail3
+        movzx eax, byte [tpd_step]      ; and a made-up second try of power on and reset
+        push rax
+        mov byte [tpd_step], 7
+        mov byte [tpd_rtry], 2
+        mov byte [tpd_rans], 1
+        mov byte [tpd_rgood], 0
+        mov dword [tpd_rms], 37
+        call tpd_rsay
+        pop rax
+        mov [tpd_step], al
         mov dword [tpd_hans], 0x2081
         call tpd_handsay
         call tpd_pretend
@@ -2373,6 +2438,16 @@ tpd_e8:    db ", pm "
 tpd_e8_n   equ $ - tpd_e8
 tpd_h0:    db "touchpad: the firmware was told the pad runs on I2C, answer "
 tpd_h0_n   equ $ - tpd_h0
+tpd_rs1:   db "touchpad: reset try "
+tpd_rs1_n  equ $ - tpd_rs1
+tpd_rs2:   db ": answered after "
+tpd_rs2_n  equ $ - tpd_rs2
+tpd_rs3:   db ": no answer in "
+tpd_rs3_n  equ $ - tpd_rs3
+tpd_rs4:   db " ms"
+tpd_rs4_n  equ $ - tpd_rs4
+tpd_rs5:   db ", and its reports' description did not come (step "
+tpd_rs5_n  equ $ - tpd_rs5
 tpd_failm: db "touchpad: stopped at step "
 tpd_failm_n equ $ - tpd_failm
 tpd_placem: db "its I2C controller had no address, so it gets "
@@ -2472,4 +2547,8 @@ tpd_awake: resb 1               ; 1: the controller is in D0
 tpd_seen:  resb 1               ; a report since the last tick
 tpd_said:  resb 1               ; 1: a failed read was said
 tpd_step:  resb 1
+tpd_rtry:  resb 1               ; which try of power on and reset this is,
+tpd_rans:  resb 1               ; 1: the pad answered its reset,
+tpd_rgood: resb 1               ; 1: this try got the description
+tpd_rms:   resd 1               ; and after how many ms
 section .text

@@ -1150,21 +1150,24 @@ seen_re "brick disk broke: CPU fault 6 at 0xffffffff8[0-9a-f]+" && printf '\025'
 type_line poweroff
 for _ in $(seq 100); do kill -0 $Q 2>/dev/null || break; sleep 0.1; done
 kill -0 $Q 2>/dev/null && bad "poweroff switches the machine off" || ok "poweroff switches the machine off"
-# a disk someone prepared: /back.txt's entry says it is a device. Only files and folders load.
+# a disk someone prepared: /kept.txt's entry says it is a device. Only files and folders load:
+# it alone is dropped, and /back.txt after it loads.
 command cp --sparse=always "$T/disk.img" "$T/disk2.img" && python3 -c '
 import struct, sys
 d = open(sys.argv[1], "r+b"); h = d.read(512)
 o = (2 << 20) + ((4 << 30) if struct.unpack_from("<I", h, 16)[0] == 2 else 0)
 d.seek(o); b = d.read(1 << 30)
-e = b.find(b"/back.txt\0") - 24
+e = b.find(b"/kept.txt\0") - 24
 assert e > 0 and e % 8 == 0
 d.seek(o + e + 16); d.write(struct.pack("<I", 0x21B6))' "$T/disk2.img" \
     && DISK="$T/disk2.img" boot "$T/bare.efi" && has "brix@" \
-    && has "linux: a file on the disk is damaged (a save cut short?), so it and those saved after it are gone" \
-    && type_line "dash -c 'echo T3 \$(cat /kept.txt) \$(test -e /back.txt && echo there || echo gone)'" \
-    && seen "T3 kept gone" \
-    && ok "an entry on the disk that is no file and no folder is not loaded" \
-    || bad "an entry on the disk that is no file and no folder is not loaded"
+    && has "linux: a damaged file on the disk is dropped, and those after it stay: /kept.txt" \
+    && lines | grep -a -q -E "linux: on the disk, entry at [0-9a-f]{9} of [0-9a-f]{9} fails check 6: " \
+    && ! lines | grep -a -q -F "so it and those saved after it are gone" \
+    && type_line "dash -c 'echo T3 \$(test -e /kept.txt && echo there || echo gone) \$(tail -1 /back.txt)'" \
+    && seen "T3 gone 12000" \
+    && ok "an entry on the disk that is no file and no folder is dropped alone: the line names it, and the file after it loads" \
+    || bad "an entry on the disk that is no file and no folder is dropped alone: the line names it, and the file after it loads"
 rm -f "$T/disk2.img"
 # a save writes its pieces one by one while programs run. Ctrl-T makes the next save wait
 # after its first piece, the one with /w/a.txt's entry; then /w/b.txt, whose entry is 2.6 MB
@@ -1223,9 +1226,12 @@ o = (2 << 20) + ((4 << 30) if struct.unpack_from("<I", h, 16)[0] == 2 else 0)
 d.seek(o); b = d.read(1 << 30)
 k, e = b.find(b"/kept.txt\0"), b.find(b"/back.txt\0") - 24
 assert 0 < k < e and e % 8 == 0
-d.seek(o + e); d.write(b"\x77" * 8)' "$T/disk.img" \
+d.seek(o + e); d.write(b"\x77" * 8)
+d.seek(288); d.write(struct.pack("<QI", 0x1234, 5))' "$T/disk.img" \
     && DISK="$T/disk.img" boot "$T/bare.efi" && has "brix@" \
     && has "linux: a file on the disk is damaged (a save cut short?), so it and those saved after it are gone" \
+    && has "linux: that list was damaged in memory before it was saved: entry at 000001234 fails check 5" \
+    && lines | grep -a -q -E "linux: on the disk, entry at [0-9a-f]{9} of [0-9a-f]{9} fails check 1: 7777777777777777 " \
     && type_line "dash -c 'echo T2 \$(cat /kept.txt) \$(test -e /back.txt && echo there || echo gone)'" \
     && seen "T2 kept gone" \
     && ok "a file damaged on the disk by a save cut short is dropped with those after it, and the rest load" \
@@ -1363,6 +1369,9 @@ has "touchpad: enable 00000001, enabled 00000000, con 00000065, tar 0000002C, re
 has "touchpad: ready after 00000030; right after the bytes: queue 00000002, raw 00000410; 208 05000000, ltr 00000800 00000800" \
     && ok "a failed touchpad transfer tells whether the controller's queue took the bytes" \
     || bad "a failed touchpad transfer tells whether the controller's queue took the bytes"
+has "touchpad: reset try 2: answered after 37 ms, and its reports' description did not come (step 7)" \
+    && ok "each try of the touchpad's power on and reset says how long the pad took and whether it went well" \
+    || bad "each try of the touchpad's power on and reset says how long the pad took and whether it went well"
 has "touchpad: the firmware was told the pad runs on I2C, answer 00002081" \
     && ok "the touchpad brick says what Dell's firmware answered when told the pad runs on I2C" \
     || bad "the touchpad brick says what Dell's firmware answered when told the pad runs on I2C"
