@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.362
+
+- Saved files: the "damaged file" line after a power-off was a false alarm, and no
+  file was lost. The load read the word after the last file, which should be 0. That
+  word can lie in a 2 MiB piece that never got memory, and such a piece is never
+  saved. A ciphered place then gives random bytes there. The load now stops at the
+  bytes in use and does not read that word.
+- Touchpad: the first try waits 100 ms for the pad's answer to its reset, where
+  0.0.361 waited a second on every start. The Dell's pad never gives that answer and
+  is ready anyway. The second try waits 500 ms, the third a second.
+- Idle cost: none. Both run once, at start.
+
 ## 0.0.361
 
 - Touchpad: the start waits 60 ms after power on, waits up to a second for the pad's

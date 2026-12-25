@@ -1151,7 +1151,8 @@ type_line poweroff
 for _ in $(seq 100); do kill -0 $Q 2>/dev/null || break; sleep 0.1; done
 kill -0 $Q 2>/dev/null && bad "poweroff switches the machine off" || ok "poweroff switches the machine off"
 # a disk someone prepared: /kept.txt's entry says it is a device. Only files and folders load:
-# it alone is dropped, and /back.txt after it loads.
+# it alone is dropped, and /back.txt after it loads. The word after the bytes in use is not read:
+# a ciphered place has random bytes there when that piece had no memory at the save.
 command cp --sparse=always "$T/disk.img" "$T/disk2.img" && python3 -c '
 import struct, sys
 d = open(sys.argv[1], "r+b"); h = d.read(512)
@@ -1159,7 +1160,9 @@ o = (2 << 20) + ((4 << 30) if struct.unpack_from("<I", h, 16)[0] == 2 else 0)
 d.seek(o); b = d.read(1 << 30)
 e = b.find(b"/kept.txt\0") - 24
 assert e > 0 and e % 8 == 0
-d.seek(o + e + 16); d.write(struct.pack("<I", 0x21B6))' "$T/disk2.img" \
+d.seek(o + e + 16); d.write(struct.pack("<I", 0x21B6))
+d.seek(o + struct.unpack_from("<Q", h, 8)[0]); d.write(b"\x55" * 8)  # and the 0 that ends the list is no 0
+' "$T/disk2.img" \
     && DISK="$T/disk2.img" boot "$T/bare.efi" && has "brix@" \
     && has "linux: a damaged file on the disk is dropped, and those after it stay: /kept.txt" \
     && lines | grep -a -q -E "linux: on the disk, entry at [0-9a-f]{9} of [0-9a-f]{9} fails check 6: " \

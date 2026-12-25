@@ -17862,7 +17862,11 @@ lx_dtidy:
         cld
         mov rsi, lx_ram
         mov rdi, rsi
-.e:     mov rcx, [rsi]
+.e:     mov rax, lx_ram         ; the list ends at the bytes in use. The 0 after them is
+        add rax, [lx_ram_used]  ; not read: a piece with no memory is never saved, and when
+        cmp rsi, rax            ; the 0 lies in one, a ciphered place gives random bytes
+        jae .end                ; there (0.0.360 and 0.0.361 called that a damaged file)
+        mov rcx, [rsi]
         test rcx, rcx
         jz .end
         call lx_dent            ; a whole entry? (eax = 0)

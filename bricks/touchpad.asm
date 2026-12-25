@@ -154,11 +154,17 @@ tpd_start:
         mov edx, 0x0100         ; and start again (RESET)
         call tpd_cmd
         jc .again
-        xor ebx, ebx            ; it pulls its pin low when done, and then answers two
+        mov r13d, 100           ; the wait for its answer: 100 ms on the first try, as the
+        cmp byte [tpd_rtry], 2  ; Dell's pad never pulls its pin and is ready by then
+        jb .wt                  ; (0.0.361 waited a second each start); 500 ms on the
+        mov r13d, 500           ; second and a second on the third, for a pad still busy
+        je .wt
+        mov r13d, 1000
+.wt:    xor ebx, ebx            ; it pulls its pin low when done, and then answers two
 .rst:   mov ecx, 1              ; zero bytes. A pin low before that is an old report: read
-        call tpd_ms             ; it and wait on, a second at most
+        call tpd_ms             ; it and wait on
         inc ebx
-        cmp ebx, 1000
+        cmp ebx, r13d
         jae .rgo
         mov rsi, [tpd_pad]
         test dword [rsi], 2
