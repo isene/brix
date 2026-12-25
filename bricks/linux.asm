@@ -123,7 +123,9 @@ P_CUTS   equ P_SECF + 8         ; dd: the ticks that cut it in its own code sinc
                                 ; system call (lx_wkgive: many, and a small core suits it)
 P_SYS    equ P_CUTS + 4         ; dd: the system call it made last (/proc/calls)
 P_SYSA   equ P_CUTS + 8         ; dd: and that call's first argument, often an fd
-P_SIZE   equ (P_CUTS + 12 + 63) / 64 * 64
+P_ARGA   equ (P_CUTS + 12 + 7) / 8 * 8  ; dq: where the words it was started with lie in its
+P_ARGN   equ P_ARGA + 8         ; own memory, dd: and how many bytes, for /proc/N/cmdline
+P_SIZE   equ (P_ARGN + 4 + 63) / 64 * 64
 ; A signal's frame on a program's stack, as Linux lays it out (rt_sigframe): the
 ; restorer's address, the ucontext (its registers at +40, its mask at +296), a siginfo
 SF_UC    equ 8
@@ -4453,6 +4455,7 @@ lx_newproc:
         mov qword [rdx + P_AINT], 0
         mov qword [rdx + P_SIGO], 0     ; past P_FX: a program killed in rt_sigsuspend
         mov dword [rdx + P_HELD], 0     ; left its mask to the next one in this place
+        mov dword [rdx + P_ARGN], 0
         inc dword [lx_nextpid]
         mov eax, [lx_nextpid]
         mov [rdx + P_PID], eax
@@ -5595,6 +5598,10 @@ lx_clone:                       ; clone(flags, stack, ptid, ctid, tls)
         lea rdi, [rbx + P_CWD]
         mov ecx, P_FUTEX - P_CWD
         rep movsb
+        mov rax, [r13 + P_ARGA]
+        mov [rbx + P_ARGA], rax
+        mov eax, [r13 + P_ARGN]
+        mov [rbx + P_ARGN], eax
         mov eax, [r13 + P_PGID]
         mov [rbx + P_PGID], eax
         mov eax, [r13 + P_FLAGS]
@@ -5869,6 +5876,10 @@ lx_copy:
         mov [rbx + P_BRK], rax
         mov rax, [rcx + P_IMG]
         mov [rbx + P_IMG], rax
+        mov rax, [r12 + P_ARGA]
+        mov [rbx + P_ARGA], rax
+        mov eax, [r12 + P_ARGN]
+        mov [rbx + P_ARGN], eax
         mov eax, [r12 + P_FLAGS]
         and eax, 1
         mov [rbx + P_FLAGS], eax
@@ -6828,6 +6839,11 @@ lx_load:
         mov rsi, r8
         mov r9d, eax
         call .ptrs
+        mov r9, [lx_cur]        ; where its words lie, for /proc/N/cmdline: fleet finds
+        mov [r9 + P_ARGA], r8   ; a session's program by the --resume word
+        mov rax, rsi
+        sub rax, r8
+        mov [r9 + P_ARGN], eax
         mov r9d, [lx_args + 4]
         call .ptrs
         mov r12, [rbx + 32]     ; auxv: where the headers are, for musl's thread-local data
@@ -14355,11 +14371,52 @@ lx_ppcomm:                      ; /proc/N/comm: its name
         stosb
 .r:     ret
 
-lx_ppcmd:                       ; /proc/N/cmdline: its name, ended by a 0
-        call lx_ppget
-        test rax, rax
-        jz .r
-        lea rsi, [rax + P_NAME]
+lx_ppcmd:                       ; /proc/N/cmdline: the words it was started with, each
+        call lx_ppget           ; ended by a 0, read from its own memory (2 MiB pieces,
+        test rax, rax           ; as lx_copy walks them); its name for one that never
+        jz .r                   ; called execve. At most 2048 bytes.
+        mov ecx, [rax + P_ARGN]
+        test ecx, ecx
+        jz .nm
+        cmp ecx, 2048
+        jbe .go
+        mov ecx, 2048
+.go:    push r8
+        push r9
+        push r10
+        mov rsi, [rax + P_ARGA]
+        mov r8, [rax + P_PD]
+        mov r9, PHYS
+.c:     mov rdx, rsi
+        shr rdx, 30
+        cmp rdx, LX_GIB
+        jae .cut
+        mov rdx, [r8 + rdx * 8]
+        test rdx, rdx
+        jz .cut
+        and rdx, -4096
+        add rdx, r9
+        mov r10, rsi
+        shr r10, 21
+        and r10d, 511
+        mov rdx, [rdx + r10 * 8]
+        test dl, 0x80           ; a 2 MiB piece, or nothing we read
+        jz .cut
+        btr rdx, 63
+        and rdx, -0x200000
+        add rdx, r9
+        mov r10, rsi
+        and r10d, 0x1FFFFF
+        mov al, [rdx + r10]
+        stosb
+        inc rsi
+        dec ecx
+        jnz .c
+.cut:   pop r10
+        pop r9
+        pop r8
+        ret
+.nm:    lea rsi, [rax + P_NAME]
         call lx_cat
         xor eax, eax
         stosb

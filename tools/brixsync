@@ -87,6 +87,13 @@ def changed(path: str, raw: bytes | None) -> int:
     return struct.unpack_from("<Q", raw, 248)[0] if raw and len(path.encode(errors="surrogateescape")) < 248 else 0
 
 
+def dated(path: str, when: float) -> bytes | None:
+    """A path's room with a file's time of change on Linux in its end, as Brix OS keeps it.
+    Without it every pushed file had the date 0 there (1970)."""
+    name = path.encode(errors="surrogateescape")
+    return name.ljust(248, b"\0") + struct.pack("<Q", int(when)) if len(name) < 248 else None
+
+
 def store(d, first: bytes, key: bytes, files: list) -> int:
     last: dict[str, tuple[int, int]] = {}  # a name is in the place once: the newest, else the last
     for i, (mode, path, _, raw) in enumerate(files):
@@ -154,7 +161,8 @@ def push(d, first, key, files, lst) -> None:
     for src, dst in ps:
         if os.path.isfile(src):
             with open(src, "rb") as f:
-                keep.append((0x8000 | (os.stat(src).st_mode & 0o777), dst, f.read(), None))
+                st = os.stat(src)
+                keep.append((0x8000 | (st.st_mode & 0o777), dst, f.read(), dated(dst, st.st_mtime)))
             n += 1
             continue
         elif os.path.isdir(src):
@@ -172,7 +180,8 @@ def push(d, first, key, files, lst) -> None:
                 if out(x, skip, False) or not os.path.isfile(p):
                     continue
                 with open(p, "rb") as f:
-                    keep.append((0x8000 | (os.stat(p).st_mode & 0o777), f"{there}/{x}", f.read(), None))
+                    st = os.stat(p)
+                    keep.append((0x8000 | (st.st_mode & 0o777), f"{there}/{x}", f.read(), dated(f"{there}/{x}", st.st_mtime)))
                 n += 1
     used = store(d, first, key, keep)
     os.makedirs(os.path.dirname(STAMP), exist_ok=True)

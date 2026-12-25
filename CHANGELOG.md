@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.355 - file dates come along, and cmdline has every word
+
+- `tools/brixsync push` carries each file's date. Before, nearly every file in
+  the place had the date 0 (1970), so fleet showed a session's age as 20812 days.
+- `/proc/PID/cmdline` has the words a program was started with, read from
+  the program's own memory (2048 bytes at most). It had the name alone, so fleet could not match `claude --resume ID` to
+  its session and showed it as off.
+
 ## 0.0.354 - an endless stat, and /proc/PID as a folder
 
 - `stat` lost its place in the format when its 4096 byte buffer was written

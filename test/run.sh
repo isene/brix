@@ -596,6 +596,10 @@ seen "SL1 whole" \
 seen "directory" && seen "SL2 gone" && seen "1" \
     && ok "/proc/PID is a folder while that program runs and is not there after, and /proc/stat has the boot time" \
     || bad "/proc/PID is a folder while that program runs and is not there after, and /proc/stat has the boot time"
+type_line "dash -c 'sleep 3 & echo CM\"\"D \$(wc -c < /proc/\$!/cmdline)'"
+seen "CMD 8" \
+    && ok "/proc/PID/cmdline has the words a program was started with, not its name alone" \
+    || bad "/proc/PID/cmdline has the words a program was started with, not its name alone"
 type_line "dash -c 'ferry --version; echo FY\"\"A \$?; HOME=/tmp ferry status; echo FY\"\"B \$?'"
 has "ferry 0.3" && seen "FYA 0" && seen "FYB 1" \
     && ok "ferry, the Fe2O3 file sync, starts: it says its version, and status with no settings ends with an error" \
@@ -1382,6 +1386,7 @@ seen_re "brick dell broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" &
     || bad "a dell brick that breaks starts again and says what it finds, and the programs run on"
 # tools/brixsync, on Linux: it brings back a file Brix OS made, and puts one in the place
 echo "PUSHED-88" > "$T/cpush"
+touch -d @1700000000 "$T/cpush"
 printf '%s\n' "$T/cpush => /home/brix/pushed.txt" "$T/cback => /c.txt" > "$T/clist2"
 HOME="$T" tools/brixsync --pass-file "$T/cpw" pull "$T/cdisk.img" "$T/clist2" > /dev/null \
     && grep -qx "PLAINTEXT-77" "$T/cback" \
@@ -1390,8 +1395,9 @@ HOME="$T" tools/brixsync --pass-file "$T/cpw" pull "$T/cdisk.img" "$T/clist2" > 
     && type_line "test pass 1" && has "brix@" \
     && type_line "cat /home/brix/pushed.txt /c.txt /home/brix/.secret" \
     && seen "PUSHED-88" && seen "PLAINTEXT-77" && seen "FAKE-SECRET-0123456789" \
-    && ok "tools/brixsync brings a file Brix OS made back to Linux and puts one in the place; the place's other files stay" \
-    || bad "tools/brixsync brings a file Brix OS made back to Linux and puts one in the place; the place's other files stay"
+    && type_line "stat -c %Y /home/brix/pushed.txt" && seen "1700000000" \
+    && ok "tools/brixsync brings a file Brix OS made back to Linux and puts one in the place with its date; the place's other files stay" \
+    || bad "tools/brixsync brings a file Brix OS made back to Linux and puts one in the place with its date; the place's other files stay"
 # a list that names one place twice (two folders under one CLAUDE.md) puts the file there once
 truncate -s 8200M "$T/tdisk.img"
 printf '%s\n' "$T/cpush => /home/brix/twice.txt" "$T/cpush => /home/brix/twice.txt" > "$T/clist4"
