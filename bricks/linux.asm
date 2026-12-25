@@ -9385,13 +9385,22 @@ lx_readlink:                    ; readlink(path, buf, size): the links are
 .file:  mov rsi, [rax + F_A]
         add rsi, 24
         jmp .len
-.sys:   xor ecx, ecx            ; the graphics chip is a PCI card: Mesa asks its
-.sc:    mov al, [lx_gsysl + rcx]        ; bus through this one link
-        cmp al, [lx_pbuf + rcx]
+.sys:   lea rsi, [lx_gsysl]     ; the graphics chip is a PCI card: Mesa asks its
+        call .sc                ; bus through this one link, under either node
+        je .sy
+        lea rsi, [lx_gsysl0]
+        call .sc
         jne lx_einval
+        jmp .sy
+.sc:    xor ecx, ecx
+.s1:    mov al, [rsi + rcx]
+        cmp al, [lx_pbuf + rcx]
+        jne .s2
         inc ecx
         test al, al
-        jnz .sc
+        jnz .s1
+.s2:    ret
+.sy:
         lea rsi, [lx_gsyst]
         jmp .len
 .exe:   mov rsi, [lx_cur]
@@ -12957,7 +12966,31 @@ lx_hwio:
         mov ecx, 2
         mov rdi, rsi
         jmp .text
-.light: cmp dword [lx_lfull], 0 ; /dev/backlight: "600 1000"
+.light: test r9d, r9d           ; /dev/backlight. "r120": the screen shows 120 pictures a
+        jz .lgo                 ; second (30 to 240; 60 at start). The mode programs read
+        test rdx, rdx           ; and WAIT_VBLANK go by it; it works with no backlight too
+        jz .lgo
+        cmp byte [rsi], 'r'
+        jne .lgo
+        xor eax, eax
+        mov ecx, 1
+.lr:    cmp rcx, rdx
+        jae .lr2
+        movzx r8d, byte [rsi + rcx]
+        inc ecx
+        sub r8d, '0'
+        cmp r8d, 9
+        ja .lr2
+        lea eax, [rax + rax * 4]
+        lea eax, [r8 + rax * 2]
+        cmp eax, 240
+        ja .inval
+        jmp .lr
+.lr2:   cmp eax, 30
+        jb .inval
+        mov [lx_hz], eax
+        jmp .did
+.lgo:   cmp dword [lx_lfull], 0 ; "600 1000"
         je .nodev               ; no brick drives a backlight
         test r9d, r9d
         jz .lread
@@ -13757,6 +13790,7 @@ lx_pgsys:
 .r:     ret
 lx_gsysu: db "PCI_SLOT_NAME=0000:00:02.0", 10, 0
 lx_gsysl: db "/sys/dev/char/226:128/device/subsystem", 0
+lx_gsysl0: db "/sys/dev/char/226:0/device/subsystem", 0
 lx_gsyst: db "../../../bus/pci", 0
 ; lx_pcalls: /proc/calls: a line per thread: its pid, its program's pid, R, S or Z, the
 ; number of the system call it made last (the one it sleeps in, when S), that call's
@@ -19810,6 +19844,7 @@ lx_drmcalls:
         LXCALL 0xC03064CA, lx_gstwait   ; SYNCOBJ_TIMELINE_WAIT
         LXCALL 0xC01064C4, lx_gsreset   ; SYNCOBJ_RESET
         LXCALL 0xC01064C5, lx_gssignal  ; SYNCOBJ_SIGNAL
+        LXCALL 0xC018643A, lx_dvbl      ; WAIT_VBLANK
         dd -1
 
 ; The same device as a graphics chip: the calls Mesa's driver for Intel's chips makes
@@ -20816,6 +20851,71 @@ lx_denc:
         mov dword [rdx + 16], 0
         jmp lx_zero
 
+; WAIT_VBLANK: sleep until the screen's next picture, counted from the clock: lx_hz
+; pictures a second since boot. WebKit paces its drawing by this call and falls back to
+; a 60 Hz timer of its own without it. The call's words: dd type (bit 0: the sequence
+; counts from now), dd sequence; back come the sequence reached and the time. A wait is a
+; second at most. Its cost: one wake a picture, and only while a program waits.
+lx_dvbl:
+        test dword [rdx], 0x04000000    ; an event on the fd instead: not here
+        jnz lx_einval
+        push rbx
+        push r12
+        push r13
+        mov r12, rdx
+        call .cur
+        mov r13d, ecx
+        mov ebx, [r12 + 4]
+        test dword [r12], 1
+        jnz .rel
+        sub ebx, eax            ; a sequence of its own: how many from now
+        jns .rel
+        xor ebx, ebx
+.rel:   cmp ebx, r13d
+        jbe .n
+        mov ebx, r13d
+.n:     test ebx, ebx
+        jz .now
+        add rbx, rax            ; the picture to wait for, and when it comes (ms, rounded up)
+        imul rax, rbx, 1000
+        lea rax, [rax + r13 - 1]
+        xor edx, edx
+        div r13
+        mov rbx, rax
+.w:     cmp [lx_now], rbx
+        jae .now
+        mov rax, 1 << 63        ; no channel wakes it, only its time or a signal
+        mov [lx_wmask], rax
+        mov rax, rbx
+        call lx_nap
+        call lx_sigready
+        jz .w
+        mov rax, -4
+        jmp .r
+.now:   call .cur
+        mov [r12 + 4], eax
+        mov rax, [lx_now]
+        xor edx, edx
+        mov ecx, 1000
+        div rcx
+        mov [r12 + 8], rax
+        imul rdx, rdx, 1000
+        mov [r12 + 16], rdx
+        xor eax, eax
+.r:     pop r13
+        pop r12
+        pop rbx
+        ret
+.cur:   mov ecx, [lx_hz]        ; rax = pictures since boot, ecx = pictures a second
+        test ecx, ecx
+        jnz .c1
+        mov ecx, 60
+.c1:    mov rax, [lx_now]
+        mul rcx
+        mov r8d, 1000
+        div r8
+        ret
+
 lx_dgetcrtc:
         mov dword [rdx + 8], 0
         mov dword [rdx + 12], LX_CRTC
@@ -21072,14 +21172,18 @@ lx_mode:
         mov [rdi + 18], cx
         lea r9d, [edx + 30]
         mov [rdi + 20], r9w
+        mov ecx, [lx_hz]        ; pictures a second: 60, or what "rN" to /dev/backlight said
+        test ecx, ecx
+        jnz .hz
+        mov ecx, 60
+.hz:    mov [rdi + 24], ecx
         imul r8d, r9d
-        imul r8d, r8d, 60
+        imul r8d, ecx
         mov eax, r8d
         xor edx, edx
         mov ecx, 1000
         div ecx
         mov [rdi], eax          ; clock, kHz
-        mov dword [rdi + 24], 60
         mov dword [rdi + 32], 0x48      ; preferred, from the driver
         push rdi
         add rdi, 36             ; its name: WxH
@@ -21490,6 +21594,15 @@ lx_pself:
         LXDEV FT_PROC + 48 * 256, "/sys/dev/char/226:128/device/revision"
         LXDEV FT_PROC + 49 * 256, "/sys/dev/char/226:128/device/subsystem_vendor"
         LXDEV FT_PROC + 50 * 256, "/sys/dev/char/226:128/device/subsystem_device"
+        LXF DIR, "/sys/dev/char/226:0"          ; the same card under its other node:
+        LXF DIR, "/sys/dev/char/226:0/device"   ; WebKit looks for the screen there
+        LXF DIR, "/sys/dev/char/226:0/device/drm"
+        LXDEV FT_PROC + 45 * 256, "/sys/dev/char/226:0/device/uevent"
+        LXDEV FT_PROC + 46 * 256, "/sys/dev/char/226:0/device/vendor"
+        LXDEV FT_PROC + 47 * 256, "/sys/dev/char/226:0/device/device"
+        LXDEV FT_PROC + 48 * 256, "/sys/dev/char/226:0/device/revision"
+        LXDEV FT_PROC + 49 * 256, "/sys/dev/char/226:0/device/subsystem_vendor"
+        LXDEV FT_PROC + 50 * 256, "/sys/dev/char/226:0/device/subsystem_device"
         LXF DIR, "/sys/class/power_supply"      ; a laptop's battery, as Linux shows it
         LXF DIR, "/sys/class/power_supply/BAT0"
         LXDEV FT_PROC + 16 * 256, "/sys/class/power_supply/BAT0/capacity"
@@ -21645,6 +21758,7 @@ lx_rnext:       resq 1          ; lx_run: where a stopped round goes on, from lx
 lx_fsnow:       resq 1          ; the FS base loaded now
 lx_seed:        resq 1          ; getrandom's state
 lx_args_end:    resq 1
+lx_hz:          resd 1          ; pictures a second the screen is said to show; 0: 60
 lx_scp:         resq 1          ; where lx_args goes on after the words lx_script put there,
 lx_scn:         resd 1          ; and how many those are
 lx_ib:          resq 1          ; where lx_load put a program's loader

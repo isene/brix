@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.357 - a "next picture" wait for WebKit
+
+- `/dev/dri/card0` answers WAIT_VBLANK: a program sleeps until the screen's next
+  picture, counted from the clock. WebKit paces its drawing by this call; without
+  it gaze drew on a 60 Hz timer of its own.
+- The card is under `/sys/dev/char/226:0` too, where WebKit looks for the screen.
+- `echo r120 > /dev/backlight` says how many pictures a second the screen shows
+  (30 to 240, 60 at start). `/etc/rc` sets 120, as Brix OS's framerc does.
+- Its cost: one wake a picture while a program waits, none at rest.
+
 ## 0.0.356 - a program's start time in /proc/PID/stat
 
 - The 22nd field of `/proc/PID/stat` is when the program was made, in 1/100 s

@@ -312,6 +312,7 @@ k=/etc/ssh/ssh_host_ed25519_key
 # one poll() and tries the relay again by itself while there is no network. Its two
 # folders are made first: ferry ends when one of them is missing.
 mkdir -p /home/brix/.transfer /home/brix/.fleet/relay
+echo r120 > /dev/backlight
 [ -f /home/brix/.ferry/config ] && HOME=/home/brix /bin/ferry > /tmp/ferry.log 2>&1 &
 EOF
     while IFS= read -r l; do    # old RSA keys stay out

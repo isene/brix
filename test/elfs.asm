@@ -166,10 +166,34 @@ _start:
         cmp rax, -22
         jne fail
 
+        mov dword [vbl], 1              ; WAIT_VBLANK: 0 pictures from now comes back at
+        mov dword [vbl + 4], 0          ; once with the count, and 2 from now comes back
+        call waitv                      ; when the count is 2 higher
+        test rax, rax
+        jnz fail
+        mov r13d, [vbl + 4]
+        mov dword [vbl], 1
+        mov dword [vbl + 4], 2
+        call waitv
+        test rax, rax
+        jnz fail
+        mov eax, [vbl + 4]
+        sub eax, r13d
+        cmp eax, 2
+        jb fail
+        cmp eax, 4
+        ja fail
+
         lea rsi, [ok]
         mov edx, ok_len
         xor ebx, ebx
         jmp say
+waitv:  mov edi, r12d
+        mov esi, 0xC018643A             ; DRM_IOCTL_WAIT_VBLANK
+        lea rdx, [vbl]
+        mov eax, 16                     ; ioctl
+        syscall
+        ret
 mkdumb: mov edi, r12d
         mov esi, 0xC02064B2             ; DRM_IOCTL_MODE_CREATE_DUMB
         lea rdx, [dumb]
@@ -219,6 +243,7 @@ argv:   dq path, 0
 path:   db "/tmp/elfs.bin", 0
 card:   db "/dev/dri/card0", 0
 dumb:   dd 0, 64, 32, 0                 ; height, width, bits a dot, flags
+vbl:    dq 0, 0, 0                      ; type and sequence, then the time that comes back
         times 16 db 0
 ok:     db "elfs: a program file that lies about its pieces is refused, and so are numbers too large, places before a file, and a picture of no size", 10
 ok_len  equ $ - ok

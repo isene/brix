@@ -440,6 +440,10 @@ type_line "elfs"
 has "elfs: a program file that lies about its pieces is refused, and so are numbers too large, places before a file, and a picture of no size" \
     && ok "execve refuses a program file whose pieces lie outside the file or a program's room, and too-large numbers to fcntl, mmap and getrandom are held" \
     || bad "execve refuses a program file whose pieces lie outside the file or a program's room, and too-large numbers to fcntl, mmap and getrandom are held"
+type_line "dash -c 'echo r120 > /dev/backlight && echo V\"\"B \$(readlink /sys/dev/char/226:0/device/subsystem); echo r500 > /dev/backlight || echo V\"\"C no; elfs | cut -c1-5'"
+seen "VB ../../../bus/pci" && seen "VC no" && seen "elfs:" \
+    && ok "the screen's card is under /sys as 226:0, r120 sets its pictures a second, and WAIT_VBLANK waits for the next ones" \
+    || bad "the screen's card is under /sys as 226:0, r120 sets its pictures a second, and WAIT_VBLANK waits for the next ones"
 type_line "dash -c 'echo DM \$(dmesg | grep -c \"idle: the CPU sleeps\") \$(dmesg | grep -c brix@)'"
 seen "DM 1 0" && ok "dmesg shows what the base and the bricks said, and no program's output" \
     || bad "dmesg shows what the base and the bricks said, and no program's output"
