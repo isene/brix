@@ -2,7 +2,7 @@
 
 <img src="img/brix.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.348-blue)
+![Version](https://img.shields.io/badge/version-0.0.349-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -646,8 +646,8 @@ remembers work on both. `getcwd` answers with that name too.
 `openssh-server` package from Debian or Ubuntu (`dpkg-deb -x`). It starts at
 boot and lets in the keys in your `~/.ssh/authorized_keys` and
 `~/.ssh/id_ed25519.pub`, never a password. Each machine makes its own host key
-the first time and keeps it on the stick. Syncthing comes too when your Linux
-has it, with a home of its own. `sudo tools/mkstick --home --update /dev/sdX`
+the first time and keeps it on the stick. ferry starts at boot too, when the
+place brings its settings. `sudo tools/mkstick --home --update /dev/sdX`
 puts a new Brix OS and settings on a stick made before, and keeps its files.
 
 Brix OS can keep its files inside another system's disk, with no partition of its

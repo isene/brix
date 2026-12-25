@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.349 - ferry starts at boot
+
+- `/etc/rc` starts ferry when the files' place brings its settings, so the transfer
+  folder syncs with no command typed. Measured on 0.0.348: no extra watts at rest.
+- The home files no longer carry Syncthing: it has no other device left to talk to.
+
 ## 0.0.348 - inotify
 
 - The linux brick answers inotify: `inotify_init`, `inotify_init1`, `inotify_add_watch`

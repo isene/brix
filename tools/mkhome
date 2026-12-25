@@ -13,8 +13,8 @@
 # --sshd DIR adds an OpenSSH server from DIR, an unpacked openssh-server .deb
 # (dpkg-deb -x). /etc/rc starts it at boot and makes the machine's host key the first
 # time. It lets in the keys in your ~/.ssh/authorized_keys and ~/.ssh/id_ed25519.pub,
-# but no ssh-rsa key, and never a password. Syncthing comes too when this Linux has it;
-# it makes its own keys.
+# but no ssh-rsa key, and never a password. /etc/rc starts ferry too, when
+# the place brings its settings.
 # --crypt keeps what is secret out of build/home.list, which goes on the stick in the
 # clear: your login to Claude and your ssh key go in build/secret.list, for a ciphered
 # files' place (tools/mkstick --crypt). Without --crypt no ssh key of yours comes along.
@@ -308,13 +308,15 @@ mkdir -p /etc/ssh /run/sshd
 k=/etc/ssh/ssh_host_ed25519_key
 [ -f $k ] || ssh-keygen -t ed25519 -N '' -f $k -q
 /usr/sbin/sshd -D -e > /tmp/sshd.log 2>&1 &
+# ferry carries the transfer folder, when the place brings its settings. It sleeps in
+# one poll() and tries the relay again by itself while there is no network.
+[ -f /home/brix/.ferry/config ] && HOME=/home/brix /bin/ferry > /tmp/ferry.log 2>&1 &
 EOF
     while IFS= read -r l; do    # old RSA keys stay out
         [[ $l == ssh-rsa\ * ]] || echo "$l"
     done < <(cat ~/.ssh/authorized_keys ~/.ssh/id_ed25519.pub 2> /dev/null) > "$t"
     [[ -s $t ]] || echo "mkhome: no key in ~/.ssh/authorized_keys or ~/.ssh/id_ed25519.pub: sshd lets nobody in"
     put "$t" .ssh/authorized_keys
-    s=$(command -v syncthing) && echo "$s => /usr/bin/syncthing" >> "$L"
 fi
 fw=i915/mtl_dmc.bin             # Intel's screen firmware, where this Linux has it: the quiet
 if [[ -f /lib/firmware/$fw || -f /lib/firmware/$fw.zst ]]; then    # brick loads it (Meteor Lake)
