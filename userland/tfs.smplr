@@ -1,0 +1,377 @@
+// tfs: a first Tagged File System, kept in one image file.
+//
+// Files lie flat, each under one fixed path. Everything else is tags: tags typed by
+// hand, and tags a rule gives (type/md, when/2026/12). A tag may have wider tags over
+// it, and a view is made when asked for.
+//
+// The image is a log that only grows. A save adds records and then one commit
+// record; what lies after the last whole commit does not count, so a power cut in
+// a save loses that save alone. Every record has a checksum. A named commit is a
+// snapshot: any view can be read as it was then.
+//
+// A record: "TFS1", one byte for its sort, 4 bytes of length, the payload, 4 bytes
+// of checksum (FNV-1a over sort, length and payload). Numbers have the lowest byte
+// first. The sorts: 1 a file (path, time, then its bytes), 2 a file gone, 3 a file's
+// hand tags, 4 a tag and the wider tags over it, 5 a commit (number, time, name).
+//
+// Limits of this first version: a file is one record, and nothing is ever freed.
+reads args
+writes args
+
+File = type { time : Int, off : Int, len : Int }
+Rec = type { sort : Int, a : Str, b : Str, time : Int, off : Int, len : Int }
+State = type {
+  files : Map[File], tags : Map[Str], kin : Map[Str], snaps : List[Str],
+  seq : Int, recs : Int, lost : Int, found : Bool
+}
+
+example fnv_list([1, 2, 3], 2166136261) == 1456420779
+fnv_list(xs : List[Int], h : Int) : Int {
+  for x in xs {
+    h = (h.bitXor(x) * 16777619).bitAnd(4294967295)
+  }
+  h
+}
+
+fnv_bytes(b : Bytes, from : Int, to : Int, h : Int) : Int {
+  i = from
+  while i < to {
+    h = (h.bitXor(b.at(i)) * 16777619).bitAnd(4294967295)
+    i = i + 1
+  }
+  h
+}
+
+example le4(258) == [2, 1, 0, 0]
+le4(n : Int) : List[Int] {
+  [n.bitAnd(255), n.shr(8).bitAnd(255), n.shr(16).bitAnd(255), n.shr(24).bitAnd(255)]
+}
+
+// the start of a record: magic, sort, length
+head(sort : Int, len : Int) : List[Int] {
+  out = [84, 70, 83, 49, sort]
+  for x in le4(len) {
+    out.push(x)
+  }
+  out
+}
+
+// one whole record whose payload is text
+record(sort : Int, text : Str) : List[Int] {
+  pay = text.bytes
+  out = head(sort, pay.length)
+  for x in pay {
+    out.push(x)
+  }
+  sum = fnv_list(out.slice(4), 2166136261)
+  for x in le4(sum) {
+    out.push(x)
+  }
+  out
+}
+
+// the words of a text, with no empty ones
+words(s : Str) : List[Str] {
+  out : List[Str] = []
+  for w in s.split(" ") {
+    if w.length > 0 {
+      out.push(w)
+    }
+  }
+  out
+}
+
+example has_word("a bb c", "bb") == true
+example has_word("a bb c", "b") == false
+has_word(s : Str, w : Str) : Bool {
+  for x in words(s) {
+    if x == w {
+      return true
+    }
+  }
+  false
+}
+
+// a commit makes the records before it count
+apply(st : State, pend : List[Rec]) {
+  for r in pend {
+    if r.sort == 1 {
+      st.files.set(r.a, File(time = r.time, off = r.off, len = r.len))
+    } else if r.sort == 2 {
+      st.files.remove(r.a)
+      st.tags.remove(r.a)
+    } else if r.sort == 3 {
+      st.tags.set(r.a, r.b)
+    } else if r.sort == 4 {
+      st.kin.set(r.a, r.b)
+    }
+  }
+}
+
+// read the image up to the snapshot `at` ("" reads all of it)
+load(b : Bytes, at : Str) : State {
+  st = State(files = Map[File](), tags = Map[Str](), kin = Map[Str](), snaps = [],
+             seq = 0, recs = 0, lost = 0, found = at == "")
+  pend : List[Rec] = []
+  pos = 0
+  while pos + 13 <= b.length {
+    ok = b.textAt(pos, 4) == "TFS1"
+    len = 0
+    if ok {
+      len = b.intAt(pos + 5, 4)
+      ok = pos + 13 + len <= b.length
+    }
+    if ok {
+      ok = fnv_bytes(b, pos + 4, pos + 9 + len, 2166136261) == b.intAt(pos + 9 + len, 4)
+    }
+    if !ok {
+      // a torn record: what waited for its commit is lost, and the next whole
+      // record is looked for
+      pend = []
+      next = b.findByte(84, pos + 1)
+      if next < 0 {
+        next = b.length
+      }
+      st.lost = st.lost + next - pos
+      pos = next
+      continue
+    }
+    sort = b.at(pos + 4)
+    p = pos + 9
+    st.recs = st.recs + 1
+    if sort == 1 {
+      n1 = b.findByte(10, p)
+      n2 = b.findByte(10, n1 + 1)
+      pend.push(Rec(sort = 1, a = b.textAt(p, n1 - p), b = "", time = b.textAt(n1 + 1, n2 - n1 - 1).toInt,
+                    off = n2 + 1, len = p + len - n2 - 1))
+    } else if sort == 5 {
+      parts = b.textAt(p, len).split("\n")
+      apply(st, pend)
+      pend = []
+      st.seq = parts.at(0).toInt
+      name = parts.at(2)
+      if name.length > 0 {
+        st.snaps.push(name + " " + parts.at(1))
+        if name == at {
+          st.found = true
+          return st
+        }
+      }
+    } else {
+      text = b.textAt(p, len)
+      cut = text.find("\n")
+      if cut < 0 {
+        pend.push(Rec(sort = sort, a = text, b = "", time = 0, off = 0, len = 0))
+      } else {
+        pend.push(Rec(sort = sort, a = text.slice(0, cut), b = text.slice(cut + 1), time = 0, off = 0, len = 0))
+      }
+    }
+    pos = pos + 13 + len
+  }
+  st.lost = st.lost + b.length - pos
+  st
+}
+
+commit(files : Files, img : Str, st : State, now : Int, name : Str) !IO {
+  files.appendBytes(img, record(5, (st.seq + 1).toStr + "\n" + now.toStr + "\n" + name))
+}
+
+// is `tag` the wanted one, or does a wider tag over it lead there?
+leads(tag : Str, want : Str, kin : Map[Str], depth : Int) : Bool {
+  if tag == want {
+    return true
+  }
+  if depth > 16 {
+    return false
+  }
+  for up in words(kin.get(tag)) {
+    if leads(up, want, kin, depth + 1) {
+      return true
+    }
+  }
+  false
+}
+
+example kind_of("/a/b.tar.gz") == "gz"
+example kind_of("/a.d/b") == ""
+kind_of(path : Str) : Str {
+  name = path.split("/").at(path.split("/").length - 1)
+  dot = -1
+  for i in 0..name.length {
+    if name.at(i) == "." {
+      dot = i
+    }
+  }
+  if dot <= 0 {
+    return ""
+  }
+  name.slice(dot + 1).lower
+}
+
+// the paths a view shows: "" all, tag/NAME, type/EXT, when/YYYY or when/YYYY/MM
+view(st : State, clock : Clock, v : Str) : List[Str] !IO {
+  out : List[Str] = []
+  for path in st.files.keys.sort {
+    show = v == ""
+    if v.startsWith("tag/") {
+      for t in words(st.tags.get(path)) {
+        if leads(t, v.slice(4), st.kin, 0) {
+          show = true
+        }
+      }
+    } else if v.startsWith("type/") {
+      show = kind_of(path) == v.slice(5)
+    } else if v.startsWith("when/") {
+      show = clock.dateAs(st.files.get(path).time, "%Y/%m").startsWith(v.slice(5))
+    }
+    if show {
+      out.push(path)
+    }
+  }
+  out
+}
+
+usage() {
+  fail("usage: tfs new IMG | put IMG PATH FILE | get IMG PATH OUT [@SNAP] | rm IMG PATH\n" +
+       "       tfs tag IMG PATH TAG... | untag IMG PATH TAG... | kin IMG TAG [WIDER...]\n" +
+       "       tfs ls IMG [VIEW] [@SNAP] | tags IMG | of IMG PATH | snap IMG NAME | snaps IMG | check IMG\n" +
+       "       views: tag/NAME  type/EXT  when/YYYY[/MM]  (none: every path)")
+}
+
+main(sys) {
+  a = sys.args
+  if a.length < 2 {
+    usage()
+  }
+  cmd = a.at(0)
+  img = a.at(1)
+  now = sys.clock.now
+  if cmd == "new" {
+    if sys.files.exists(img) {
+      fail("tfs: " + img + " is there already")
+    }
+    sys.files.writeBytes(img, record(5, "1\n" + now.toStr + "\n"))
+    return
+  }
+  if !sys.files.exists(img) {
+    fail("tfs: no image " + img)
+  }
+  at = ""
+  if a.at(a.length - 1).startsWith("@") {
+    last = a.remove(a.length - 1)
+    at = last.slice(1)
+  }
+  b = sys.files.readBytes(img)
+  st = load(b, at)
+  if !st.found {
+    fail("tfs: no snapshot named " + at)
+  }
+  if cmd == "ls" {
+    v = ""
+    if a.length > 2 {
+      v = a.at(2)
+    }
+    for path in view(st, sys.clock, v) {
+      sys.screen.print(path)
+    }
+  } else if cmd == "check" {
+    sys.screen.print(st.recs.toStr + " whole records, " + st.seq.toStr + " commits, " +
+                     st.files.keys.length.toStr + " files, " + st.lost.toStr + " bytes that count for nothing")
+  } else if cmd == "snaps" {
+    for s in st.snaps {
+      sys.screen.print(s.split(" ").at(0) + "  " + sys.clock.dateAs(s.split(" ").at(1).toInt, "%Y-%m-%d %H:%M"))
+    }
+  } else if cmd == "tags" {
+    for t in st.kin.keys.sort {
+      n = view(st, sys.clock, "tag/" + t).length
+      line = t + "  " + n.toStr
+      if st.kin.get(t).length > 0 {
+        line = line + "  under " + st.kin.get(t)
+      }
+      sys.screen.print(line)
+    }
+  } else if cmd == "of" && a.length == 3 {
+    if !st.files.has(a.at(2)) {
+      fail("tfs: no file " + a.at(2))
+    }
+    f = st.files.get(a.at(2))
+    sys.screen.print(words(st.tags.get(a.at(2))).join(" "))
+    sys.screen.print("type/" + kind_of(a.at(2)) + " when/" + sys.clock.dateAs(f.time, "%Y/%m") + " " + f.len.toStr + " bytes")
+  } else if cmd == "get" && a.length == 4 {
+    if !st.files.has(a.at(2)) {
+      fail("tfs: no file " + a.at(2))
+    }
+    f = st.files.get(a.at(2))
+    sys.files.writeBytes(a.at(3), b.slice(f.off, f.off + f.len))
+  } else if at != "" {
+    fail("tfs: a snapshot can be read, never changed")
+  } else if cmd == "put" && a.length == 4 {
+    path = a.at(2)
+    if !path.startsWith("/") || path.contains("\n") {
+      fail("tfs: a path starts with / and has no line end")
+    }
+    data = sys.files.readBytes(a.at(3))
+    text = (path + "\n" + now.toStr + "\n").bytes
+    hd = head(1, text.length + data.length)
+    for x in text {
+      hd.push(x)
+    }
+    sum = fnv_bytes(data, 0, data.length, fnv_list(hd.slice(4), 2166136261))
+    sys.files.appendBytes(img, hd)
+    sys.files.appendBytes(img, data)
+    sys.files.appendBytes(img, le4(sum))
+    commit(sys.files, img, st, now, "")
+  } else if cmd == "rm" && a.length == 3 {
+    if !st.files.has(a.at(2)) {
+      fail("tfs: no file " + a.at(2))
+    }
+    sys.files.appendBytes(img, record(2, a.at(2)))
+    commit(sys.files, img, st, now, "")
+  } else if (cmd == "tag" || cmd == "untag") && a.length > 3 {
+    path = a.at(2)
+    if !st.files.has(path) {
+      fail("tfs: no file " + path)
+    }
+    have = words(st.tags.get(path))
+    for i in 3..a.length {
+      t = a.at(i)
+      if cmd == "tag" {
+        // one short list of tags: a new one is made with kin, so "astro" and
+        // "astronomy" do not drift apart
+        if !st.kin.has(t) {
+          fail("tfs: no tag named " + t + " (make it first: tfs kin IMG " + t + ")")
+        }
+        if !has_word(have.join(" "), t) {
+          have.push(t)
+        }
+      } else {
+        keep : List[Str] = []
+        for h in have {
+          if h != t {
+            keep.push(h)
+          }
+        }
+        have = keep
+      }
+    }
+    sys.files.appendBytes(img, record(3, path + "\n" + have.join(" ")))
+    commit(sys.files, img, st, now, "")
+  } else if cmd == "kin" && a.length > 2 {
+    for i in 2..a.length {
+      if a.at(i).contains("/") || a.at(i).contains(" ") || a.at(i).contains("\n") {
+        fail("tfs: a tag has no slash, space or line end")
+      }
+    }
+    for i in 3..a.length {
+      if !st.kin.has(a.at(i)) {
+        sys.files.appendBytes(img, record(4, a.at(i) + "\n"))
+      }
+    }
+    sys.files.appendBytes(img, record(4, a.at(2) + "\n" + a.slice(3).join(" ")))
+    commit(sys.files, img, st, now, "")
+  } else if cmd == "snap" && a.length == 3 {
+    commit(sys.files, img, st, now, a.at(2))
+  } else {
+    usage()
+  }
+}

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.351 - tfs and tfsd: files with tags, first version
+
+- `tfs` (in Simpler) keeps files with tags in one image file: one fixed path per
+  file, tags from a short list, a tag under wider tags, views by tag, type and
+  month. A save adds records and one commit, so it never writes over old bytes;
+  every record has a checksum, and a named commit is a snapshot.
+- `tfsd` (assembly, about 19 KB) shows such an image as a folder through FUSE,
+  read only: `files/`, `tag/NAME/` and `type/EXT/`, each the tree the paths make.
+  It is an ordinary program, outside the base. It sleeps in one read, so it
+  costs nothing while nobody asks.
+- Two checks in the suite. Nothing uses an image yet: your files stay where
+  they are.
+
 ## 0.0.350 - frame 0.1.69, told to run at 120
 
 - frame 0.1.69 has a `refresh` key: the rate programs are told the screen has, and

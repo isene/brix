@@ -661,6 +661,13 @@ type_line "inot"
 seen "INOT A C W M P D K R S" \
     && ok "inotify tells a watcher of a new file, a write's close, a rename, a delete, a folder made and removed, and the watched folder's own end" \
     || bad "inotify tells a watcher of a new file, a write's close, a rename, a delete, a folder made and removed, and the watched folder's own end"
+type_line "dash -c 'cd /tmp; echo sun > s.md; echo moon > m.md; tfs new ti; tfs put ti /notes/sun.md s.md; tfs put ti /notes/moon.md m.md; tfs put ti /bin/bare.bin /bin/bare; tfs kin ti astronomy science; tfs kin ti sun astronomy; tfs tag ti /notes/sun.md sun; tfs snap ti before; tfs rm ti /notes/moon.md; mkdir /mnt; mkdir /mnt/a; mkdir /mnt/b; tfsd ti /mnt/a & p=\$!; tfsd ti /mnt/b @before & q=\$!; sleep 1; echo TF\"\"1 \$(ls /mnt/a) \$(ls /mnt/a/files/notes) \$(ls /mnt/a/tag) \$(ls /mnt/a/tag/science/notes) \$(cat /mnt/a/tag/science/notes/sun.md) \$(ls /mnt/a/type); echo TF\"\"2 \$(ls /mnt/b/files/notes); cmp /bin/bare /mnt/a/files/bin/bare.bin && echo TF\"\"3 same; echo x > /mnt/a/files/new || echo TF\"\"4 refused; tfsd ti /mnt/a @none; echo TF\"\"5 \$?; kill \$p \$q; rm ti s.md m.md'"
+seen "TF1 files/ tag/ type/ sun.md astronomy/ science/ sun/ sun.md sun bin/ md/" \
+    && ok "tfs keeps files with tags in an image, and tfsd shows it as a folder: every file, by tag (narrower tags too), by type" \
+    || bad "tfs keeps files with tags in an image, and tfsd shows it as a folder: every file, by tag (narrower tags too), by type"
+seen "TF2 moon.md sun.md" && seen "TF3 same" && seen "TF4 refused" && seen "TF5 1" \
+    && ok "tfsd shows a snapshot as the image was then, gives a 100 KB file back byte for byte, and refuses a write and an unknown snapshot" \
+    || bad "tfsd shows a snapshot as the image was then, gives a 100 KB file back byte for byte, and refuses a write and an unknown snapshot"
 type_line "dash -c 'holes; share'"
 seen "HOLES ok" \
     && ok "mmap hands out again the room munmap gave back, zeroed: 40000 rounds of 4 MiB fit in a program's 64 GiB" \

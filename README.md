@@ -2,7 +2,7 @@
 
 <img src="img/brix.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.350-blue)
+![Version](https://img.shields.io/badge/version-0.0.351-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -582,6 +582,33 @@ writes may be missing. Two such folders can be mounted at once.
 fuse2fs is GPL, so it is not in this repo. The tests take it from
 `~/.cache/slop-fuse/x` (`apt-get download fuse2fs`, then `dpkg-deb -x` it
 there) and skip their FUSE part when it is missing.
+
+## Files with tags (TFS, a first version)
+
+`tfs` keeps files with tags in one image file. Each file has one fixed path, and
+all else about it is tags. A tag comes from a short list (`tfs kin IMG sun
+astronomy` makes the tag `sun` and puts it under `astronomy`), and a view by a
+wide tag also shows the files under its narrower tags.
+
+    tfs new img                          tfs tag img /notes/sun.md sun
+    tfs put img /notes/sun.md sun.md     tfs ls img tag/astronomy
+    tfs snap img before                  tfs get img /notes/sun.md out @before
+
+A save never writes over the old bytes: it adds records to the image's end, then
+one commit record. What follows the last whole commit does not count, so a power
+cut in a save loses that save alone. Every record has a checksum (`tfs check`),
+and a named commit is a snapshot that can be read as the image was then.
+
+`tfsd img /mnt [@snapshot]` shows such an image as a folder, read only, through
+FUSE. It is an ordinary program, so it runs outside the base, behind the wall:
+
+    /mnt/files/...       every file, as the tree its paths make
+    /mnt/tag/NAME/...    the same tree with only the files under that tag
+    /mnt/type/EXT/...    the same tree with only the files of that type
+
+Limits of this version: a file is one record, nothing is ever freed, tfsd reads
+the image once at its start (a later `tfs put` shows in a new tfsd), and saves
+go through `tfs`, never through the folder.
 
 ## On a real PC
 
