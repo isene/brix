@@ -11,3 +11,5 @@ blank_key = Mod4+F12
 # the pointer's speed in percent: Brix OS hands frame the mouse's and touchpad's plain steps,
 # which move the pointer less far than the same number does on Linux
 sensitivity = 130
+# programs are told the screen runs at 120, and waiting pictures get their turn every 8 ms
+refresh = 120

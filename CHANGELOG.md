@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.350 - frame 0.1.69, told to run at 120
+
+- frame 0.1.69 has a `refresh` key: the rate programs are told the screen has, and
+  the clock tick that gives waiting pictures their turn. Brix OS sets it to 120.
+- On a scratch frame 40 pictures take 315 ms at 120 against 618 ms at 60. What it
+  costs in watts while scrolling is read on the laptop.
+
 ## 0.0.349 - ferry starts at boot
 
 - `/etc/rc` starts ferry when the files' place brings its settings, so the transfer
