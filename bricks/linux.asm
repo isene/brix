@@ -145,6 +145,15 @@ F_PKT    equ 36                 ; dd: 1 for a socket that keeps packets apart
 F_MONO   equ 36                 ; dd: 1 for a /dev/dsp its program writes mono to
 F_TCB    equ 40                 ; a TCP socket: dd its connection + 1
 F_NLG    equ 40                 ; a netlink socket: dd the groups bind asked news of
+F_WR     equ 44                 ; a file: db 1 once it was written (close tells inotify)
+IN_QS    equ 4                  ; inotify queues at once, IN_QSZ bytes each
+IN_QSZ   equ 4096
+IW_N     equ 128                ; watched folders at once, over all queues
+IW_FILE  equ 0                  ; a watch: dq its inotify's open file, 0 for a free one
+IW_WD    equ 8                  ; dd: its number, dd: the IN_ bits asked for
+IW_MASK  equ 12
+IW_PATH  equ 16                 ; 256 bytes: the folder's whole path
+IW_SIZE  equ 272
 EP_N     equ 128                ; fds one epoll set watches (fd + 1, events, data)
 EP_SETS  equ 32                 ; epoll sets at once, in lx_epool (an epoll's F_A)
 F_SIZE   equ 128
@@ -171,8 +180,9 @@ FT_PROC  equ 19                 ; a /proc file, written at each read (F_A: which
 FT_FUSED equ 20                 ; /dev/fuse: a program that serves a folder (F_A: its connection)
 FT_FUSE  equ 21                 ; a file or folder such a program serves (F_A: its node,
                                 ; F_B: the connection)
-FT_LAST  equ 21
-FT_DUP   equ 22                 ; only in the /dev list: /dev/stdin, stdout, stderr (+ 256 * the fd)
+FT_INO   equ 22                 ; inotify: a queue of what changed in watched folders (F_A)
+FT_LAST  equ 22
+FT_DUP   equ 23                 ; only in the /dev list: /dev/stdin, stdout, stderr (+ 256 * the fd)
 SD_BUF   equ 4096               ; a sound buffer: 1024 stereo 16-bit samples, 21 ms at 48 kHz
 
 ; FPSAVE / FPLOAD mem: a program's x87, SSE and AVX registers, with XSAVE when the CPU
@@ -3370,6 +3380,10 @@ lx_calls:                       ; the Linux system calls answered here
         LXSYS 77, lx_ftruncate
         LXSYS 63, lx_uname, 1
         LXSYS 169, lx_reboot
+        LXSYS 253, lx_inotify_init
+        LXSYS 254, lx_inotify_add, 2
+        LXSYS 255, lx_inotify_rm
+        LXSYS 294, lx_inotify_init1
         LXSYS 284, lx_eventfd
         LXSYS 290, lx_eventfd2
         LXSYS 283, lx_timerfd
@@ -5294,6 +5308,11 @@ lx_rmdir:                       ; rmdir(path): an empty folder goes, as unlink
 .gone:  mov byte [rax + 24], 0
         lea rsi, [lx_pbuf]
         call lx_tomb
+        lea rsi, [lx_pbuf]
+        mov edx, 0x40000200     ; inotify: IN_DELETE of a folder, and its own watches end
+        xor ecx, ecx
+        call lx_inoev
+        call lx_inself
         jmp lx_zero
 .full:  mov rax, -39            ; ENOTEMPTY
         ret
@@ -7306,10 +7325,35 @@ lx_fput:
         je fuse_fclose
         cmp eax, FT_FUSED
         je fuse_dclose
+        cmp eax, FT_INO
+        je .ino
 .r:     ret
 .ep:    mov byte [lx_epuse + rcx], 0    ; its set is free again
         ret
-.file:  mov rax, rcx            ; a file deleted while open goes now
+.ino:   mov byte [lx_inquse + rcx], 0   ; its queue is free again, and so are its watches
+        lea rdx, [lx_inw]
+        mov ecx, IW_N
+.iw:    cmp [rdx + IW_FILE], rdi
+        jne .inx
+        mov qword [rdx + IW_FILE], 0
+        dec dword [lx_inwn]
+.inx:   add rdx, IW_SIZE
+        dec ecx
+        jnz .iw
+        ret
+.file:  cmp byte [rdi + F_WR], 0        ; written and still named: IN_CLOSE_WRITE
+        je .fg
+        cmp byte [rcx + 24], 0
+        je .fg
+        push rcx
+        push rsi
+        lea rsi, [rcx + 24]
+        mov edx, 8
+        xor ecx, ecx
+        call lx_inoev
+        pop rsi
+        pop rcx
+.fg:    mov rax, rcx            ; a file deleted while open goes now
         jmp lx_gone
 .mem:   mov rax, rcx
         jmp mo_unref
@@ -8146,6 +8190,10 @@ lx_unlink:                      ; unlink(path): the name goes; open files keep t
         call lx_gone
         lea rsi, [lx_pbuf]
         call lx_tomb
+        lea rsi, [lx_pbuf]
+        mov edx, 0x200          ; inotify: IN_DELETE
+        xor ecx, ecx
+        call lx_inoev
         jmp lx_zero
 
 ; lx_gone: rax = a file's entry, which just lost its name or its last open file. Once it
@@ -8281,6 +8329,12 @@ lx_rename:                      ; rename(old, new): files only
         jz lx_enospc
         mov rcx, rax
 .name:  push rcx
+        inc dword [lx_incook]   ; inotify: IN_MOVED_FROM and IN_MOVED_TO share a number
+        lea rsi, [rcx + 24]
+        mov edx, 0x40
+        mov ecx, [lx_incook]
+        call lx_inoev
+        mov rcx, [rsp]
         lea rsi, [rcx + 24]     ; the old name went
         call lx_tomb
         pop rcx
@@ -8290,6 +8344,10 @@ lx_rename:                      ; rename(old, new): files only
         stosb
         test al, al
         jnz .c
+        lea rsi, [rcx + 24]
+        mov edx, 0x80
+        mov ecx, [lx_incook]
+        call lx_inoev
         jmp lx_zero
 .dir:   mov rax, -18            ; EXDEV: folders stay where they are
         ret
@@ -8338,8 +8396,15 @@ lx_mkent:
         xor edx, edx
         call lx_move
         test rax, rax
-        jnz .r
-        mov rax, -28            ; ENOSPC
+        jz .nsp
+        lea rsi, [rax + 24]     ; inotify: IN_CREATE, with IN_ISDIR for a folder
+        mov edx, 0x100
+        cmp dword [rax + 16], DIR
+        jne .ev
+        or edx, 0x40000000
+.ev:    xor ecx, ecx
+        jmp lx_inoev             ; it keeps rax
+.nsp:   mov rax, -28            ; ENOSPC
 .r:     ret
 .no:    xor eax, eax
         ret
@@ -8533,6 +8598,7 @@ lx_hole:
 lx_fwrite:                      ; a file: rax = it, rsi = buf, rdx = n
         push rbx
         mov rbx, rax
+        mov byte [rax + F_WR], 1
         mov rcx, [rax + F_A]
         cmp dword [rcx + 16], DIR
         je .dir
@@ -9406,7 +9472,7 @@ lx_read:                        ; read(fd, buf, n)
 lx_rtab: dq lx_ebadf, lx_ttyread, lx_fread, lx_piperead, lx_ebadf, lx_sockread
         dq lx_einval, lx_ptmread, lx_ptsread, lx_zero, lx_kbdread, lx_zero, lx_sigread, lx_einval
         dq lx_evread, lx_einval, lx_randread, lx_timread, lx_einval, lx_procread
-        dq lx_fusedread, lx_fuseread
+        dq lx_fusedread, lx_fuseread, lx_inread
 
 lx_write:                       ; write(fd, buf, n)
         xor r8d, r8d
@@ -9419,7 +9485,7 @@ lx_write:                       ; write(fd, buf, n)
 lx_wtab: dq lx_ebadf, lx_ttywrite, lx_fwrite, lx_ebadf, lx_pipewrite, lx_sockwrite
         dq lx_einval, lx_ptywrite, lx_ptywrite, lx_einval, lx_count, lx_count, lx_einval, lx_einval
         dq lx_evwrite, lx_einval, lx_count, lx_einval, lx_dspwrite, lx_procwrite
-        dq lx_fusedwrite, lx_fusewrite
+        dq lx_fusedwrite, lx_fusewrite, lx_einval
 lx_count:
         mov rax, rdx
         ret
@@ -9930,6 +9996,386 @@ lx_passdrop:
         jb .f
         pop r12
         pop rbx
+        ret
+
+; ---- inotify: a program hears what changes in the folders it watches ----
+; A watch is a folder's whole path. The brick's own files only: a FUSE program's
+; folder is not watched. With no watch at all each hook costs one compare.
+
+lx_inotify_init:                ; inotify_init()
+        xor edi, edi
+lx_inotify_init1:               ; inotify_init1(flags): IN_NONBLOCK and IN_CLOEXEC are the O_ ones
+        mov esi, edi
+        xor ecx, ecx
+.f:     cmp byte [lx_inquse + rcx], 0
+        je .got
+        inc ecx
+        cmp ecx, IN_QS
+        jb .f
+        mov rax, -24            ; EMFILE
+        ret
+.got:   mov eax, FT_INO
+        call lx_fnew            ; it keeps rcx
+        test rax, rax
+        jz lx_enfile
+        mov byte [lx_inquse + rcx], 1
+        mov byte [lx_inqov + rcx], 0
+        mov dword [lx_inqn + rcx * 4], 0
+        mov [rax + F_A], rcx
+        jmp lx_install
+
+lx_inotify_add:                 ; inotify_add_watch(fd, path, mask): eax = the watch's number
+        push rbx
+        push r12
+        push r13
+        mov r13d, edx
+        push rsi
+        call lx_fd
+        pop rdi
+        test rax, rax
+        jz .ebadf
+        cmp dword [rax + F_TYPE], FT_INO
+        jne .einval
+        mov r12, rax
+        call lx_findf           ; lx_pbuf: the whole path
+        test rax, rax
+        jz .enoent
+        cmp rax, lx_fent
+        je .eperm               ; a FUSE program's
+        lea rbx, [lx_inw]
+        mov ecx, IW_N
+        xor edx, edx            ; rdx: the first free watch
+.f:     cmp qword [rbx + IW_FILE], 0
+        jne .used
+        test rdx, rdx
+        cmovz rdx, rbx
+        jmp .next
+.used:  cmp [rbx + IW_FILE], r12
+        jne .next
+        lea rsi, [lx_pbuf]      ; watched already by this inotify: only the mask changes
+        lea rdi, [rbx + IW_PATH]
+.c:     mov al, [rsi]
+        cmp al, [rdi]
+        jne .next
+        inc rsi
+        inc rdi
+        test al, al
+        jnz .c
+        jmp .set
+.next:  add rbx, IW_SIZE
+        dec ecx
+        jnz .f
+        test rdx, rdx
+        jz .enospc
+        mov rbx, rdx
+        mov [rbx + IW_FILE], r12
+        inc dword [lx_inwd]
+        mov eax, [lx_inwd]
+        mov [rbx + IW_WD], eax
+        inc dword [lx_inwn]
+        lea rsi, [lx_pbuf]
+        lea rdi, [rbx + IW_PATH]
+.p:     lodsb
+        stosb
+        test al, al
+        jnz .p
+.set:   mov [rbx + IW_MASK], r13d
+        mov eax, [rbx + IW_WD]
+.r:     pop r13
+        pop r12
+        pop rbx
+        ret
+.ebadf: mov rax, -9
+        jmp .r
+.einval: mov rax, -22
+        jmp .r
+.enoent: mov rax, -2
+        jmp .r
+.eperm: mov rax, -1
+        jmp .r
+.enospc: mov rax, -28
+        jmp .r
+
+lx_inotify_rm:                  ; inotify_rm_watch(fd, wd)
+        push rsi
+        call lx_fd
+        pop rsi
+        test rax, rax
+        jz lx_ebadf
+        cmp dword [rax + F_TYPE], FT_INO
+        jne lx_einval
+        lea rdx, [lx_inw]
+        mov ecx, IW_N
+.f:     cmp [rdx + IW_FILE], rax
+        jne .n
+        cmp [rdx + IW_WD], esi
+        je .got
+.n:     add rdx, IW_SIZE
+        dec ecx
+        jnz .f
+        jmp lx_einval
+.got:   call lx_inign
+        jmp lx_zero
+
+; lx_inign: rdx = a watch that ends. Its inotify reads IN_IGNORED, and the watch is free.
+; Keeps every register.
+lx_inign:
+        push rax
+        push rcx
+        push rsi
+        mov eax, 0x8000
+        xor ecx, ecx
+        xor esi, esi
+        call lx_inpush
+        mov qword [rdx + IW_FILE], 0
+        dec dword [lx_inwn]
+        pop rsi
+        pop rcx
+        pop rax
+        ret
+
+; lx_inpush: rdx = a watch, eax = what happened (IN_ bits), ecx = a rename's number,
+; rsi = the name in the watched folder, or 0 for none. The event joins the queue of the
+; watch's inotify, and whoever polls or reads looks again. A full queue gets one
+; IN_Q_OVERFLOW and drops the rest until it was read empty. Keeps every register.
+lx_inpush:
+        push rax
+        push rbx
+        push rcx
+        push rdx
+        push rsi
+        push rdi
+        push r8
+        push r9
+        push r10
+        push r11
+        mov r8d, eax
+        mov r9d, ecx
+        mov r10, rdx
+        xor ecx, ecx            ; ecx: the name's room, with its 0, a multiple of 16
+        test rsi, rsi
+        jz .len
+.l:     cmp byte [rsi + rcx], 0
+        je .le
+        inc ecx
+        jmp .l
+.le:    add ecx, 16
+        and ecx, -16
+.len:   mov rbx, [r10 + IW_FILE]
+        mov edx, [rbx + F_A]    ; edx: which queue
+        mov edi, edx
+        imul edi, edi, IN_QSZ
+        lea rax, [lx_inq]
+        add rdi, rax
+        mov eax, [lx_inqn + rdx * 4]
+        add rdi, rax            ; rdi: where the event goes
+        lea r11d, [rax + rcx + 32]      ; with room left for an overflow's 16 bytes
+        cmp r11d, IN_QSZ
+        ja .over
+        mov r11d, [r10 + IW_WD]
+        mov [rdi], r11d
+        mov [rdi + 4], r8d
+        mov [rdi + 8], r9d
+        mov [rdi + 12], ecx
+        lea eax, [rax + rcx + 16]
+        mov [lx_inqn + rdx * 4], eax
+        add rdi, 16
+        test ecx, ecx
+        jz .wake
+        push rdi
+        xor eax, eax
+        rep stosb               ; zeros, then the name over them
+        pop rdi
+.n:     lodsb
+        test al, al
+        jz .wake
+        stosb
+        jmp .n
+.over:  cmp byte [lx_inqov + rdx], 0
+        jne .out
+        mov byte [lx_inqov + rdx], 1
+        mov dword [rdi], -1
+        mov dword [rdi + 4], 0x4000     ; IN_Q_OVERFLOW
+        mov qword [rdi + 8], 0
+        add dword [lx_inqn + rdx * 4], 16
+.wake:  sub rbx, lx_ofiles      ; for EPOLLET this is news
+        shr ebx, 7
+        and byte [lx_fseen + rbx * 2], ~0x41 & 0xFF
+        mov eax, 61
+        call lx_wakek
+.out:   pop r11
+        pop r10
+        pop r9
+        pop r8
+        pop rdi
+        pop rsi
+        pop rdx
+        pop rcx
+        pop rbx
+        pop rax
+        ret
+
+; lx_inoev: rsi = the whole path of what changed, edx = what happened (one IN_ bit,
+; with IN_ISDIR for a folder), ecx = a rename's number. Every watch on the folder that
+; holds it, and that asked for this, gets the event. Keeps every register.
+lx_inoev:
+        cmp dword [lx_inwn], 0
+        je .q
+        push rax
+        push rbx
+        push rcx
+        push rdx
+        push rdi
+        push r8
+        push r9
+        push r10
+        push r11
+        mov r10d, ecx
+        mov r11d, edx
+        mov rdi, rsi
+        xor r8d, r8d            ; r8: the last / in the path
+.s:     mov al, [rdi]
+        test al, al
+        jz .se
+        cmp al, '/'
+        jne .sn
+        mov r8, rdi
+.sn:    inc rdi
+        jmp .s
+.se:    test r8, r8
+        jz .out
+        mov r9, r8
+        sub r9, rsi             ; r9: the folder's length, 0 for /
+        lea rbx, [lx_inw]
+        mov edi, IW_N
+.w:     cmp qword [rbx + IW_FILE], 0
+        je .wn
+        mov eax, r11d
+        and eax, 0xFFF
+        test [rbx + IW_MASK], eax
+        jz .wn
+        test r9, r9
+        jnz .cmp
+        cmp word [rbx + IW_PATH], "/"
+        jne .wn
+        jmp .hit
+.cmp:   xor eax, eax
+.cc:    cmp rax, r9
+        je .ce
+        mov cl, [rsi + rax]
+        cmp cl, [rbx + IW_PATH + rax]
+        jne .wn
+        inc rax
+        jmp .cc
+.ce:    cmp byte [rbx + IW_PATH + rax], 0
+        jne .wn
+.hit:   push rsi
+        lea rsi, [r8 + 1]
+        mov rdx, rbx
+        mov eax, r11d
+        mov ecx, r10d
+        call lx_inpush
+        pop rsi
+.wn:    add rbx, IW_SIZE
+        dec edi
+        jnz .w
+.out:   pop r11
+        pop r10
+        pop r9
+        pop r8
+        pop rdi
+        pop rdx
+        pop rcx
+        pop rbx
+        pop rax
+.q:     ret
+
+; lx_inself: rsi = the whole path of a folder that went. Each watch on it reads
+; IN_DELETE_SELF when it asked for that, then IN_IGNORED, and ends. Keeps every register.
+lx_inself:
+        cmp dword [lx_inwn], 0
+        je .q
+        push rax
+        push rcx
+        push rdx
+        push rdi
+        lea rdx, [lx_inw]
+        mov edi, IW_N
+.w:     cmp qword [rdx + IW_FILE], 0
+        je .wn
+        xor eax, eax
+.c:     mov cl, [rsi + rax]
+        cmp cl, [rdx + IW_PATH + rax]
+        jne .wn
+        inc rax
+        test cl, cl
+        jnz .c
+        test dword [rdx + IW_MASK], 0x400
+        jz .ig
+        push rsi
+        mov eax, 0x400
+        xor ecx, ecx
+        xor esi, esi
+        call lx_inpush
+        pop rsi
+.ig:    call lx_inign
+.wn:    add rdx, IW_SIZE
+        dec edi
+        jnz .w
+        pop rdi
+        pop rdx
+        pop rcx
+        pop rax
+.q:     ret
+
+lx_inread:                      ; read: rax = the inotify, rsi = buf, rdx = n. Whole events only
+        mov ecx, [rax + F_A]
+.again: mov r8d, [lx_inqn + rcx * 4]
+        test r8d, r8d
+        jnz .got
+        test dword [rax + F_FLAGS], 0x800
+        jnz lx_eagain
+        push rax
+        push rcx
+        push rsi
+        push rdx
+        mov eax, 61             ; lx_inpush wakes this channel
+        call lx_sleepch
+        pop rdx
+        pop rsi
+        pop rcx
+        pop rax
+        jmp .again
+.got:   mov r9d, ecx
+        imul r9d, r9d, IN_QSZ
+        lea r10, [lx_inq]
+        add r9, r10             ; r9: the queue
+        xor r10d, r10d          ; r10: the bytes of the events that fit
+.ev:    cmp r10d, r8d
+        jae .cp
+        mov r11d, [r9 + r10 + 12]
+        lea r11d, [r11 + r10 + 16]
+        cmp r11, rdx
+        ja .cp
+        mov r10d, r11d
+        jmp .ev
+.cp:    test r10d, r10d
+        jz lx_einval            ; not one fits
+        push rcx
+        mov rdi, rsi
+        mov rsi, r9
+        mov ecx, r10d
+        rep movsb
+        mov rdi, r9             ; what is left moves to the front
+        mov ecx, r8d
+        sub ecx, r10d
+        rep movsb
+        pop rcx
+        sub r8d, r10d
+        mov [lx_inqn + rcx * 4], r8d
+        jnz .k
+        mov byte [lx_inqov + rcx], 0
+.k:     mov eax, r10d
         ret
 
 ; ---- eventfd and shared memory ----
@@ -18704,7 +19150,12 @@ lx_ready:
 .ch:    lea rdx, [lx_ptab]
         jmp [rdx + rcx * 8]
 lx_ptab: dq .none, .tty, .both, .pr, .pw, .sock, .lsn, .ptm, .pts, .drm, .kbd, .both, .sig, .none
-        dq .ev, .both, .both, .tim, .dsp, .proc, .fused, .both
+        dq .ev, .both, .both, .tim, .dsp, .proc, .fused, .both, .ino
+.ino:   mov ecx, [rax + F_A]    ; POLLIN while an event waits
+        xor eax, eax
+        cmp dword [lx_inqn + rcx * 4], 0
+        setne al
+        ret
 .fused: mov rcx, [rax + F_A]    ; POLLIN while a question or a close waits to be read
         mov eax, 4
         cmp dword [rcx + FC_REQN], 0
@@ -20826,6 +21277,7 @@ lx_uname_f:
         LXF EXE, "/bin/slots", "build/slots"    ; a test of how many programs run at once
         LXF EXE, "/bin/poll", "build/poll"      ; a test of poll on a /proc file
         LXF EXE, "/bin/excl", "build/excl"      ; a test of open with O_EXCL
+        LXF EXE, "/bin/inot", "build/inot"      ; a test of inotify
         LXF EXE, "/bin/holes", "build/holes"    ; a test of mmap after munmap (ho_add)
         LXF EXE, "/bin/utime", "build/utime"    ; a test of setting a file's times
         LXF EXE, "/bin/alarm", "build/alarm"    ; a test of alarm and setitimer
@@ -21230,6 +21682,14 @@ lx_cline:       resb LN_SIZE    ; the console's line being typed
 lx_plines:      resb LX_PTYS * LN_SIZE  ; each terminal's
 lx_termios:     resb 36
 lx_pbuf:        resb 256        ; a whole path, made by lx_find
+lx_inq:         resb IN_QS * IN_QSZ     ; inotify: each queue's events, as programs read them
+lx_inqn:        resd IN_QS      ; the bytes in each
+lx_inquse:      resb IN_QS      ; 1 while an inotify has it
+lx_inqov:       resb IN_QS      ; 1 once it overflowed, until it was read empty
+lx_inw:         resb IW_N * IW_SIZE     ; the watches
+lx_inwn:        resd 1          ; how many are in use: 0 and the hooks do nothing
+lx_inwd:        resd 1          ; the newest watch's number
+lx_incook:      resd 1          ; the newest rename's number
 lx_slash:       resb 1          ; lx_find's path ended in /
 lx_notdir:      resb 1          ; and named a file, which it then did not find
 lx_toolong:     resb 1          ; lx_find's path was over 255 bytes

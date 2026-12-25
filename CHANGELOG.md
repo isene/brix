@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.348 - inotify
+
+- The linux brick answers inotify: `inotify_init`, `inotify_init1`, `inotify_add_watch`
+  and `inotify_rm_watch`. A program that watches a folder reads a new file, a write's
+  close, a rename, a delete, a folder made or removed, and the watched folder's own end.
+  ferry 0.3.0 needs it: on 0.0.347 it ended at once with "Function not implemented".
+- Limits: 4 inotify queues of 4 KiB, 128 watched folders, the brick's own files only
+  (a FUSE program's folder is not watched). A full queue says IN_Q_OVERFLOW once.
+- Test: `inot` (test/inot.asm) makes each change and reads each event; the same file
+  gives the same answer on Linux.
+- Cost at rest: none. With no watch, each create, close, delete and rename costs one
+  compare more.
+
 ## 0.0.347 - ferry 0.3.0
 
 - `/bin/ferry` is ferry 0.3.0. Since ferry 0.2.0 each folder has its own key, so the

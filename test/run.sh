@@ -5,7 +5,7 @@ set -u
 cd "$(dirname "$0")/.."
 V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # Brix OS's version, as uname -r says it
 nasm -f bin brix.asm -o brix.efi || exit 1
-make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
+make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/inot build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
 OVMF=/usr/share/OVMF
 T=$(mktemp -d /tmp/slopos-test.XXXX)
 nasm -f bin -dTEST brix.asm -o "$T/test.efi" || exit 1
@@ -657,6 +657,10 @@ type_line "dash -c 'f=\$(mktemp); [ -f \$f ] && echo MT\"\"OK; d=\$(mktemp -d); 
 [ $e = 0 ] && seen "MTOK" && seen "MDOK" && seen "MA/tmp/a." \
     && ok "open with O_EXCL refuses a file that is there, readlink names an open file, utimensat finds it, and mktemp makes new files and folders" \
     || bad "open with O_EXCL refuses a file that is there, readlink names an open file, utimensat finds it, and mktemp makes new files and folders"
+type_line "inot"
+seen "INOT A C W M P D K R S" \
+    && ok "inotify tells a watcher of a new file, a write's close, a rename, a delete, a folder made and removed, and the watched folder's own end" \
+    || bad "inotify tells a watcher of a new file, a write's close, a rename, a delete, a folder made and removed, and the watched folder's own end"
 type_line "dash -c 'holes; share'"
 seen "HOLES ok" \
     && ok "mmap hands out again the room munmap gave back, zeroed: 40000 rounds of 4 MiB fit in a program's 64 GiB" \
