@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.347 - ferry 0.3.0
+
+- `/bin/ferry` is ferry 0.3.0. Since ferry 0.2.0 each folder has its own key, so the
+  0.1.0 in 0.0.346 could not read what a newer ferry sent.
+- Test: the start check looks for the new version.
+- Cost at rest: none while it does not run.
+
 ## 0.0.346 - ferry, the Fe2O3 file sync, is in /bin
 
 - `/bin/ferry` is ferry 0.1.0, built static. It keeps folders the same on several

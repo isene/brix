@@ -590,7 +590,7 @@ has "Enter join" && ok "roam, the Fe2O3 wifi picker, draws its list with no Netw
 printf 'q' >&3
 sleep 1     # roam must be gone, or it eats the first key of the next line
 type_line "dash -c 'ferry --version; echo FY\"\"A \$?; HOME=/tmp ferry status; echo FY\"\"B \$?'"
-has "ferry 0.1" && seen "FYA 0" && seen "FYB 1" \
+has "ferry 0.3" && seen "FYA 0" && seen "FYB 1" \
     && ok "ferry, the Fe2O3 file sync, starts: it says its version, and status with no settings ends with an error" \
     || bad "ferry, the Fe2O3 file sync, starts: it says its version, and status with no settings ends with an error"
 type_line "dash -c 'wifi; echo WF\$?; cat /dev/wifi; echo WG\$?'"
