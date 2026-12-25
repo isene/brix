@@ -14,7 +14,7 @@ screen_hears equ bit(START) | bit(TEXT) | bit(CLEAR) | bit(PICTURE) | bit(POINTE
 %else
 screen_hears equ bit(START) | bit(TEXT) | bit(CLEAR) | bit(PICTURE) | bit(POINTER) | bit(TICK)
 %endif
-screen_sends equ bit(SIZE)
+screen_sends equ bit(SIZE) | bit(TEXT)     ; TEXT: its one log line, on a panel that missed a picture
 screen_lines equ 0
 screen:
 %ifdef TEST

@@ -309,7 +309,9 @@ k=/etc/ssh/ssh_host_ed25519_key
 [ -f $k ] || ssh-keygen -t ed25519 -N '' -f $k -q
 /usr/sbin/sshd -D -e > /tmp/sshd.log 2>&1 &
 # ferry carries the transfer folder, when the place brings its settings. It sleeps in
-# one poll() and tries the relay again by itself while there is no network.
+# one poll() and tries the relay again by itself while there is no network. Its two
+# folders are made first: ferry ends when one of them is missing.
+mkdir -p /home/brix/.transfer /home/brix/.fleet/relay
 [ -f /home/brix/.ferry/config ] && HOME=/home/brix /bin/ferry > /tmp/ferry.log 2>&1 &
 EOF
     while IFS= read -r l; do    # old RSA keys stay out

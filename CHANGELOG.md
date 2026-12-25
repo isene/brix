@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.353 - ferry's folders are made at boot
+
+- `/etc/rc` makes `~/.transfer` and `~/.fleet/relay` before it starts ferry. On
+  0.0.352 the relay folder was missing, so ferry ended at boot and nothing synced.
+- The screen brick may send its one log line. The base refused it ("screen may
+  not send a message of type 2"), so a panel that missed a picture went unlogged.
+
 ## 0.0.352 - tfsd takes saves through its folder
 
 - Under `files/` a program can make, write, cut, rename and remove files, and
