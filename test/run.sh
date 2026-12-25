@@ -589,6 +589,13 @@ has "Enter join" && ok "roam, the Fe2O3 wifi picker, draws its list with no Netw
     || bad "roam, the Fe2O3 wifi picker, draws its list with no NetworkManager"
 printf 'q' >&3
 sleep 1     # roam must be gone, or it eats the first key of the next line
+type_line "dash -c 'set -- /bin/* /bin/*; [ \$# -gt 200 ] && [ \$(stat -c \"%n\\t%n\\t%n\\t%n\" /bin/* /bin/* | wc -l) = \$# ] && echo SL\"\"1 whole; stat -c %F /proc/\$\$; stat -c %F /proc/9999 || echo SL\"\"2 gone; grep -c btime /proc/stat'"
+seen "SL1 whole" \
+    && ok "stat with more than 4096 bytes of output prints every line and ends (ls -la of a big folder never ended)" \
+    || bad "stat with more than 4096 bytes of output prints every line and ends (ls -la of a big folder never ended)"
+seen "directory" && seen "SL2 gone" && seen "1" \
+    && ok "/proc/PID is a folder while that program runs and is not there after, and /proc/stat has the boot time" \
+    || bad "/proc/PID is a folder while that program runs and is not there after, and /proc/stat has the boot time"
 type_line "dash -c 'ferry --version; echo FY\"\"A \$?; HOME=/tmp ferry status; echo FY\"\"B \$?'"
 has "ferry 0.3" && seen "FYA 0" && seen "FYB 1" \
     && ok "ferry, the Fe2O3 file sync, starts: it says its version, and status with no settings ends with an error" \

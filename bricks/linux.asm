@@ -14249,7 +14249,17 @@ lx_presolv:                     ; /etc/resolv.conf: the name server DHCP gave
 ; for that kind of file, with lx_pppid = N, or 0. Changes rcx rdx rsi rdi.
 lx_ppfind:
         call lx_ppnum
-        jne .no
+        je .sub
+        cmp byte [rsi], 0       ; /proc/N alone: a folder while program N is there
+        jne .no                 ; (fleet asks whether a session's program still runs)
+        test edi, edi
+        jz .no
+        call lx_proc
+        test rax, rax
+        jz .r
+        lea rax, [lx_pself]
+        ret
+.sub:
         cmp dword [rsi], "task" ; task/T/children, T any number
         jne .nt
         cmp byte [rsi + 4], '/'
@@ -14518,6 +14528,16 @@ lx_pstat:                       ; /proc/stat: where the timer found the CPU, in 
         call .line
         mov eax, "cpu0"
         stosd
+        call .line
+        mov eax, "btim"         ; when the system started, in seconds since 1970
+        stosd
+        mov ax, "e "
+        stosw
+        mov eax, [lx_epoch]
+        call lx_dec
+        mov al, 10
+        stosb
+        ret
 .line:  mov al, ' '
         stosb
         mov eax, r10d
@@ -21365,6 +21385,7 @@ lx_greet_f: LXF EXE, "/bin/brix-greet", "build/brix-greet"
         LXF DIR, "/dev/pts"
         LXF DIR, "/dev/shm"             ; pictures a program hands glass by name
         LXF DIR, "/proc"                ; glibc finds the main thread's stack here
+lx_pself:
         LXF DIR, "/proc/self"
         LXTXT "/proc/self/maps", {"ffe000000-1000000000 rw-p 00000000 00:00 0 [stack]", 10}
         LXF DIR, "/proc/sys"            ; Bun's compiled code asks where a program may map:

@@ -280,14 +280,16 @@ putc:   mov edx, [outn]                 ; one byte into the output buffer
         call flush
 .r:     ret
 
-flush:  mov edx, [outn]
+flush:  mov edx, [outn]                 ; rsi is kept: format calls putc with its place in rsi
         test edx, edx
         jz .r
+        push rsi
         mov eax, 1
         mov edi, 1
         lea rsi, [out]
         syscall
         mov dword [outn], 0
+        pop rsi
 .r:     ret
 
 err:    xor edx, edx                    ; the text at rsi to stderr

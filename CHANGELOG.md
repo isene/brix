@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.354 - an endless stat, and /proc/PID as a folder
+
+- `stat` lost its place in the format when its 4096 byte buffer was written
+  out, and then ran for ever. `ls -la` of a folder with many files never ended,
+  and a broken-off `ls` left a `stat` behind that drew about 1 W.
+- `/proc/PID` is a folder while that program runs. fleet asks for it to see
+  whether a session's program is alive, and showed every session as off.
+- `/proc/stat` has a `btime` line: when the system started.
+
 ## 0.0.353 - ferry's folders are made at boot
 
 - `/etc/rc` makes `~/.transfer` and `~/.fleet/relay` before it starts ferry. On
