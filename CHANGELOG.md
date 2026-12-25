@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.358
+
+- frame 0.1.70: programs are told the panel's real size in mm, the one the card's
+  connector gives (300 x 190 here), where frame said 508 x 286 for every screen.
+- Why: WebKit finds its screen on the card by that size. With two sizes it found
+  none, and gaze drew on its own 60 Hz timer although 0.0.357 answers the wait.
+- Idle cost: none. The size is read once, when frame takes the screen.
+
 ## 0.0.357 - a "next picture" wait for WebKit
 
 - `/dev/dri/card0` answers WAIT_VBLANK: a program sleeps until the screen's next
