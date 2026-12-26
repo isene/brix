@@ -125,11 +125,12 @@ e14: db "WEBKIT_DISABLE_COMPOSITING_MODE=1", 0   ; WebKit paints straight to the
 e15: db "INTEL_DEBUG=noccs,nofc", 0   ; Mesa: no packed colour pictures, no quick clears (the chip hangs on them here)
 e16: db "GSK_RENDERER=gl", 0     ; with the chip: GTK and WebKit draw through Mesa's iris
 e17: db "MESA_LOADER_DRIVER_OVERRIDE=iris", 0
+e18: db "GAZE_FULL_RATE=1", 0    ; gaze: a page draws at the screen's rate, 120 a second, not near 60
 align 8
 argv_frame: dq a_frame, a_display, 0
 argv_tile:  dq a_tile, 0
 envp:       dq e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, 0
-envp_chip:  dq e0, e1, e2, e3, e4, e5, e16, e7, e8, e9, e10, e11, e13, e15, e17, 0
+envp_chip:  dq e0, e1, e2, e3, e4, e5, e16, e7, e8, e9, e10, e11, e13, e15, e17, e18, 0
 ignore:     dq 1, 0, 0, 0                   ; SIG_IGN, no flags, no mask
 
 section .bss

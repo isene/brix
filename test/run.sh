@@ -511,6 +511,9 @@ grep -aq 'PATH=/bin:/usr/bin:/home/brix/bin' build/greet-session && grep -aq 'PA
 grep -aq 'WEBKIT_DISABLE_COMPOSITING_MODE=1' build/greet-session && grep -aq 'WEBKIT_DISABLE_COMPOSITING_MODE=1' "$T/desk.efi" \
     && ok "WebKit paints a page straight to its window, with no GL on one core, so it draws fast" \
     || bad "WebKit paints a page straight to its window, with no GL on one core, so it draws fast"
+grep -aq 'GAZE_FULL_RATE=1' build/greet-session && grep -aq 'GAZE_FULL_RATE=1' "$T/desk.efi" \
+    && ok "with the chip, gaze is told to draw pages at the screen's rate" \
+    || bad "with the chip, gaze is told to draw pages at the screen's rate"
 grep -aq 'INTEL_DEBUG=noccs,nofc' build/greet-session && grep -aq 'INTEL_DEBUG=noccs,nofc' "$T/desk.efi" \
     && ok "Mesa uses no packed colour pictures and no quick clears, on which the chip stands still" \
     || bad "Mesa uses no packed colour pictures and no quick clears, on which the chip stands still"
@@ -967,6 +970,15 @@ a, b = map(float, sys.argv[1:3])
 sys.exit(not (0.15 < b - a < 0.6))' ${np#NP } 2>/dev/null \
     && ok "a hundred sleeps of 2 ms take about 0.2 s, not a second (${np#NP }: uptime before and after)" \
     || bad "a hundred sleeps of 2 ms take about 0.2 s, not a second (${np:-nothing}: uptime before and after)"
+# The same while another program keeps the CPU busy: the nap does not wait for the 10 ms tick.
+type_line "dash -c 'yes > /dev/null & p=\$!; read a x < /proc/uptime; naps x; read b x < /proc/uptime; kill -9 \$p; echo N\"\"B \$a \$b end'"
+seen_re "NB [0-9.]+ [0-9.]+ end"
+nb=$(lines | grep -a '^NB ' | tail -1)
+python3 -c 'import sys
+a, b = map(float, sys.argv[1:3])
+sys.exit(not (0.15 < b - a < 0.6))' ${nb#NB } 2>/dev/null \
+    && ok "a hundred sleeps of 2 ms take about 0.2 s also while another program runs (${nb#NB }: uptime before and after)" \
+    || bad "a hundred sleeps of 2 ms take about 0.2 s also while another program runs (${nb:-nothing}: uptime before and after)"
 type_line "dash -c 'while read a b c; do echo I\"\"N \$a \$b \$c; done < /proc/interrupts'"
 seen_re "IN 0: [0-9]+ timer" && seen_re "IN 1: [0-9]+ keyboard" \
     && ok "/proc/interrupts counts each interrupt line and names its brick" \

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.364
+
+- Short sleeps end on time also while another program runs. Before, the timer woke
+  sleepers only every 10 ms as long as any program kept the CPU busy. A browser that
+  times its pictures with an 8 ms sleep then drew 100 a second on a 120 Hz screen.
+  A tick of CPU time is still 10 ms: the shorter wake-ups count none.
+- gaze 0.3.77 draws pages at the screen's rate (`GAZE_FULL_RATE=1`, set by the
+  session when the graphics chip draws). WebKit held pages near 60 a second.
+
 ## 0.0.363
 
 - 120 pictures a second for gaze: frame 0.1.73 with `frame_sync = 1` in its settings.

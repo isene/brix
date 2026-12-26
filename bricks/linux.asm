@@ -396,6 +396,13 @@ lx_fresh:
 ; longest period. A stopped program needs none. A wait under 10 ms ends with SOON: a
 ; program that sleeps 2 ms wakes after 2 ms, where the TICKs alone made it 10.
 lx_tneed:
+        call lx_tdue
+        cmp eax, 10
+        jb tick_want
+        jmp tick_own
+; lx_tdue: eax = the ms until the first sleeper, save or alarm is due: 1 when one is due
+; already, 10000 at most. Changes rcx.
+lx_tdue:
         push rdx
         push r8
         push r9
@@ -425,9 +432,7 @@ lx_tneed:
         pop r9
         pop r8
         pop rdx
-        cmp eax, 10
-        jb tick_want
-        jmp tick_own
+        ret
 .min:   test r9, r9             ; 0: not set
         jz .m
         cmp r9, r8
@@ -1510,6 +1515,11 @@ lx_kick:                        ; if a program can run, run them again after the
 .go:    mov byte [lx_rpend], 1
         mov eax, 10             ; a program runs: the timer ticks every 10 ms
         call tick_own
+        call lx_tdue            ; and sooner when a sleeper is due before that: its 8 ms
+        cmp eax, 10             ; nap took 10 while another program ran, so a browser
+        jae .g1                 ; that draws on such a nap made 100 pictures a second,
+        call tick_want          ; not 120
+.g1:
         mov edi, RESUME
         xor esi, esi
         jmp send
@@ -1665,9 +1675,19 @@ lx_preempt:
         jz .r
         mov rax, [rdi + P_PD]   ; the tick goes to the program that owns the memory
         call lx_pdowner
-        test byte [rsp + 104], 3        ; the CPU's frame: broke into ring 3, a program?
+        call tick_gone          ; a tick of CPU time is 10 ms: an interrupt that ends a
+        add rax, [lx_tlast]     ; shorter wait (SOON) counts none, or top showed 103%
+        xor esi, esi            ; esi = 1: count this one
+        mov rdx, rax
+        sub rdx, [lx_utl]
+        js .t1                  ; the clock's two halves were out of step: start anew
+        cmp rdx, 10
+        jb .t0
+        inc esi
+.t1:    mov [lx_utl], rax
+.t0:    test byte [rsp + 104], 3        ; the CPU's frame: broke into ring 3, a program?
         jz .sys
-        inc qword [rcx + P_UT]
+        add [rcx + P_UT], rsi
         or dword [rdi + P_FLAGS], LX_CUT
         inc dword [rdi + P_CUTS]
         mov rdi, [rdi + P_KTOP]
@@ -1681,7 +1701,7 @@ lx_preempt:
         mov byte [lx_cut], 1    ; lx_run stops its round here
         call lx_yield
 .r:     ret
-.sys:   inc qword [rcx + P_ST]
+.sys:   add [rcx + P_ST], rsi
         ret
 
 ; ---- A second core ---------------------------------------------------------------
@@ -22038,6 +22058,7 @@ lx_mx:          resd 1
 lx_rpend:       resb 1          ; a RESUME is on its way
 lx_inev:        resb 1          ; an input event came since the last round
 lx_cut:         resb 1          ; a program ran through a tick in this round
+lx_utl:         resq 1          ; lx_preempt: the time (ms) of the last tick of CPU time counted
 lx_cores:       resb 1          ; /dev/cores: 1 = a second core may run programs
 lx_epp:         resd 1          ; the energy setting + 1, 0 while it is as each core started
 lx_eppman:      resb 1          ; 1: "eN" to /dev/cores set it, and lx_dimchk leaves it
