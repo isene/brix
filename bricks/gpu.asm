@@ -465,6 +465,7 @@ gp_ok:  mov rax, [gp_regs]      ; on loan: how fast the chip ran, in steps of 16
         jbe .say
         mov [gp_fmax], eax
 .say:   mov rdx, [gp_cur]
+        mov [gp_prev], rdx      ; on loan: the batch before one that does not end
         xor esi, esi
         call gp_say
         jmp gp_next
@@ -491,6 +492,12 @@ gp_say: mov edi, GPUDONE
 gp_submit:
         push rbx
         push r12
+        rdtsc                   ; on loan, for a batch that does not end (0.0.368 had one):
+        shl rdx, 32             ; how long the engine stood idle before it, and whether
+        or rax, rdx             ; the chip had to be woken
+        sub rax, [gp_etsc]
+        mov [gp_gap], rax
+        mov byte [gp_woke], 0
         ; The last batch's engine gets GP_SETTLE to save the rest of its context before
         ; this one may change those pages. The wait counts from that batch's end, so it
         ; has mostly passed by now: the brick held the only core for it after every
@@ -520,6 +527,7 @@ gp_submit:
         pop rbx
         jmp gp_fail
 .up:    mov byte [gp_awake], 1
+        mov byte [gp_woke], 1
 .awake: mov eax, [gp_fask]      ; a speed was asked for (/dev/gpu, "s135"): ask the chip,
         test eax, eax           ; within what it says it can do (lowest in bits 24:16,
         jz .nosp                ; highest in bits 8:0). With none asked it runs at 200 MHz
@@ -565,7 +573,10 @@ gp_submit:
         cmp byte [gp_cur + 1], 0        ; the render engine's
         je .eng
         mov r13d, GP_BCS - GP_RCS
-.eng:   cmp byte [gp_cur + 2], 0
+.eng:   movzx eax, byte [gp_cur]
+        btr [gp_stale], eax     ; its engine was reset in the middle of a batch: its
+        jc .new                 ; saved state is no good, so it starts as a new queue
+        cmp byte [gp_cur + 2], 0
         jne .new
         ; A queue that ran before: the chip saved all its state in these pages when the
         ; batch ended, and loads it again now. A program counts on that: it sets its
@@ -757,11 +768,100 @@ gp_xtick:
         lea rsi, [gp_line]
         mov edx, 32
         call print
+        lea rdi, [gp_line + 5]  ; on loan: the batch that ended before it (queue and
+        mov eax, [gp_prev]      ; engine, its number), the microseconds the engine
+        call gp_hex             ; stood idle between the two, and 1 if the chip was
+        mov al, ' '             ; woken for this one
+        stosb
+        mov eax, [gp_prev + 4]
+        call gp_hex
+        mov al, ' '
+        stosb
+        mov rax, [gp_gap]
+        mov ecx, GP_SETTLE
+        mul rcx                 ; GP_SETTLE port reads take about as many microseconds
+        mov rcx, [gp_stsc]
+        cmp rdx, rcx
+        jae .big                ; no count of time yet, or far too long to matter
+        div rcx
+        jmp .us
+.big:   mov eax, -1
+.us:    call gp_hex
+        mov al, ' '
+        stosb
+        movzx eax, byte [gp_woke]
+        call gp_hex
+        mov al, 10
+        stosb
+        lea rsi, [gp_line]
+        mov edx, 41
+        call print
         call gp_where
+        call gp_reset
+        jc .gone
+        mov byte [gp_dead], 0   ; the engine is back: the batch counts as one that did
+        movzx eax, byte [gp_cur]        ; not run, and its queue starts anew, since its
+        bts [gp_stale], eax     ; saved state is from the middle of that batch
+        call gp_mark
+        lea rsi, [gp_mback]
+        mov edx, gp_mback_n
+        call print
+        jmp gp_fail
+.gone:  lea rsi, [gp_mgone]
+        mov edx, gp_mgone_n
+        call print
         mov rdx, [gp_cur]
         mov esi, 2              ; it may still read the program's memory
         call gp_say
         jmp gp_next
+
+; gp_reset: the engine of the batch that runs stands still: reset that engine alone
+; (Geir's yes, 2026-12-27). As Linux does it: stop it reading its ring, ask it to get
+; ready, then the reset bit of that one engine, which the chip clears when it is done.
+; An engine that does not get ready is left alone. Carry set: it did not come back.
+; gp_submit sets the engine's registers at every batch, so nothing is set again here.
+gp_reset:
+        push rbx
+        push r12
+        mov rdx, [gp_regs]
+        mov r12d, [gp_eoff]
+        mov ecx, 2              ; the render engine's bit,
+        test r12d, r12d
+        jz .r
+        mov ecx, 4              ; or the copy engine's
+.r:     add r12, rdx
+        mov dword [r12 + GP_RCS + 0x9C], 0x01000100     ; read no more of the ring
+        mov ebx, 1000
+.i:     in al, 0x80             ; about a microsecond
+        test dword [r12 + GP_RCS + 0x9C], 0x200
+        jnz .ask
+        dec ebx
+        jnz .i
+.ask:   mov dword [r12 + GP_RCS + 0xD0], 0x00010001     ; get ready
+        mov ebx, 1000
+.q:     in al, 0x80
+        test dword [r12 + GP_RCS + 0xD0], 2
+        jnz .go
+        dec ebx
+        jnz .q
+        jmp .no
+.go:    mov [rdx + 0x941C], ecx
+        mov ebx, 100000         ; a tenth of a second at most
+.w:     in al, 0x80
+        test [rdx + 0x941C], ecx
+        jz .done
+        dec ebx
+        jnz .w
+.no:    mov dword [r12 + GP_RCS + 0xD0], 0x00010000
+        pop r12
+        pop rbx
+        stc
+        ret
+.done:  mov dword [r12 + GP_RCS + 0xD0], 0x00010000
+        pop r12
+        pop rbx
+        clc
+        ret
 
 ; gp_stat: one line at a write to /dev/gpu: how programs' batches ended so far. Fast:
 ; seen right after the start. Soon: at a look a ms or more later. TICK: a TICK found
@@ -939,8 +1039,12 @@ gp_mstat:  db "gpu: batches ended fast, soon, by TICK: "
 gp_mstat_n equ $ - gp_mstat
 gp_mfreq:  db "gpu: chip speed last, most, asked, range: "
 gp_mfreq_n equ $ - gp_mfreq
-gp_mstuck: db "gpu: a program's batch did not end; the brick runs no more of them until a restart", 10
+gp_mstuck: db "gpu: a program's batch did not end", 10
 gp_mstuck_n equ $ - gp_mstuck
+gp_mback:  db "gpu: the engine was reset and runs again; that program's picture may be wrong", 10
+gp_mback_n equ $ - gp_mback
+gp_mgone:  db "gpu: the engine's reset did not end; the brick runs no more batches until a restart", 10
+gp_mgone_n equ $ - gp_mgone
 gp_ntgt:   db " target"
 gp_ntgt_n  equ $ - gp_ntgt
 gp_nhws:   db " switched"
@@ -1040,6 +1144,11 @@ gp_ntick:  resd 1               ; and at a TICK
 gp_etsc:   resq 1               ; when the last batch ended (the CPU's count of time),
 gp_stsc:   resq 1               ; and how much of that count GP_SETTLE is
 gp_eoff:   resd 1               ; how far the last engine's registers are from the render engine's
+gp_stale:  resb GP_CTXS / 8     ; a bit for each context whose engine was reset under it
+gp_woke:   resb 1               ; on loan: the chip was woken for the batch that runs,
+           alignb 8
+gp_gap:    resq 1               ; the time count from the last batch's end to its start,
+gp_prev:   resq 1               ; and the batch that ended before it
 gp_q:      resq 3 * GP_QN
            alignb 4096
 gp_xmem:   resb GP_XPAGES * 4096        ; the contexts, the page for numbers, the engine's page

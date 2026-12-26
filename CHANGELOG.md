@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.0.369
+
+- frame 0.1.76 with `flush = 0`: frame no longer writes the screen buffer from the CPU's
+  cache back to memory after a paint. The screen brick copies that buffer with the CPU, so
+  the step did nothing here. A full picture took 1.43 ms against 1.71 on a scratch frame
+  on the Dell. The Brix OS session wrote the patch.
+- A graphics batch did not end on 0.0.368, and the chip stayed awake until the restart,
+  at about 3 W more. The cause is not found. The brick now resets the engine of such a
+  batch, that engine alone: the batch counts as one that did not run, its queue starts
+  anew, and the chip can sleep again. If the engine does not come back, the brick stops
+  running batches, as before.
+- The brick's report of a hung batch has one more line: the batch that ended before it,
+  how long the engine stood idle between the two, and whether the chip was woken for it.
+  On loan until the cause is known.
+
 ## 0.0.368
 
 - frame 0.1.75: wide rows go to the screen buffer with streaming stores, so the buffer's

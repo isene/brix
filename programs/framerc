@@ -20,3 +20,5 @@ frame_sync = 1
 # It needs direct_scanout off, which cannot work here: this panel has no spare layer to give
 direct_scanout = 0
 borrow = 0
+# The screen brick copies frame's buffer with the CPU, so the write-back after a paint is left out.
+flush = 0
