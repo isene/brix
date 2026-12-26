@@ -13,3 +13,5 @@ blank_key = Mod4+F12
 sensitivity = 130
 # programs are told the screen runs at 120, and waiting pictures get their turn every 8 ms
 refresh = 120
+# GTK programs (gaze too) are told when each picture reached the screen, so they draw at that rate
+frame_sync = 1

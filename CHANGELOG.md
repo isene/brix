@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.363
+
+- 120 pictures a second for gaze: frame 0.1.73 with `frame_sync = 1` in its settings.
+  GTK drew 60 times a second on a timer of its own, whatever the screen's rate. It
+  follows the screen only when it is told when each picture got there, and frame
+  now tells it. A GTK 4 test window went from 60 to 120 pictures a second on a test
+  frame. The Dell's own number is still to be read.
+- frame's clock tick counts in microseconds. It was 8 ms at 120, which is 125 a
+  second, so a GL window got 123 pictures a second on a panel that shows 119.8.
+
 ## 0.0.362
 
 - Saved files: the "damaged file" line after a power-off was a false alarm, and no
