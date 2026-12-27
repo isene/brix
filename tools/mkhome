@@ -304,6 +304,9 @@ EOF
     etc rc << 'EOF'
 # Started by Brix OS at boot, beside the first program: sshd, with this machine's own
 # host key, made the first time and kept on the stick.
+# First the graphics brick's own small batch, before any program draws: the state the
+# chip saves after it is what each program's first batch starts from (0.0.370).
+echo 1 > /dev/gpu
 mkdir -p /etc/ssh /run/sshd
 k=/etc/ssh/ssh_host_ed25519_key
 [ -f $k ] || ssh-keygen -t ed25519 -N '' -f $k -q

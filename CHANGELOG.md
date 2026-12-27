@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.370
+
+- A program's first batch on the render engine now starts from a clean state: the one the
+  chip saved after the graphics brick's own small batch, which `/etc/rc` runs at the start.
+  Before, nothing was loaded, so the engine kept what the program before it had set. One
+  gaze start in 214 hung on that on the Dell; 614 starts with the change gave none. The
+  Brix OS session found it and wrote the patch.
+- The engine reset of 0.0.369 ran for real on the Dell when that hang came: the engine
+  came back, 143 starts after it ran clean, and the chip slept again.
+- The graphics brick's two short waits let the core doze (TPAUSE) where they read a port:
+  12.54 to 12.67 W while a page scrolls against 12.76 to 13.06 W, at the same rate. The
+  Brix OS session's patch.
+
 ## 0.0.369
 
 - frame 0.1.76 with `flush = 0`: frame no longer writes the screen buffer from the CPU's

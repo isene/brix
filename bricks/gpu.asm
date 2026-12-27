@@ -132,7 +132,8 @@ gp_run: cmp byte [gp_found], 0
         mov edx, gp_mdead_n
         call print
         jmp .out
-.awake: lea rdi, [gp_mem]
+.awake: mov byte [gp_clean], 0
+        lea rdi, [gp_mem]
         mov ecx, GP_PAGES * 512
         xor eax, eax
         cld
@@ -297,7 +298,9 @@ gp_tick:
         cmp dword [gp_mem + GP_TARGET * 4096 + 4], 0x51090002
         jne .not
         cmp dword [gp_mem + GP_TARGET * 4096 + 8], 0x51090003
-        je .say
+        jne .not
+        mov byte [gp_clean], 1  ; its saved state is a new queue's start from now on
+        jmp .say
 .not:   dec byte [gp_wait]
         jz .late
         mov eax, 10
@@ -508,7 +511,7 @@ gp_submit:
         sub rax, [gp_etsc]
         cmp rax, [gp_stsc]
         jae .sd
-        in al, 0x80
+        call gp_doze
         jmp .st
 .sd:
         cmp qword [gp_regs], 0
@@ -584,7 +587,32 @@ gp_submit:
         mov dword [rdx + 4096 + 3 * 4], 0x00090008
         mov dword [rdx + 4096 + 5 * 4], 0
         jmp .rcs
-.new:   lea rsi, [gp_image]             ; a queue's first batch: its registers from here,
+.new:   test r13d, r13d                 ; a queue's first batch on the render engine: the
+        jnz .old                        ; state the chip saved after the brick's own batch
+        cmp byte [gp_clean], 0          ; is loaded whole. With nothing loaded the engine
+        je .old                         ; keeps what the program before it had set, and
+        lea rsi, [gp_mem + 4096]        ; about one start in 200 hung on it
+        mov ecx, 23 * 64
+.c1:    clflush [rsi]                   ; read memory, not the cache: the chip wrote it
+        add rsi, 64
+        dec ecx
+        jnz .c1
+        mfence
+        lea rsi, [gp_mem + 4096]
+        lea rdi, [rdx + 4096]
+        mov ecx, 23 * 512
+        cld
+        rep movsq
+        lea rdi, [rdx + 4096]
+        mov ecx, 23 * 64
+.c2:    clflush [rdi]
+        add rdi, 64
+        dec ecx
+        jnz .c2
+        mov dword [rdx + 4096 + 3 * 4], 0x00090008
+        mov dword [rdx + 4096 + 5 * 4], 0
+        jmp .rcs
+.old:   lea rsi, [gp_image]             ; no such state yet, or the copy engine: from here,
         lea rdi, [rdx + 4096]           ; and nothing else loaded
         mov ecx, 128
         cld
@@ -665,7 +693,7 @@ gp_submit:
         mov ebx, [gp_spin]
         test ebx, ebx
         jz .slow
-.spin:  in al, 0x80             ; about a microsecond
+.spin:  call gp_doze            ; about a microsecond
         call gp_ended
         je .fast
         dec ebx
@@ -683,6 +711,22 @@ gp_submit:
         pop r12                 ; time to save the rest before the next batch
         pop rbx
         jmp gp_ok
+
+; gp_doze: about a microsecond with the core in its lightest sleep (TPAUSE, C0.2), where
+; a read of port 0x80 kept it busy. The chip this brick knows sits beside a CPU that has
+; it. gp_stsc is GP_SETTLE port reads long. Changes rax, rcx, rdx.
+gp_doze:
+        rdtsc
+        shl rdx, 32
+        or rax, rdx
+        mov rdx, [gp_stsc]
+        shr rdx, 8
+        add rax, rdx
+        mov rdx, rax
+        shr rdx, 32
+        xor ecx, ecx
+        tpause ecx
+        ret
 
 ; gp_ended: has the batch that runs ended, and has the engine put its context away? ZF
 ; set when both. The run's number has landed, and the ring's head, which the brick set
@@ -1144,6 +1188,7 @@ gp_ntick:  resd 1               ; and at a TICK
 gp_etsc:   resq 1               ; when the last batch ended (the CPU's count of time),
 gp_stsc:   resq 1               ; and how much of that count GP_SETTLE is
 gp_eoff:   resd 1               ; how far the last engine's registers are from the render engine's
+gp_clean:  resb 1               ; gp_mem has a state the chip saved after the brick's batch
 gp_stale:  resb GP_CTXS / 8     ; a bit for each context whose engine was reset under it
 gp_woke:   resb 1               ; on loan: the chip was woken for the batch that runs,
            alignb 8
