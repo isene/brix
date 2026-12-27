@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.371
+
+- A session that builds a frame on Brix OS can try it without a new release: an
+  executable file at `~/.next/frame` is started at the next login, once. The launcher
+  renames it to `frame.tried` first, so a frame that breaks costs one login and the
+  start after it is the shipped frame again. To keep it, the file is put there again.
+
 ## 0.0.370
 
 - A program's first batch on the render engine now starts from a clean state: the one the

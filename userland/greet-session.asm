@@ -38,7 +38,21 @@ _start:
         test eax, eax
         jz .cpu
         lea rbx, [envp_chip]
-.cpu:   lea rdi, [path_frame]
+.cpu:   lea r14, [path_frame]
+        mov eax, 21                     ; a frame to try, put there by a session that
+        lea rdi, [next_frame]           ; built one (access: may it run?). It is tried
+        mov esi, 1                      ; once: renamed first, so a frame that breaks
+        syscall                         ; costs one login, and the next start is the
+        test eax, eax                   ; shipped frame again. To keep it, the file is
+        jnz .ship                       ; put there again after a good start.
+        mov eax, 82                     ; rename
+        lea rdi, [next_frame]
+        lea rsi, [tried_frame]
+        syscall
+        test eax, eax
+        jnz .ship
+        lea r14, [tried_frame]
+.ship:  mov rdi, r14
         lea rsi, [argv_frame]
         call spawn
         mov r12d, eax                   ; r12 = frame
@@ -101,6 +115,8 @@ spawn:  mov r8, rdi
 section .data
 home:       db "/home/brix", 0
 path_frame: db "/bin/frame", 0
+next_frame: db "/home/brix/.next/frame", 0         ; a frame to try at the next login,
+tried_frame: db "/home/brix/.next/frame.tried", 0  ; and its name once it was started
 a_frame:    db "frame", 0
 a_display:  db "--display", 0
 path_tile:  db "/bin/tile", 0

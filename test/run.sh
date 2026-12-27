@@ -520,6 +520,17 @@ grep -aq 'INTEL_DEBUG=noccs,nofc' build/greet-session && grep -aq 'INTEL_DEBUG=n
 grep -aq '/lib/gpu/q0' build/greet-session && grep -aq 'GSK_RENDERER=gl' build/greet-session && grep -aq '/home/brix/.cpudraw' build/greet-session \
     && ok "the desktop draws with the graphics chip where the chip's facts are, and ~/.cpudraw is the way back" \
     || bad "the desktop draws with the graphics chip where the chip's facts are, and ~/.cpudraw is the way back"
+# A frame put in ~/.next is tried once: the launcher renames it, then starts it. Run here
+# on a copy of the launcher that looks in the test's own folder. Only the rename is read:
+# with no tile here the launcher ends the session before the script can say it ran.
+mkdir -p "$T/next"
+sed "s#/home/brix/.next#$T/next#" userland/greet-session.asm > "$T/gs.asm"
+nasm -f elf64 "$T/gs.asm" -o "$T/gs.o" && ld "$T/gs.o" -o "$T/gs"
+printf '#!/bin/sh\n' > "$T/next/frame"; chmod +x "$T/next/frame"
+"$T/gs" 1 > /dev/null 2>&1
+[ ! -e "$T/next/frame" ] && [ -x "$T/next/frame.tried" ] \
+    && ok "a frame in ~/.next is started once at login, under a new name, so the next login is the shipped frame" \
+    || bad "a frame in ~/.next is started once at login, under a new name, so the next login is the shipped frame"
 type_line "slots"
 seen_re "fds: 12[0-5]" && has "slots has all the open files one program may have, 128" \
     && seen_re "slots: (9[6-9][0-9]|10[0-2][0-9])" && has "slots found every slot for programs and threads taken, all 1024" \
