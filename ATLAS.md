@@ -89,6 +89,9 @@ over between two messages. A brick swapped out gives its place back once no prog
 sleeps in its code any more. Most bricks start afresh with START; linux and
 crypt keep their memory as it was and get SWAP, so programs and keys survive.
 
+`tools/keep dell linux` keeps such bricks over a restart: `tools/keep --start` swaps them in
+again after the login, for that same build only.
+
 | Brick | Lines | What it owns |
 |-------|------:|--------------|
 | serial | 89 | the first serial port: `TEXT` out, `KEY` in |

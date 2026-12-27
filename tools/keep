@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""keep: bricks swapped in live come back after a restart, with no install.
+
+    tools/keep BRICK...     keep these bricks, as their source is now, for the running build
+    tools/keep --start      swap them in again (at login, in an unlocked session)
+    tools/keep --none       keep none
+
+The sources go to ~/.next/bricks with the build's own map, so the boot disk stays as it
+is. --start does nothing for another build, or a second time after one start. A start
+that did not live for ten seconds after its swaps leaves the file `trying`, and the
+bricks stay out until tools/keep names them again. ~/.next/bricks/log says what was done.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+KEPT = os.path.expanduser("~/.next/bricks")
+ORDER, TRYING, LOG = (f"{KEPT}/{x}" for x in ("order", "trying", "log"))
+DONE = "/tmp/bricks-kept"  # /tmp is empty after each start
+
+
+def stamp() -> str:
+    """The running build's stamp, as its map in maps/ is named."""
+    try:
+        return f"{int(open('/dev/brick').read().split()[0], 16):x}"
+    except OSError as e:
+        sys.exit(f"keep: /dev/brick: {e.strerror}: run this with unlock")
+
+
+def say(text: str) -> None:
+    with open(LOG, "a") as f:
+        f.write(time.strftime("%F %T ") + text + "\n")
+    print("keep:", text)
+
+
+def keep(names: list[str]) -> None:
+    now = stamp()
+    for n in names:
+        if not os.path.exists(f"bricks/{n}.asm"):
+            sys.exit(f"keep: no bricks/{n}.asm here")
+    if not os.path.exists(f"maps/{now}.map"):
+        sys.exit("keep: no map for the running build")
+    for old in ("bricks", "maps", "tools", "build"):
+        shutil.rmtree(f"{KEPT}/{old}", ignore_errors=True)
+    for new in ("bricks", "maps", "tools"):
+        os.makedirs(f"{KEPT}/{new}")
+    for f in ("types.inc", "bricks.inc", "tools/swap", f"maps/{now}.map",
+              *(f"bricks/{f}" for f in os.listdir("bricks"))):
+        shutil.copy(f, f"{KEPT}/{f}")
+    if os.path.exists(TRYING):
+        os.remove(TRYING)
+    with open(ORDER, "w") as f:
+        f.write(" ".join([now, *names]) + "\n")
+    os.sync()
+    say(f"kept for build {now}: {' '.join(names)}")
+
+
+def start() -> None:
+    if os.path.exists(DONE) or not os.path.exists(ORDER):
+        return
+    now = stamp()
+    want, *names = open(ORDER).read().split()
+    if now != want:
+        return say(f"another build runs ({now}): nothing swapped")
+    if os.path.exists(TRYING):
+        return say("the last start did not live through them: left out")
+    open(DONE, "w").close()
+    open(TRYING, "w").close()
+    os.sync()
+    for n in names:
+        r = subprocess.run(["tools/swap", n], cwd=KEPT, capture_output=True, text=True)
+        say((r.stdout + r.stderr).strip())
+        if r.returncode:
+            break
+    time.sleep(10)
+    os.remove(TRYING)
+    os.sync()
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    if args == ["--start"]:
+        start()
+    elif args == ["--none"]:
+        if os.path.exists(ORDER):
+            os.remove(ORDER)
+    elif args and not args[0].startswith("-"):
+        keep(args)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

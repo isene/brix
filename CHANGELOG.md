@@ -1,5 +1,13 @@
 # Changelog
 
+## Not released yet
+
+- `tools/keep BRICK...` keeps bricks that were swapped in live, with no install. Their
+  sources and the running build's map go to `~/.next/bricks`, and `tools/keep --start`
+  swaps them in again after a restart, once the login's passphrase is given. Another build
+  skips them, and so does the start after one that died within ten seconds of its swaps.
+  On the Dell two bricks came back in 4 seconds, behind deck.
+
 ## 0.0.371
 
 - A session that builds a frame on Brix OS can try it without a new release: an
