@@ -155,7 +155,11 @@ start:                          ; rcx = our handle, rdx = UEFI's system table
         mov [acpi_rsdp], rax
 .nordsp:
         mov rbx, [rdx + 96]     ; boot services
+        call next_in            ; the image that started us may have read the files
+        jnc .have
         call files_load
+        call next_try           ; a newer image in the files' place goes first
+.have:
         lea rcx, [gop_guid]
         xor edx, edx
         lea r8, [gop]
@@ -2984,6 +2988,8 @@ file_load:
         pop rbp
         ret
 
+%include "next.asm"
+
 ; ---- The base's data ----
 li_guid:                        ; EFI_LOADED_IMAGE_PROTOCOL
         dd 0x5B1B31A1
@@ -3309,6 +3315,18 @@ win_for:        resd 1          ; the brick whose window shows now, + 1
 r3_start:       resb 1          ; 1: the brick in ring 3 handles START
                 alignb 8
 r3_way:         resq 1          ; where the brick in ring 3 returns to: the r3_back of the base that called it
+; next.asm's, all of them used only before we leave UEFI
+nx_buf:         resq 1          ; a page for one sector,
+nx_img:         resq 1          ; and the image as read
+nx_bio:         resq 1          ; the disk
+nx_list:        resq 1          ; all disks,
+nx_count:       resq 1          ; and how many
+nx_head:        resq 1          ; the head's sector on the disk
+nx_new:         resq 1          ; the image as UEFI loaded it
+nx_dev:         resq 1          ; the disk we came from
+nx_pass:        resb NX_PASS    ; what the new image is given: a word, then files_at to store_n
+nx_crc:         resd 1
+nx_own:         resb 1          ; 1: do not look
         alignb 8
 %if NBRICKS > 32
   %error "pr_brick has room for 32 bricks"

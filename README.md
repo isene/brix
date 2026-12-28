@@ -2,7 +2,7 @@
 
 <img src="img/brix.svg" align="left" width="150" height="150">
 
-![Version](https://img.shields.io/badge/version-0.0.372-blue)
+![Version](https://img.shields.io/badge/version-0.0.373-blue)
 ![Assembly](https://img.shields.io/badge/language-x86__64%20Assembly-purple)
 ![License](https://img.shields.io/badge/license-Unlicense-green)
 ![Platform](https://img.shields.io/badge/platform-UEFI%20x86__64-blue)
@@ -693,6 +693,15 @@ else on the disk. Linux must never delete, shorten or move the file while a map 
 it is on a boot disk: Brix OS would then write over whatever took its room.
 `tools/mkcrypt FILE` makes the place in the file a ciphered one, and `tools/brixsync`
 carries files to and from it, as both do for a stick's second partition.
+
+A Brix OS that keeps its files there can still install a new one, without Linux:
+`unlock make install` builds it and puts it in the files' place. At the next start
+the Brix OS on the boot disk finds it, checks its sum and starts it, once. After a
+good start say `unlock tools/nextput good`, and it starts from then on. If nobody
+says so, the one on the boot disk is back at the start after. `tools/nextput drop`
+forgets the new one, and so does a Brix OS on the boot disk that is newer. In GRUB,
+`chainloader FILE own` starts the one on the boot disk whatever waits. The new image
+brings the bricks and the built-in programs; `\files` stays the boot disk's.
 
 ## How it boots
 

@@ -152,12 +152,16 @@ web: brix-desk.efi build/vars.fd build/webfiles $(DISK)
 
 # On Brix OS: build the desk image and put it on the stick Brix OS started from, as
 # EFI/BOOT/BOOTX64.EFI. The one before stays as EFI/BOOT/PREV.EFI. gluon comes from the
-# running system, since build/ stays on Linux.
+# running system, since build/ stays on Linux. With the files in another system's disk it
+# goes in the files' place instead, and the boot disk's Brix OS starts it (next.asm).
 install:
 	@[ -f build/gluon ] || [ ! -f /bin/gluon ] || { mkdir -p build; cp /bin/gluon build/gluon; }
 	rm -f brix-desk.efi   # always fresh: files copied from Linux carry no times
 	$(MAKE) -s brix-desk.efi
-	tools/fatput --keep PREV.EFI /dev/boot EFI/BOOT/BOOTX64.EFI brix-desk.efi
+	@# a stick's boot part ends its first sector with 55 AA; else /dev/boot is the next image's room
+	@if [ "$$(dd if=/dev/boot bs=512 count=1 2>/dev/null | od -An -tx1 -j510 -N2 | tr -d ' ')" = 55aa ]; \
+	then tools/fatput --keep PREV.EFI /dev/boot EFI/BOOT/BOOTX64.EFI brix-desk.efi; \
+	else tools/nextput brix-desk.efi build/desk.map; fi
 	tools/swap --save-map   # so tools/swap can build bricks for it once it runs
 
 clean:

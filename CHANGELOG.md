@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.0.373
+
+Found, written and measured on the Dell by the Brix OS session; tested here in the suite.
+
+- A new Brix OS can be installed from Brix OS itself when its files are in another
+  system's disk. `make install` puts it in the files' place, and the one on the boot
+  disk starts it: once, and then each time after `tools/nextput good` (`next.asm`).
+  Never run on real firmware yet.
+- frame's own buffer goes on the panel, so the screen brick's copy of each picture is
+  gone: a plain GL window at 120 a second draws 8.32 W where it drew 9.01 W. It needs
+  frame 0.1.77 (GTK programs hear of a picture when the flip is taken) and `flush = 1`.
+- The first second of a scroll no longer drags: the CPU gets energy setting 32 for
+  2 s from the second picture after a rest of 150 ms. Typing gives none.
+- The Copilot key reaches programs (scan code 0x6E is key 193); it goes to workspace 10.
+- The opening terminal has workspace 9, and fleet is alone on 10.
+- A file that grows into the free place after it stays where it is, and a small file's
+  free rest starts in the piece its bytes end in. Copying a 2 MB file with little memory
+  free works again (open since 0.0.372). The Dell has not run it yet.
+
 ## 0.0.372
 
 All of this was found, written and run live on the Dell by the Brix OS session.

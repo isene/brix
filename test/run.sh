@@ -818,9 +818,13 @@ seen "FREED"; read -r m1 m2 <<< "$(lines | grep -a '^MemFree:' | tail -2 | grep 
 seen "FULL 1" && seen "MORE 1" && has "linux: wc found no free memory and was ended" && [ $((${m2:-0} - ${m1:-0})) -gt 16000 ] \
     && ok "files that fill the memory get ENOSPC, yes and seq say so with 1, programs still start, and rm gives the memory back (${m1:-?} -> ${m2:-?} kB free)" \
     || bad "files that fill the memory get ENOSPC, yes and seq say so with 1, programs still start, and rm gives the memory back (${m1:-?} -> ${m2:-?} kB free)"
-type_line "dash -c 'cd /tmp && seq 100000 > big && cp big big2 && tar cf b.tar big && mkdir bx && cd bx && tar xf ../b.tar && cmp ../big ../big2 && cmp ../big big && cd .. && rm -r big big2 b.tar bx && echo BIG\"\"OK'"
-has "BIGOK" && ok "cp and tar copy and pack a 600 KB file, byte for byte" \
-    || bad "cp and tar copy and pack a 600 KB file, byte for byte"
+type_line "dash -c 'cd /tmp && seq 300000 > big && cp big big2 && tar cf b.tar big && mkdir bx && cd bx && tar xf ../b.tar && cmp ../big ../big2 && cmp ../big big && cd .. && rm -r big big2 b.tar bx && echo BIG\"\"OK'"
+has "BIGOK" && ok "cp and tar copy and pack a 2 MB file, byte for byte" \
+    || bad "cp and tar copy and pack a 2 MB file, byte for byte"
+# rm is a Simpler program and keeps what its last run deleted, for `simpler undo`: 8 MB here,
+# saved to the disk. The boot that runs six busy programs later has no memory to spare for it
+type_line "dash -c ': > /zz; rm /zz; echo UN\"\"DONE'"     # a new run of rm drops the old copies first
+seen "UNDONE"
 has "      0 100% /" && ok "df says no room is left for files when the memory is full" \
     || bad "df says no room is left for files when the memory is full"
 type_line "dash -c 'orphan; sleep 1'"
@@ -1512,6 +1516,38 @@ wait $Q 2>/dev/null
     && ok "a map whose mark is not on the disk makes the nvme brick leave the whole disk alone" \
     || bad "a map whose mark is not on the disk makes the nvme brick leave the whole disk alone"
 rm -f "$T/nvs.img"
+
+# the next image, in the files' place (next.asm): the image on the boot disk starts it once,
+# goes back to itself if nobody said it was good, and starts it each time once somebody did.
+# /dev/boot is the room for it, and no sector beside a piece is written.
+truncate -s 12G "$T/nvs.img"
+sleep 1                                 # the build's number is its second
+nasm -f bin -dBARE -dTEST -dSWAPMAP="$T/next.sym" brix.asm -o "$T/next.efi"
+python3 -I test/nextplace.py "$T" lay "$T/next.efi" "$T/next.sym" > /dev/null
+new=$(awk '$2 == "BUILD_STAMP" { print tolower($1) }' "$T/next.sym")
+nxguards() {
+    for s in 4095 12288 19999999 20002000 2999999 19834568 20099999 22140000; do
+        dd if="$T/nvs.img" bs=512 skip=$s count=1 status=none
+    done | sha256sum
+}
+g0=$(nxguards)
+nxboot() {      # nxboot TAG: start, say which build runs, stop
+    NET=" " CARDS="$NVS" MAP="$T/next.map" boot "$T/bare.efi" 768
+    has "brix@" && type_line "dash -c 'read a b < /dev/brick; echo NX\"\"$1 \$a'" && has "NX$1 "
+    sleep 1
+    lines | grep -q "NX$1 0*$new" && nxr=new || nxr=own     # not echoed: in $( ) the machine's pipes would keep it waiting
+}
+nxboot A; a=$nxr$(python3 -I test/nextplace.py "$T" state)
+nxboot B; b=$nxr$(python3 -I test/nextplace.py "$T" state)
+type_line "dash -c 'echo NX\"\"D \$(dd if=/dev/boot bs=512 count=1 | cut -c1-8)'" && has "NXD BRIXNEXT" && d=room || d=none
+python3 -I test/nextplace.py "$T" state 3 > /dev/null
+nxboot C; c=$nxr$(python3 -I test/nextplace.py "$T" state)
+kill $Q 2>/dev/null
+wait $Q 2>/dev/null
+[ "$a $b $c $d" = "new2 own2 new3 room" ] && [ "$g0" = "$(nxguards)" ] \
+    && ok "a newer image in the files' place gets one try, the boot disk's own comes back after it, and one said to be good stays" \
+    || bad "a newer image in the files' place gets one try, the boot disk's own comes back after it, and one said to be good stays ($a $b $c $d)"
+rm -f "$T/nvs.img" "$T/next.efi" "$T/slot"
 
 # the same place ciphered: tools/mkcrypt makes it in a file of the place's size, as it
 # would in the file on the other system's disk; nvmove.py lays the file into the disk's

@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""nextput: put a new Brix OS in the files' place, for the next start (next.asm).
+
+    nextput IMAGE [MAP]   put IMAGE there. MAP is its symbol map (build/desk.map)
+    nextput good          the image that runs now started well: start it from now on
+    nextput drop          forget the image there: the boot disk's own starts
+    nextput show          what is there
+
+For a Brix OS whose files are in another system's disk (tools/mkplace). There /dev/boot
+is the room for one image in that place. A new image gets one try: if nobody says `good`
+before the next start, the boot disk's own Brix OS is back. An image that is no newer
+than the boot disk's own never starts.
+"""
+
+import errno
+import os
+import struct
+import sys
+import time
+import zlib
+
+DEV = os.environ.get("NEXT_DEV", "/dev/boot")
+STEP = 65536  # /dev/boot takes at most this much a call
+DATA = 8 * 512  # where the image starts; before it, the head
+ROOM = 0x40000 * 512
+STATES = {1: "new, not tried", 2: "tried once, not said to be good", 3: "good"}
+
+
+def io(fd: int, off: int, data: bytes | None = None, n: int = 0) -> bytes:
+    """Read n bytes, or write data, in whole sectors. A save makes it wait (EAGAIN)."""
+    out = bytearray()
+    size = n if data is None else len(data)
+    for at in range(0, size, STEP):
+        k = min(STEP, size - at)
+        while True:
+            try:
+                if data is None:
+                    got = os.pread(fd, k, off + at)
+                    if len(got) != k:
+                        sys.exit("nextput: a read came back short")
+                    out += got
+                elif os.pwrite(fd, data[at : at + k], off + at) != k:
+                    sys.exit("nextput: a write came back short")
+                break
+            except BlockingIOError:
+                time.sleep(0.05)
+            except PermissionError:
+                sys.exit("nextput: the disk is locked: run this again after unlock")
+            except OSError as e:
+                if e.errno == errno.ENODEV:
+                    sys.exit("nextput: no room for a next image here")
+                raise
+    return bytes(out)
+
+
+def head(fd: int) -> tuple[int, int, int, int]:
+    """State, CRC, bytes and stamp; state 0 if no image is there."""
+    s = io(fd, 0, n=512)
+    if s[510:512] == b"\x55\xaa":
+        sys.exit("nextput: /dev/boot is a FAT part here: use tools/fatput")
+    return struct.unpack_from("<IIQQ", s, 8) if s[:8] == b"BRIXNEXT" else (0, 0, 0, 0)
+
+
+def write_head(fd: int, state: int, crc: int, size: int, stamp: int) -> None:
+    io(fd, 0, (b"BRIXNEXT" + struct.pack("<IIQQ", state, crc, size, stamp)).ljust(512, b"\0"))
+
+
+def stamp_of(path: str) -> int:
+    """The build's number, from its symbol map."""
+    with open(path) as f:
+        for line in f:
+            w = line.split()
+            if len(w) >= 2 and w[-1] == "BUILD_STAMP":
+                return int(w[0], 16)
+    sys.exit(f"nextput: no BUILD_STAMP in {path}")
+
+
+def main() -> None:
+    a = sys.argv[1:]
+    if not 1 <= len(a) <= 2:
+        sys.exit(__doc__)
+    fd = os.open(DEV, os.O_RDWR)
+    state, crc, size, stamp = head(fd)
+    if a == ["show"]:
+        print(f"nextput: {stamp:x}, {size} bytes, {STATES.get(state, 'dropped')}" if stamp else
+              "nextput: no image there")
+    elif a == ["good"]:
+        with open("/dev/brick") as f:
+            runs = int(f.read().split()[0], 16)
+        if stamp == runs and state == 2:
+            write_head(fd, 3, crc, size, stamp)
+            print(f"nextput: {stamp:x} started well, so it starts from now on")
+    elif a == ["drop"]:
+        write_head(fd, 0, crc, size, stamp)
+        print("nextput: the boot disk's own Brix OS starts next")
+    else:
+        with open(a[0], "rb") as f:
+            image = f.read()
+        if image[:2] != b"MZ" or len(image) > ROOM - DATA:
+            sys.exit(f"nextput: {a[0]} is no image of Brix OS, or too big")
+        new = stamp_of(a[1] if len(a) == 2 else "build/desk.map")
+        write_head(fd, 0, 0, 0, 0)  # a cut from here on leaves no image, never half of one
+        io(fd, DATA, image + bytes(-len(image) % 512))
+        crc = zlib.crc32(image)
+        if zlib.crc32(io(fd, DATA, n=(len(image) + 511) & -512)[: len(image)]) != crc:
+            sys.exit("nextput: the image reads back wrong, so it is not used")
+        write_head(fd, 1, crc, len(image), new)
+        print(f"nextput: {new:x} ({len(image)} bytes) starts next, once")
+
+
+main()

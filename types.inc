@@ -1,4 +1,4 @@
-%define VERSION "0.0.372"      ; Brix OS's version: the shell says it, and uname -v
+%define VERSION "0.0.373"      ; Brix OS's version: the shell says it, and uname -v
 
 ; The message types. Each brick hears the types its manifest names (at the end of this file).
 ; A message is 32 bytes: dd type, dd n, then three data words a, b, c.
@@ -33,6 +33,11 @@ DK_NVME    equ 4 ; the laptop's own NVMe disk (the nvme brick): read only, and n
 DK_STORE   equ 5 ; a store on that disk (\brixstore): an ext4 file system Linux mounts too
 DK_NVSAVE  equ 2 ; a files' place on that disk (\brixmap): it takes the second virtio disk's number,
                  ; so it is tried before the stick, and no table grows
+NX_AT   equ 0x1010000 ; the next image's room in the files' place (next.asm): its first sector,
+                 ; past the files' two copies (DK_SECTORS2 in the linux brick),
+NX_LEN  equ 0x40000 ; its sectors (128 MiB),
+NX_DATA equ 8    ; and where in it the image starts
+NX_PASS equ 56   ; the bytes one image hands the next
 SOUND   equ 15  ; play: n = bytes of 16-bit stereo samples at 48 kHz, a = where (physical),
                 ; lent until ROOM gives it back
 ROOM    equ 16  ; a sound card played n of the buffers SOUND lent, in the order lent. At

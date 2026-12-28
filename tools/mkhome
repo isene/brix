@@ -147,7 +147,7 @@ names() {       # the line $l: a program Brix OS has gets its own place, the oth
 }
 if [[ -f ~/.tilerc ]]; then       # your binds and colours
     while IFS= read -r l; do
-        [[ $l == exec* ]] && continue
+        [[ $l == exec* || $l == startup_workspace* ]] && continue
         [[ $l == bind* ]] && { skips "$l" && continue; names "${l%% # *}"; l=${l//-x strip/-x tile-strip}; }
         # the bar shows the new brightness at once, as Brix OS's own lines do
         [[ $l =~ ^(bind\ .*)exec\ (brightnessctl\ s\ [0-9+%-]+)(.*)$ ]] \
@@ -155,7 +155,9 @@ if [[ -f ~/.tilerc ]]; then       # your binds and colours
         printf '%s\n' "$l"
     done < ~/.tilerc > "$t"
     { echo "# made by tools/mkhome: Brix OS's start lines, then your ~/.tilerc"
-      while IFS= read -r l; do [[ $l == exec* ]] && printf '%s\n' "$l"; done < programs/tilerc
+      while IFS= read -r l; do [[ $l == exec* ]] && printf '%s\n' "${l/%exec glass/exec glass --class Start}"; done < programs/tilerc
+      echo "assign Start 9"             # the opening terminal has workspace 9, and fleet
+      echo "startup_workspace = 9"      # is alone on 10 (the Copilot key goes there)
       while IFS= read -r l; do      # and yours for a program that a key needs
         [[ $l =~ ^exec\ +"$HOME/bin/"([^ ]+) && ${taken[${BASH_REMATCH[1]}]+x} ]] && printf '%s\n' "${l%% # *}"
       done < ~/.tilerc

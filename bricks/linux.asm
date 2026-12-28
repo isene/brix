@@ -52,6 +52,9 @@ RAM_MT   equ 24 + 248           ; its time of change (seconds since 1970) in the
 DK_SECTORS equ (LX_RAM >> 9) + 4096     ; a disk for the files: a 2 MiB head, then all of lx_ram
 DK_REG   equ LX_RAM >> 9            ; the sectors of one copy of lx_ram
 DK_SECTORS2 equ (LX_RAM >> 8) + 4096    ; room for the head and two copies: saves a cut cannot tear
+%if DK_SECTORS2 > NX_AT
+  %error "the files reach into the next image's room"
+%endif
 LX_KB    equ 4096               ; typed keys the console keeps, as Linux's does
 LX_ARGS  equ 8192               ; room for the words and settings execve passes on
 DIR      equ 0x41ED             ; file modes: a folder, a program, a text, a device
@@ -513,7 +516,11 @@ lx_scan:
         jne .e0
         movzx ecx, ah
         jmp .have
-.plain: cmp ecx, 88             ; set 1 numbers 1 to 88 are Linux's own key numbers
+.plain: cmp ecx, 0x6E           ; the Copilot key: F23, after the Windows key and Shift
+        jne .low
+        mov ecx, 193
+        jmp .have
+.low:   cmp ecx, 88             ; set 1 numbers 1 to 88 are Linux's own key numbers
         ja .ret
         test ecx, ecx
         jz .ret
@@ -1249,12 +1256,11 @@ lx_dimchk:
         mov byte [lx_dimset], 1
 .go:    cmp byte [lx_eppman], 0 ; the CPU's energy setting follows the charger: 192 on
         jne .lit                ; battery, 128 with a charger in or with no battery.
-        mov al, [lx_bflag]      ; Scrolling in gaze drew 0.7 W less at 192, at 60 pictures
-        and al, 3               ; a second both ways (0.0.344 on the Dell).
-        mov ecx, 129
-        cmp al, 1               ; a battery, and no charger
-        jne .ep
-        mov ecx, 193
+        mov rax, [lx_now]       ; Scrolling in gaze drew 0.7 W less at 192, at 60 pictures
+        cmp rax, [lx_bend]      ; a second both ways (0.0.344 on the Dell).
+        jb .lit                 ; lx_boost has it now
+        mov qword [lx_bend], 0
+        call lx_eppwant
 .ep:    mov eax, [lx_epp]
         test eax, eax
         jnz .ep2
@@ -8801,7 +8807,37 @@ lx_move:
         mov [lx_ram_used], rax
         mov rax, rbx
         jmp .out
-.new:   call lx_hole
+.new:   mov rax, rbx            ; free places right after it: it grows into them, and no
+        shr rax, 32             ; byte is copied
+        cmp eax, LX_RAMHI
+        jne .away
+        mov rcx, [rbx]          ; rcx = its room with theirs
+.nx:    lea rdi, [rbx + rcx]
+        cmp qword [rdi], 0
+        je .nxd
+        call lx_hole.gone
+        jne .nxd
+        mov r8, [rdi]
+        call lx_hole.open       ; an open file still reads this one
+        je .nxd
+        add rcx, r8
+        jmp .nx
+.nxd:   cmp rcx, [rbx]
+        je .away
+        lea rax, [rcx - RAM_HDR]
+        mov r8, rdx
+        shr r8, 1
+        cmp rax, r8             ; what was asked for, before it was doubled
+        jb .away
+        cmp rdx, rax
+        cmova rdx, rax
+        mov [rbx], rcx
+        inc qword [lx_fmoved]   ; entries went
+        mov rdi, rbx
+        call .split
+        mov rax, rbx
+        jmp .out
+.away:  call lx_hole
         mov rdi, rax
         test rax, rax
         jnz .hole               ; it keeps the distance to the next entry
@@ -8819,20 +8855,43 @@ lx_move:
         jmp .fill
 .hole:  call .room
         jc .full
-        mov rcx, [rdi]          ; what the file does not need stays a free place of its
-        sub rcx, rdx            ; own: an empty folder once took 82 MiB
+        call .split
+        jmp .fill
+
+; .split: the place at rdi gets room for rdx bytes. What is left of it stays a free
+; place of its own: an empty folder once took 82 MiB. Changes rax rcx rdx r8 r9.
+.split: mov rcx, [rdi]
+        sub rcx, rdx
         sub rcx, RAM_HDR
         cmp rcx, RAM_HDR
-        jb .fill
+        jb .sr
         lea rax, [rdi + rdx + RAM_HDR]
-        push rdi
+        cmp rdx, 0x800000       ; a file of 4 MiB or less: the free place's header goes in
+        ja .far                 ; the piece where the file's bytes end. Further on, the
+        mov r8, rdx             ; header alone took a piece of its own. (A bigger file
+        shr r8, 1               ; keeps all its room, or each append could move it.)
+        lea r8, [rdi + r8 + RAM_HDR + 8]        ; where the bytes end
+        mov r9, r8
+        or r9, 0x1FFFFF
+        sub r9, RAM_HDR - 1     ; the last place for a header in that piece
+        cmp r9, r8
+        jb .far
+        cmp rax, r9
+        jbe .far
+        mov rax, r9
+        lea rdx, [r9 - RAM_HDR]
+        sub rdx, rdi
+        mov rcx, [rdi]
+        sub rcx, rdx
+        sub rcx, RAM_HDR
+.far:   push rdi
         push rcx
         mov rdi, rax
         lea rcx, [rax + RAM_HDR]
         call lx_mem             ; memory for its header, or it stays one place
         pop rcx
         pop rdi
-        jc .fill
+        jc .sr
         mov [rax], rcx
         mov qword [rax + 8], 0
         mov dword [rax + 16], 0
@@ -8840,6 +8899,7 @@ lx_move:
         mov byte [rax + 24], 0
         lea rcx, [rdx + RAM_HDR]
         mov [rdi], rcx
+.sr:    ret
 .fill:  inc qword [lx_fnamed]
         mov rax, [rbx + 8]
         mov [rdi + 8], rax
@@ -9919,7 +9979,7 @@ lx_read:                        ; read(fd, buf, n)
         lea rdi, [lx_rtab]
         jmp [rdi + rcx * 8]
 lx_rtab: dq lx_ebadf, lx_ttyread, lx_fread, lx_piperead, lx_ebadf, lx_sockread
-        dq lx_einval, lx_ptmread, lx_ptsread, lx_zero, lx_kbdread, lx_zero, lx_sigread, lx_einval
+        dq lx_einval, lx_ptmread, lx_ptsread, lx_drmread, lx_kbdread, lx_zero, lx_sigread, lx_einval
         dq lx_evread, lx_einval, lx_randread, lx_timread, lx_einval, lx_procread
         dq lx_fusedread, lx_fuseread, lx_inread
 
@@ -13816,7 +13876,8 @@ lx_hwmap:
 
 ; lx_bootio: /dev/boot, the first part (partition) of the disk the files are on, when
 ; that disk has a DOS partition table and the part is EFI or FAT32: on a stick, Brix OS
-; and \files. Whole sectors only, LX_BOOTB bytes at most. r9d = 0 to read, 1 to write;
+; and \files. Else, with the files' place on the laptop's own disk, the next image's
+; room there. Whole sectors only, LX_BOOTB bytes at most. r9d = 0 to read, 1 to write;
 ; rsi = the program's buffer, rdx = bytes, r8 = the place in the part. The call waits
 ; for the disk: rax = the bytes, EAGAIN while a save has the disk.
 lx_bootio:
@@ -13905,7 +13966,15 @@ lx_bootio:
         ret
 .fail:  mov rax, -5             ; EIO
         jmp .out
-.none:  mov rax, -19            ; ENODEV: no such part
+.none:  cmp dword [lx_ddrive], DK_NVSAVE
+        jne .nodev
+        mov eax, NX_AT + NX_LEN ; the files' place in another system's disk: /dev/boot is
+        cmp [lx_dsize], rax     ; the next image's room in it (tools/nextput)
+        jb .nodev
+        mov qword [lx_bp1], NX_AT
+        mov qword [lx_bp1n], NX_LEN
+        jmp .have
+.nodev: mov rax, -19            ; ENODEV: no such part
         jmp .out
 .past:  mov rax, -22            ; EINVAL: past its end
         jmp .out
@@ -19893,7 +19962,17 @@ lx_poll:                        ; poll(fds, n, ms)
         js .wait
         cmp [lx_now], r14
         jae .out                ; time is up: rax = 0
-.wait:  mov rax, r14
+.wait:  mov rcx, [lx_cur]       ; a flip on its way: look at the panel's next beat
+        mov ecx, [rcx + P_TGID]
+        cmp [lx_flq], ecx
+        jne .nofl
+        call lx_flnext
+        test r15, r15
+        jz .fl
+        cmp rax, r15
+        jae .nofl
+.fl:    mov r15, rax
+.nofl:  mov rax, r14
         test r15, r15           ; a timerfd may fire first
         jz .nap
         test rax, rax
@@ -19981,8 +20060,27 @@ lx_ptab: dq .none, .tty, .both, .pr, .pw, .sock, .lsn, .ptm, .pts, .drm, .kbd, .
         je .evr
 .both:  mov eax, 5              ; POLLIN | POLLOUT
         ret
-.drm:   mov eax, 0x10           ; hung up: frame then never waits for a flip
+.drm:   mov rcx, [lx_cur]       ; a program that shows pictures waits for its flips here;
+        mov ecx, [rcx + P_TGID]
+        mov edx, 1
+.dp:    imul eax, edx, DB_SIZE
+        cmp dword [lx_dumb + rax + DB_USED], 0
+        je .dn
+        cmp [lx_dumb + rax + DB_OWN], ecx
+        je .mine
+.dn:    inc edx
+        cmp edx, LX_DUMBS
+        jbe .dp
+.hup:   mov eax, 0x10           ; any other hears "hung up", and does not wait
         ret
+.mine:  call lx_dregs
+        cmp rax, 1
+        jbe .hup                ; no panel to count by
+        mov [lx_flw], ecx
+        xor eax, eax
+        cmp [lx_flq], ecx
+        jne .r
+        jmp lx_fldone           ; 1: POLLIN
 .tty:   mov ecx, [lx_kb_tail]
         cmp ecx, [lx_kb_head]
         mov eax, 4
@@ -21592,9 +21690,562 @@ lx_dgetcrtc:
 lx_dsetcrtc:
         mov edi, [rdx + 16]
         jmp lx_show
+; PAGE_FLIP: show the picture. With flag 1 the program wants word when the panel has it:
+; one event to read on the screen's file, at the panel's next beat (its picture counter
+; went on). frame paces every program's drawing by it. The wait costs one or two short
+; timer waits a picture, and only while a flip is on its way. No Intel panel: no word.
 lx_dflip:
+        test dword [rdx + 8], 1
+        jz .show
+        mov rcx, [lx_cur]
+        mov ecx, [rcx + P_TGID]
+        cmp [lx_flw], ecx       ; it never looked for the word: none is kept
+        jne .show
+        call lx_dregs
+        cmp rax, 1
+        jbe .show
+        mov rcx, [rdx + 16]
+        mov [lx_flud], rcx      ; the program's own word, handed back
+        mov ecx, [rax + 0x70040]
+        mov [lx_flc], ecx
+        push rdx
+        call lx_fresh
+        call lx_boost
+        pop rdx
+        add rax, 18             ; a panel leaving self refresh does not count: enough then
+        mov [lx_flt], rax
+        mov rcx, [lx_cur]
+        mov ecx, [rcx + P_TGID]
+        mov [lx_flq], ecx
         mov edi, [rdx + 4]
+        lea eax, [edi - 1]
+        cmp eax, LX_DUMBS
+        jae lx_zero
+        imul eax, edi, DB_SIZE
+        lea rsi, [lx_dumb + rax]
+        cmp dword [rsi + DB_USED], 0
+        je lx_zero
+        call lx_f2can           ; it waits, so the panel may read its picture itself
+        jne lx_show
+        mov [lx_fbshown], edi
+        call lx_f2show
+        jmp lx_shown
+.show:  mov edi, [rdx + 4]
         jmp lx_show
+
+; lx_boost: rax = the time now, at each picture. Motion that starts (LX_BPICS pictures
+; within LX_BNEAR ms of each other, after a rest of LX_BREST ms) gets a quicker CPU for LX_BMS ms: at the battery's setting
+; the CPU speeds up too late and the first second loses pictures. Typing and the status
+; bar draw one picture at a time and get none. When the pictures stop before that,
+; lx_dimchk ends it. Not with a setting made by hand. Keeps rax.
+LX_BREST equ 150
+LX_BNEAR equ 40
+LX_BPICS equ 2
+LX_BMS  equ 2000
+LX_BEPP equ 32
+lx_boost:
+        mov rcx, rax
+        sub rcx, [lx_blast]
+        mov [lx_blast], rax
+        cmp rcx, LX_BREST
+        jbe .on
+        mov dword [lx_bn], 0
+        jmp .n
+.on:    cmp dword [lx_bn], LX_BPICS
+        jae .end
+        cmp rcx, LX_BNEAR
+        ja .r
+.n:     inc dword [lx_bn]
+        cmp dword [lx_bn], LX_BPICS
+        jne .r
+        cmp byte [lx_eppman], 0
+        jne .r
+        lea rcx, [rax + LX_BMS]
+        mov [lx_bend], rcx
+        mov ecx, LX_BEPP + 1
+        jmp .set
+.end:   cmp qword [lx_bend], 0
+        je .r
+        cmp rax, [lx_bend]
+        jb .r
+        mov qword [lx_bend], 0
+        cmp byte [lx_eppman], 0
+        jne .r
+        push rax
+        call lx_eppwant
+        pop rax
+.set:   cmp [lx_epp], ecx
+        je .r
+        mov [lx_epp], ecx       ; the other cores see it when they next take a thread
+        push rax
+        push r8
+        lea eax, [rcx - 1]
+        call lx_eppset
+        pop r8
+        pop rax
+.r:     ret
+
+; lx_eppwant: ecx = the energy setting + 1 for the charger as it is. Changes rax.
+lx_eppwant:
+        mov al, [lx_bflag]
+        and al, 3
+        mov ecx, 129
+        cmp al, 1               ; a battery, and no charger
+        jne .r
+        mov ecx, 193
+.r:     ret
+
+; lx_dregs: rax = the screen chip's registers, through PHYS, or 1 when it is not Intel's
+; Meteor Lake or Arrow Lake at 00:02.0 (as the screen brick's sc_find). Keeps the rest.
+lx_dregs:
+        mov rax, [lx_dreg]
+        test rax, rax
+        jnz .r
+        push rbx
+        push rcx
+        push rdx
+        mov ebx, 2
+        xor ecx, ecx
+        call pci
+        cmp ax, 0x8086
+        jne .no
+        shr eax, 24
+        cmp al, 0x7D
+        jne .no
+        mov ecx, 0x14
+        call pci
+        shl rax, 32
+        push rax
+        mov ecx, 0x10
+        call pci
+        pop rcx
+        and eax, -16
+        or rax, rcx
+        mov rcx, PHYS
+        add rax, rcx
+        jmp .set
+.no:    mov eax, 1
+.set:   mov [lx_dreg], rax
+        pop rdx
+        pop rcx
+        pop rbx
+.r:     ret
+
+; lx_fldone: eax = 1 when the flip on its way is on the panel, else 0. Keeps the rest.
+lx_fldone:
+        push rcx
+        push rdx
+        call lx_dregs
+        mov ecx, [rax + 0x70040]
+        cmp ecx, [lx_flc]
+        je .late
+        mov ecx, [rax + 0x701AC]        ; and the picture it shows is the one asked for
+        cmp ecx, [rax + 0x7019C]
+        je .y
+.late:  call lx_fresh
+        cmp rax, [lx_flt]
+        jae .y
+        xor eax, eax
+        jmp .r
+.y:     mov eax, 1
+.r:     pop rdx
+        pop rcx
+        ret
+
+; lx_flnext: rax = when to look again (ms): the panel's next beat, from its scan line.
+; 1200 lines show and 69 do not; a line takes 6.57 us. Changes rcx rdx.
+lx_flnext:
+        call lx_dregs
+        mov ecx, [rax + 0x70000]
+        and ecx, 0xFFFFF
+        mov eax, 1200
+        sub eax, ecx
+        jns .us
+        add eax, 1269
+.us:    imul eax, eax, 6728     ; lines to 1/1024 us
+        shr eax, 10
+        xor edx, edx
+        mov ecx, 1000
+        div ecx
+        mov ecx, eax
+        call lx_fresh
+        lea rax, [rax + rcx + 1]
+        ret
+
+; lx_drmread: the event, 32 bytes: a flip is done.
+lx_drmread:
+        cmp rdx, 32
+        jb lx_einval
+        mov rcx, [lx_cur]
+        mov ecx, [rcx + P_TGID]
+        cmp [lx_flq], ecx
+        jne lx_eagain
+        call lx_fldone
+        test eax, eax
+        jz lx_eagain
+        mov dword [lx_flq], 0
+        call lx_f2clean
+        mov rcx, [lx_dreg]      ; a panel just going into self refresh may have missed the
+        mov dword [rcx + 0x700AC], 0    ; first word
+        mov dword [rsi], 2      ; FLIP_COMPLETE
+        mov dword [rsi + 4], 32
+        mov rax, [lx_flud]
+        mov [rsi + 8], rax
+        mov rax, [lx_now]
+        xor edx, edx
+        mov ecx, 1000
+        div rcx
+        mov [rsi + 16], eax     ; the time: s, us
+        imul edx, edx, 1000
+        mov [rsi + 20], edx
+        mov eax, [lx_flc]
+        inc eax
+        mov [rsi + 24], eax
+        mov dword [rsi + 28], LX_CRTC
+        mov eax, 32
+        ret
+
+
+; The panel can read a program's picture where it lies, so nothing is copied: the chip's own
+; table gets the picture's pages, and a write to the plane's surface register puts it on
+; at the panel's next beat. The pointer is then painted in the picture itself, and what was
+; under it is kept, to be put back before the program draws there again. Only for a program
+; that waits for the beat (lx_dflip), on an Intel panel set up as lx_f2can checks. Any other
+; picture goes to the screen brick, which copies it.
+LX_FSURF equ 0x7019C            ; plane 1, pipe A: the picture's address in the chip's table
+LX_FGGTT equ 0x800000           ; that table, 8 MiB into the registers
+LX_FGA  equ 0x50000000          ; three addresses there, 16 MiB apart; the gpu brick's start at
+LX_FFN  equ 3                   ; 0x60000000
+LX_FPMAX equ 64                 ; the largest pointer kept
+LX_FULEN equ 32 + LX_FPMAX * LX_FPMAX * 4
+
+; lx_f2can: rsi = a picture. ZF = 1 when it can be shown without a copy. Keeps rsi rdi.
+lx_f2can:
+        call lx_dregs
+        mov rcx, rax
+        cmp dword [lx_f2ok], 0
+        jne .set
+        mov dword [lx_f2ok], 2
+        mov dword [lx_f2now], -1
+        cmp rcx, 1
+        jbe .set
+        mov eax, [rcx + LX_FSURF]
+        mov [lx_f2ga0], eax
+        mov eax, [rcx + 0x70180]        ; on, 32 bits a dot, not tiled
+        and eax, 0x8F801C00
+        cmp eax, 0x84000000
+        jne .set
+        mov eax, [rcx + 0x70188]        ; its lines are as long as fb_base's, in 64 bytes
+        shl eax, 4
+        cmp eax, [fb_pitch]
+        jne .set
+        mov eax, [fb_h]         ; its size, less one each way
+        dec eax
+        shl eax, 16
+        add eax, [fb_w]
+        dec eax
+        cmp eax, [rcx + 0x70190]
+        jne .set
+        mov eax, [fb_pitch]
+        imul eax, [fb_h]
+        cmp eax, 0xF00000 / 4
+        ja .set
+        mov dword [lx_f2ok], 1
+.set:   cmp dword [lx_f2ok], 1
+        jne .r
+        mov eax, [fb_w]         ; the picture fits the panel, line for line
+        cmp eax, [rsi + DB_W]
+        jne .r
+        mov eax, [fb_h]
+        cmp eax, [rsi + DB_H]
+        jne .r
+        mov eax, [fb_pitch]
+        shl eax, 2
+        cmp eax, [rsi + DB_PITCH]
+.r:     ret
+
+; lx_f2show: put picture rsi (one lx_f2can took) on the panel. Keeps rsi rdi.
+lx_f2show:
+        push rbx
+        mov rax, [rsi + DB_PHYS]
+        lea rcx, [lx_f2ph]
+        xor ebx, ebx
+.find:  cmp [rcx + rbx * 8], rax
+        je .got
+        inc ebx
+        cmp ebx, LX_FFN
+        jb .find
+        mov ebx, [lx_f2nx]      ; a new one: its pages go in the table
+        cmp ebx, [lx_f2now]
+        jne .slot
+        call .succ
+.slot:  push rax
+        mov eax, ebx
+        call lx_f2back          ; the picture named there until now is left clean
+        pop rax
+        lea rcx, [lx_f2ph]
+        mov [rcx + rbx * 8], rax
+        push rbx
+        call .succ
+        mov [lx_f2nx], ebx
+        pop rbx
+        mov ecx, ebx
+        shl ecx, 24 - 12 + 3
+        add rcx, LX_FGGTT + (LX_FGA >> 12) * 8
+        add rcx, [lx_dreg]
+        mov edx, [fb_pitch]
+        imul edx, [fb_h]
+        shl edx, 2
+        add edx, 0xFFF
+        shr edx, 12
+        add edx, 64             ; the panel reads ahead: 256 KiB more, in the same piece
+        or rax, 1
+.pte:   mov [rcx], rax
+        add rcx, 8
+        add rax, 4096
+        dec edx
+        jnz .pte
+        mov rcx, [lx_dreg]
+        mov dword [rcx + 0x101008], 1   ; the table changed
+        mov eax, [rcx + 0x101008]
+.got:   mov eax, ebx
+        call lx_f2back          ; shown twice in a row: the old pointer goes first
+        mov eax, ebx
+        call lx_f2put
+        mov [lx_f2now], ebx
+        mov eax, ebx
+        shl eax, 24
+        add eax, LX_FGA
+        sfence
+        mov rcx, [lx_dreg]
+        mov dword [rcx + 0x700AC], 0    ; out of self refresh, as the screen brick does it
+        mov [rcx + LX_FSURF], eax
+        pop rbx
+        ret
+.succ:  inc ebx
+        cmp ebx, LX_FFN
+        jb .s
+        xor ebx, ebx
+.s:     ret
+
+; lx_f2clean: the pointer leaves every picture but the one on the panel: a program draws in
+; those next, or they are freed. Keeps rax rdx rsi rdi.
+lx_f2clean:
+        cmp dword [lx_f2ok], 0
+        je .r
+        push rax
+        push rdx
+        push rbx
+        xor ebx, ebx
+.n:     cmp ebx, [lx_f2now]
+        je .k
+        mov eax, ebx
+        call lx_f2back
+.k:     inc ebx
+        cmp ebx, LX_FFN
+        jb .n
+        pop rbx
+        pop rdx
+        pop rax
+.r:     ret
+
+; lx_f2home: the firmware's picture on the panel again, for the screen brick to copy to; the
+; pointer leaves the program's. Keeps rax rdx rsi rdi.
+lx_f2home:
+        cmp dword [lx_f2ok], 0
+        je .r
+        cmp dword [lx_f2now], -1
+        je .r
+        mov dword [lx_f2now], -1
+        call lx_f2clean
+        push rax
+        mov rcx, [lx_dreg]
+        mov eax, [lx_f2ga0]
+        mov [rcx + LX_FSURF], eax
+        pop rax
+.r:     ret
+
+; lx_f2ptr: the pointer moved, changed or went: the same in the picture on the panel.
+lx_f2ptr:
+        cmp dword [lx_f2ok], 0
+        je .r
+        mov eax, [lx_f2now]
+        cmp eax, -1
+        je .r
+        push rax
+        call lx_f2back
+        pop rax
+        call lx_f2put
+        mov rcx, [lx_dreg]
+        mov dword [rcx + 0x700AC], 0
+.r:     ret
+
+; lx_f2piece: r8 = slot eax's kept piece. Changes rcx.
+lx_f2piece:
+        mov ecx, eax
+        imul ecx, LX_FULEN
+        lea r8, [lx_f2u]
+        add r8, rcx
+        ret
+
+; lx_f2spot: r9 = the dot at column rdx, line r10 of slot eax's picture. Changes rcx.
+lx_f2spot:
+        mov r9d, [fb_pitch]
+        imul r9, r10
+        add r9, rdx
+        shl r9, 2
+        lea rcx, [lx_f2ph]
+        add r9, [rcx + rax * 8]
+        mov rcx, PHYS
+        add r9, rcx
+        ret
+
+; lx_f2back: slot eax gets back what was under the pointer.
+lx_f2back:
+        call lx_f2piece
+        cmp dword [r8], 0
+        je .r
+        mov dword [r8], 0
+        push rsi
+        push rdi
+        mov edx, [r8 + 4]
+        mov r10d, [r8 + 8]
+        call lx_f2spot
+        lea rsi, [r8 + 32]
+        mov edx, [r8 + 16]
+        cld
+.row:   mov rdi, r9
+        mov ecx, [r8 + 12]
+        rep movsd
+        call lx_f2out
+        dec edx
+        jnz .row
+        sfence
+        pop rdi
+        pop rsi
+.r:     ret
+
+; lx_f2out: write the dots from r9 up to rdi out to memory, where the panel reads them.
+; r9 = the next line. Changes rax.
+lx_f2out:
+        mov rax, r9
+        and rax, -64
+.l:     clflushopt [rax]
+        add rax, 64
+        cmp rax, rdi
+        jb .l
+        mov eax, [fb_pitch]
+        lea r9, [r9 + rax * 4]
+        ret
+
+; lx_f2put: keep what is under the pointer in slot eax's picture, and paint it there.
+lx_f2put:
+        call lx_f2piece
+        push rbx
+        push rsi
+        push rdi
+        push r12
+        push r13
+        push r14
+        push r15
+        mov ecx, [lx_curbo]
+        lea edx, [ecx - 1]
+        cmp edx, LX_DUMBS
+        jae .r                  ; hidden
+        imul ecx, ecx, DB_SIZE
+        lea rbx, [lx_dumb + rcx]
+        cmp dword [rbx + DB_USED], 0
+        je .r
+        xor r12d, r12d          ; the pointer's first dot and line that are on the panel
+        xor r13d, r13d
+        mov edx, [lx_curx]
+        mov r14d, [rbx + DB_W]
+        cmp r14d, LX_FPMAX
+        ja .r
+        test edx, edx
+        jns .x
+        sub r12d, edx
+        add r14d, edx
+        xor edx, edx
+.x:     mov ecx, [fb_w]
+        sub ecx, edx
+        cmp r14d, ecx
+        cmovg r14d, ecx
+        test r14d, r14d
+        jle .r
+        mov r10d, [lx_cury]
+        mov r15d, [rbx + DB_H]
+        cmp r15d, LX_FPMAX
+        ja .r
+        test r10d, r10d
+        jns .y
+        sub r13d, r10d
+        add r15d, r10d
+        xor r10d, r10d
+.y:     mov ecx, [fb_h]
+        sub ecx, r10d
+        cmp r15d, ecx
+        cmovg r15d, ecx
+        test r15d, r15d
+        jle .r
+        mov [r8 + 4], edx
+        mov [r8 + 8], r10d
+        mov [r8 + 12], r14d
+        mov [r8 + 16], r15d
+        mov dword [r8], 1
+        call lx_f2spot
+        lea r11, [r8 + 32]      ; the kept dots
+        mov esi, [rbx + DB_PITCH]
+        push rsi
+        imul rsi, r13
+        lea rax, [rsi + r12 * 4]
+        add rax, [rbx + DB_PHYS]
+        mov rbx, PHYS
+        add rbx, rax            ; the pointer's own
+.row:   mov rdi, r9
+        xor r8d, r8d
+.dot:   mov esi, [rdi]          ; what is there now
+        mov [r11], esi
+        add r11, 4
+        mov eax, [rbx + r8 * 4]
+        mov ecx, eax
+        shr ecx, 24             ; alpha
+        jz .next
+        cmp ecx, 255
+        je .put
+        neg ecx
+        add ecx, 256
+        mov edx, esi            ; what shows through: red and blue, then green
+        and edx, 0x00FF00FF
+        and esi, 0x0000FF00
+        imul rdx, rcx
+        imul rsi, rcx
+        shr rdx, 8
+        shr rsi, 8
+        and edx, 0x00FF00FF
+        and esi, 0x0000FF00
+        add eax, edx
+        add eax, esi
+.put:   mov [rdi], eax
+.next:  add rdi, 4
+        inc r8d
+        cmp r8d, r14d
+        jb .dot
+        call lx_f2out
+        add rbx, [rsp]
+        dec r15d
+        jnz .row
+        sfence
+        pop rsi
+.r:     pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rdi
+        pop rsi
+        pop rbx
+        ret
+
 
 lx_dcreate:                     ; CREATE_DUMB: height, width, bpp in; handle, pitch, size out
         cmp dword [rdx + 8], 32 ; 32 bits a dot, and 1 to 8192 dots each way: a size of 0
@@ -21699,15 +22350,18 @@ lx_show:
         cmp dword [rsi + DB_USED], 0
         je lx_zero
         mov [lx_fbshown], edi
+        call lx_f2home
         mov rdx, [rsi + DB_PHYS]
         mov rcx, [rsi + DB_W]   ; and its height
         mov esi, [rsi + DB_PITCH]
         mov edi, PICTURE
         call send
+lx_shown:
         xor eax, eax            ; a freed picture the screen showed until now
         xchg rax, [lx_fbdead]
         test rax, rax
         jz lx_zero
+        call lx_f2clean
         call mo_unref
         jmp lx_zero
 
@@ -21729,6 +22383,10 @@ lx_ddestroy:                    ; DESTROY_DUMB: a picture its program is done wi
 ; lx_dreap: edi = a program that ended. The pictures it made are freed, so the
 ; greeter and the next frame find room.
 lx_dreap:
+        cmp [lx_flq], edi
+        jne .fl
+        mov dword [lx_flq], 0
+.fl:
         push rbx
         push r12
         mov r12d, edi
@@ -21755,11 +22413,13 @@ lx_dfree:
         imul eax, edi, DB_SIZE
         lea rsi, [lx_dumb + rax]
         mov dword [rsi + DB_USED], 0
+        call lx_f2clean
         cmp edi, [lx_curbo]
         jne .nc
         mov dword [lx_curbo], 0
         push rsi
         push rdi
+        call lx_f2ptr
         xor edx, edx            ; no picture: hidden
         mov rcx, [lx_curx]
         mov edi, POINTER
@@ -21789,7 +22449,8 @@ lx_dcursor:
         mov [lx_curx], eax
         mov eax, [rdx + 12]
         mov [lx_cury], eax
-.say:   xor edx, edx            ; no picture: hidden
+.say:   call lx_f2ptr
+        xor edx, edx            ; no picture: hidden
         mov eax, [lx_curbo]
         lea ecx, [eax - 1]
         cmp ecx, LX_DUMBS
@@ -22665,4 +23326,22 @@ lx_tay:         resd 1
 lx_fnamed:      resq 1          ; how often an entry got a name,
 lx_fmoved:      resq 1          ; and how often one went away or a load came (lx_find)
 lx_fmemo:       resb FM_N * FM_SIZE     ; lx_find's last answers
+                alignb 8
+lx_dreg:        resq 1          ; the screen chip's registers (lx_dregs): 0 not looked, 1 none
+lx_flt:         resq 1          ; a flip on its way: when it counts as done at the latest (ms)
+lx_flud:        resq 1          ; the word its program gave with it
+lx_flc:         resd 1          ; the panel's picture counter when it was asked for
+lx_flq:         resd 1          ; the program that waits for it, 0 for none
+lx_flw:         resd 1          ; the program that last looked for such a word
+lx_f2was:       resd 1          ; unused since 38; the old build's flag stood here
+lx_f2now:       resd 1          ; the slot on the panel, or on its way there; -1 none
+lx_f2ga0:       resd 1          ; the firmware's own picture in the chip's table
+                resd 1          ; unused since 38
+lx_f2nx:        resd 1          ; the slot to name anew next
+lx_f2ph:        resq LX_FFN     ; the picture in each slot (physical), 0 none
+lx_f2u:         resb LX_FFN * LX_FULEN  ; each slot's kept piece: dd used, x, y, w, h, dots at 32
+lx_f2ok:        resd 1          ; pictures shown without a copy: 0 not looked, 1 yes, 2 no
+lx_bn:          resd 1          ; lx_boost: pictures since the last rest, LX_BPICS at most
+lx_blast:       resq 1          ; when the last one came
+lx_bend:        resq 1          ; when the quicker CPU ends, 0 for not now
 section .text
