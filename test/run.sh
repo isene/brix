@@ -28,7 +28,7 @@ boot() {
     cp $OVMF/OVMF_VARS_4M.fd "$T/vars.fd"
     mkfifo "$T/s.in" "$T/s.out" "$T/m.in" "$T/m.out"
     # An IDE disk made one boot in three stall in the firmware; virtio does not.
-    qemu-system-x86_64 -accel kvm -accel tcg -cpu max -m "${2:-296}" ${NET:--net none} ${SND:-} ${USB:-} ${CARDS:-} -display none \
+    qemu-system-x86_64 ${ACCEL:--accel kvm -accel tcg} -cpu max -m "${2:-296}" ${NET:--net none} ${SND:-} ${USB:-} ${CARDS:-} -display none \
         -drive if=pflash,format=raw,readonly=on,file=$OVMF/OVMF_CODE_4M.fd \
         -drive if=pflash,format=raw,file="$T/vars.fd" \
         -drive if=virtio,format=raw,file=fat:rw:"$T/esp" ${DISK:+-drive if=virtio,format=raw,file=$DISK} \
@@ -821,10 +821,12 @@ seen "FULL 1" && seen "MORE 1" && has "linux: wc found no free memory and was en
 type_line "dash -c 'cd /tmp && seq 300000 > big && cp big big2 && tar cf b.tar big && mkdir bx && cd bx && tar xf ../b.tar && cmp ../big ../big2 && cmp ../big big && cd .. && rm -r big big2 b.tar bx && echo BIG\"\"OK'"
 has "BIGOK" && ok "cp and tar copy and pack a 2 MB file, byte for byte" \
     || bad "cp and tar copy and pack a 2 MB file, byte for byte"
-# rm is a Simpler program and keeps what its last run deleted, for `simpler undo`: 8 MB here,
-# saved to the disk. The boot that runs six busy programs later has no memory to spare for it
-type_line "dash -c ': > /zz; rm /zz; echo UN\"\"DONE'"     # a new run of rm drops the old copies first
-seen "UNDONE"
+# rm is a Simpler program and keeps what its last run deleted, for `simpler undo`. Files live
+# in memory here, so SIMPLER_KEEP_MAX stops it at 1 MB: the four 2 MB files leave no copy
+type_line "dash -c 'echo KE\"\"PT \$(cat /.local/state/simpler/undo/*/[0-9]* | wc -c)'"
+seen "KEPT"
+lines | grep -Eq 'KEPT +[0-9]{1,6}$' && ok "rm keeps no undo copy of a file over 1 MB" \
+    || bad "rm keeps no undo copy of a file over 1 MB"
 has "      0 100% /" && ok "df says no room is left for files when the memory is full" \
     || bad "df says no room is left for files when the memory is full"
 type_line "dash -c 'orphan; sleep 1'"

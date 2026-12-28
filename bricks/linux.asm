@@ -22588,9 +22588,11 @@ lx_rows:        dw 24
   %define LX_HOME "HOME=/"
   %define LX_PATH "PATH=/bin:/usr/bin"
 %endif
-%define LX_ENV LX_HOME, 0, LX_PATH, 0, "TERM=xterm-256color", 0, "USER=brix", 0, "SHELL=/bin/bare", 0, "DISPLAY=:7", 0, LX_GTK
+%define LX_ENV LX_HOME, 0, LX_PATH, 0, "TERM=xterm-256color", 0, "USER=brix", 0, "SHELL=/bin/bare", 0, "DISPLAY=:7", 0, LX_KEEP_MAX, 0, LX_GTK
+; files live in memory here, so a Simpler tool (rm, mv, cp) keeps no undo copy of a file over 1 MB
+%define LX_KEEP_MAX "SIMPLER_KEEP_MAX=1048576"
 %define LX_GTK "GSK_RENDERER=cairo", 0, "GDK_BACKEND=x11", 0, "NO_AT_BRIDGE=1", 0, "XDG_RUNTIME_DIR=/tmp", 0, "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1", 0, "GIGACAGE_ENABLED=no", 0, "LIBGL_ALWAYS_SOFTWARE=1", 0, "XCURSOR_PATH=/usr/share/chasm/xcursors", 0, "WEBKIT_DISABLE_COMPOSITING_MODE=1", 0, "INTEL_DEBUG=noccs,nofc", 0
-LX_ENVC  equ 16                 ; how many settings LX_ENV has; GTK draws with cairo, WebKit without GL
+LX_ENVC  equ 17                 ; how many settings LX_ENV has; GTK draws with cairo, WebKit without GL
 lx_boot:                        ; what starts at boot, as lx_args keeps it
 %ifdef DESK
                 dd 3, LX_ENVC   ; brix-greet; once you prove who you are, its

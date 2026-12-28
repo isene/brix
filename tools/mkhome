@@ -390,6 +390,22 @@ if (( ${#decks[@]} )); then     # a Claude Code session of yours, to go on with 
     lib=$(python3 -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')
     find "$lib" -type f -not -path '*/test/*' -not -path '*/__pycache__/*' -not -path '*/idlelib/*' \
         -not -path '*/tkinter/*' -not -path '*/ensurepip/*' -not -path '*/config-*' -not -name '* *' >> "$L"
+    # The test suite on Brix OS itself (0.0.374): the test machine with its firmware, and
+    # this Linux's own small tools in /opt/gnu/bin, where Brix OS's tools differ. test/run.sh
+    # there: PATH=/opt/gnu/bin:$PATH ACCEL="-accel tcg" test/run.sh. For the place only.
+    if b=$(command -v qemu-system-x86_64); then
+        echo "$(readlink -f "$b") => /usr/bin/qemu-system-x86_64" >> "$L"
+        for f in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/seabios/*.bin \
+                 /usr/share/qemu/efi-*.rom /usr/share/qemu/pxe-*.rom /usr/share/qemu/kvmvapic.bin \
+                 /usr/share/qemu/linuxboot*.bin /usr/share/qemu/multiboot*.bin /usr/share/qemu/pvh.bin; do
+            [[ -f $f ]] && echo "$(readlink -f "$f") => $f" >> "$L"
+        done
+        for p in truncate mkfifo stat shuf mktemp od readlink expr stty dd tac cksum tee tail head \
+                 sort uniq cut tr wc seq date sleep env dirname basename base64 sha256sum sha1sum \
+                 md5sum du cmp comm paste nl fold expand touch yes debugfs e2fsck mke2fs; do
+            b=$(command -v "$p") && echo "$(readlink -f "$b") => /opt/gnu/bin/$p" >> "$L"
+        done
+    fi
     mkdir -p "$o/etc"
     printf '[core]\n\tpager = cat\n' > "$o/etc/gitconfig"     # Brix OS has no pager
     echo "$o/etc/gitconfig => /etc/gitconfig" >> "$L"

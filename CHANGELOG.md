@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.374
+
+- `rm`, `mv`, `cp` and the other tools written in Simpler keep no undo copy of a file
+  larger than 1 MB. Files live in memory here, so the copy of a deleted film cost its
+  whole size until the next `rm`. Brix OS sets `SIMPLER_KEEP_MAX=1048576` for every
+  program it starts; Simpler on other systems keeps its 16 MB.
+- The tools in `programs/` are built anew with that Simpler.
+- The suite can run without KVM (`ACCEL="-accel tcg"`), as it will on Brix OS itself.
+
 ## 0.0.373
 
 Found, written and measured on the Dell by the Brix OS session; tested here in the suite.
