@@ -77,7 +77,7 @@ base_go:
         call b_pci
         lea rax, [image]
         call b_phys
-        mov edi, 31             ; a message no brick hears: the loop must take it
+        mov edi, BUS_SHOWN      ; a message no brick hears: the loop must take it
         xor esi, esi
         call b_send
         jmp bus_loop
@@ -1001,7 +1001,7 @@ swap_apply:
         rep stosb
         lea rdi, [start_msg]
 .go:    mov qword [swap_hdr], 0
-        mov dword [msg], 31     ; no brick hears 31: should the new brick break, the
+        mov dword [msg], BUS_SHOWN      ; no brick hears it: should the new brick break, the
         call brick_call         ; fault path hands the bricks after it nothing old
         mov dword [current], -1
         jmp bus_loop
@@ -1394,7 +1394,7 @@ wall_set:
 ; the next message (swap_apply). Its memory stays where the old one's is.
 ; The place is the one swap_gap gave last, which serves once. eax = 0, -EINVAL (built
 ; for another build or place, or too big), -ENOSPC (bigger than the gap), or -EBUSY (a
-; swap waits still). Changes rcx rdx rsi rdi r8.
+; swap waits still). Changes rcx rdx rsi rdi r8 r9.
 b_brick_swap:
         cmp dword [swap_due], 0
         jne .busy
@@ -1415,9 +1415,11 @@ b_brick_swap:
         je .at
         jmp .inval
 .brick:
-        mov r8d, eax            ; a brick in ring 3 is not swapped yet: its code would
-        shl r8d, 5              ; need its pages opened to ring 3
-        test byte [manifests + r8 + 20], RING3
+        mov r8d, eax            ; a brick in ring 3 has its stack first in its memory: the
+        shl r8d, 5              ; header's bit 1 says that it was built so
+        mov r8b, [manifests + r8 + 20]
+        xor r8b, [rsi + 20]
+        test r8b, RING3
         jnz .inval
 .at:    mov rdi, [swap_at]
         test rdi, rdi
@@ -1452,10 +1454,22 @@ b_brick_swap:
         sub rcx, rdi
         neg rcx
         mov [r8], ecx
+        mov ecx, 2              ; its pages: written now,
+        call .pages
+        push rdi
         mov rcx, rdx
         cld
         rep movsb
-        inc eax
+        pop rdi
+        cmp eax, SW_BASE - 1
+        je .due
+        mov r8d, eax
+        shl r8d, 5
+        test byte [manifests + r8 + 20], RING3
+        jz .due
+        mov ecx, 4              ; and then, for a brick in ring 3, read and run by it alone
+        call .pages
+.due:   inc eax
         mov [swap_due], eax
         xor eax, eax
         ret
@@ -1466,6 +1480,28 @@ b_brick_swap:
         cmp [rsi + 40], r8
         ja .inval
         jmp .in
+; the pages of the rdx bytes at rdi, in the swap room: cl = 2 to write, or 4 to be read by
+; ring 3 and written by nobody. Changes rcx r8 r9.
+.pages: push rax
+        push rdi
+        mov r8, rdi
+        lea rax, [image]
+        sub r8, rax
+        shr r8, 12              ; the first one's number in the image
+        lea r9, [rdx + 4095]
+        shr r9, 12              ; and how many
+        lea rax, [pt_high]
+        lea r8, [rax + r8 * 8]
+.pg:    and byte [r8], ~6
+        or [r8], cl
+        invlpg [rdi]
+        add r8, 8
+        add rdi, 4096
+        dec r9
+        jnz .pg
+        pop rdi
+        pop rax
+        ret
 .busy:  mov eax, -16
         ret
 .full:  mov eax, -28

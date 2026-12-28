@@ -13,7 +13,7 @@ DL_ACPI equ 1                   ; 0: never call the firmware; the brightness key
 %ifdef TEST
 dell_hears equ bit(START) | bit(TICK) | bit(LOOK) | bit(KEY)
 %else
-dell_hears equ bit(START) | bit(TICK) | bit(LOOK)
+dell_hears equ bit(START) | bit(TICK) | bit(LOOK) | bit(LIGHT)
 %endif
 dell_sends equ bit(BATTERY) | bit(TEXT) | bit(SCAN)
 dell_lines equ 0
@@ -38,6 +38,8 @@ dell:   mov eax, [rdi]
         je dl_tick
         cmp eax, LOOK
         je dl_look
+        cmp eax, LIGHT
+        je dl_row
         cmp eax, START
         jne .r
         call dl_find
@@ -71,6 +73,35 @@ dl_tick:
         mov [dl_last], rax
         jmp dl_lid
 .r:     ret
+
+; dl_row: the screen was dimmed (LIGHT with n = 3, a = 1) or is lit again (a = 0). The
+; controller hears what Dell's own ACPI code (PEPD's _DSM) writes to its byte 0xB9 then:
+; 3, the screen is off, and 7, standby starts; or 8, standby ends, and 4, the screen is on.
+; On 7 the touch row above the keys goes dark; 3 alone does not do it (tried 2026-12-27).
+; Byte 0xB8 = 1 says first that the system knows such standby.
+dl_row: cmp dword [rdi + 4], 3
+        jne .no
+        cmp byte [dl_bat], 0
+        je .no
+        push rbx
+        push qword [rdi + 8]
+        mov bx, 0x01B8
+        call dl_ecwr
+        pop rax
+        mov bx, 0x03B9
+        test eax, eax
+        jnz .two
+        mov bh, 8
+.two:   push rbx
+        call dl_ecwr
+        pop rbx
+        xor bh, 4               ; 3 becomes 7
+        cmp bh, 7
+        je .last
+        mov bh, 4               ; and after 8 comes 4
+.last:  call dl_ecwr
+        pop rbx
+.no:    ret
 
 ; dl_look: read the battery and say it, with BATTERY. The controller's event words are
 ; read first. No answer from the controller: nothing is said, and linux keeps the last

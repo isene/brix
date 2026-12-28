@@ -1207,6 +1207,7 @@ lx_used:
         cmp byte [lx_dimst], 0
         je .r
         mov byte [lx_dimst], 0
+        or byte [lx_dimset], 2  ; the status bar hears of it (lx_lightis)
         push rcx
         push rdx
         push rsi
@@ -1219,6 +1220,8 @@ lx_used:
         xor esi, esi
         mov edi, LIGHT
         call send
+        xor edx, edx            ; and the laptop's touch row
+        call lx_row
         pop r11
         pop r10
         pop r9
@@ -1229,6 +1232,11 @@ lx_used:
         pop rcx
 .r:     pop rax
         ret
+
+; lx_row: tell the laptop's brick that the screen was dimmed (edx = 1) or lit again (0).
+lx_row: mov esi, 3
+        mov edi, LIGHT
+        jmp send
 
 ; lx_dimchk: every 5 s. On battery, with no key, pointer move, finger or sound for
 ; lx_dimms, the backlight goes to a tenth; after lx_darkms it goes dark. 0 means never.
@@ -1277,12 +1285,15 @@ lx_dimchk:
         mov eax, [lx_lnow]
         mov [lx_lsave], eax
         mov byte [lx_dimst], 1
+        mov edx, 1
+        call lx_row
         mov eax, [lx_lfull]
         xor edx, edx
         mov ecx, 10
         div ecx
         cmp eax, [lx_lsave]
         jae .r                  ; it is that low already
+        or byte [lx_dimset], 2
         mov edx, eax
         jmp .set
 .dark:  cmp byte [lx_dimst], 2
@@ -1291,6 +1302,8 @@ lx_dimchk:
         jne .d2
         mov eax, [lx_lnow]
         mov [lx_lsave], eax
+        mov edx, 1
+        call lx_row
 .d2:    mov byte [lx_dimst], 2
         xor edx, edx
 .set:   xor esi, esi
@@ -1306,7 +1319,23 @@ lx_lightis:
         mov [lx_lnow], eax
         mov rax, [rdi + 16]
         mov [lx_lfull], eax
-        ret
+        btr dword [lx_dimset], 1
+        jnc .r
+        lea rax, [lx_procs]     ; dimmed or lit again by itself: tile-strip reads its
+.p:     mov ecx, [rax + P_STATE]        ; segments again at SIGURG, as after a brightness
+        dec ecx                 ; key, so it shows the level the screen has. One that does
+        cmp ecx, 1              ; not wait for the signal ignores it
+        ja .n                   ; neither RUN nor SLEEP
+        mov rcx, "tile-str"
+        cmp [rax + P_NAME], rcx
+        jne .n
+        mov edi, [rax + P_PID]
+        mov esi, 23             ; SIGURG
+        jmp lx_kill
+.n:     add rax, P_SIZE
+        cmp rax, [lx_pend]
+        jb .p
+.r:     ret
 
 ; lx_clockis: the timer brick read the clock chip: a = seconds since 1970, now. Only the
 ; first one counts, so a timer brick that starts again does not move the clock.
@@ -7803,7 +7832,39 @@ lx_find:
         jnc .mem
         pop rbx
         ret
-.mem:   lea rbx, [lx_files]
+.mem:   lea rsi, [lx_pbuf]      ; a search walks all entries (0.3 ms for 17000), so the
+        mov eax, 0x811C9DC5     ; last answers are kept: rdx = this path's slot
+.h:     movzx ecx, byte [rsi]
+        inc rsi
+        xor eax, ecx
+        imul eax, eax, 16777619
+        test ecx, ecx
+        jnz .h
+        mov ecx, eax
+        shr ecx, 16
+        xor eax, ecx
+        and eax, FM_N - 1
+        imul eax, eax, FM_SIZE
+        lea rdx, [lx_fmemo]
+        add rdx, rax
+        mov rbx, [rdx + FM_ENT]
+        test rbx, rbx
+        jz .notd
+        mov rax, [lx_fmoved]    ; it was found there: right while no entry went away and
+        cmp [rdx + FM_GEN], rax ; it still has the name (one that goes loses it first)
+        jne .walk
+        lea rdi, [rbx + 24]
+        call .same
+        jne .walk
+        mov rax, rbx
+        jmp .is
+.notd:  mov rax, [lx_fnamed]    ; it was not there: right while no entry got a name
+        cmp [rdx + FM_GEN], rax
+        jne .walk
+        lea rdi, [rdx + FM_PATH]
+        call .same
+        je .none2
+.walk:  lea rbx, [lx_files]
 .look:  cmp qword [rbx], 0
         je .none
         lea rsi, [lx_pbuf]
@@ -7815,8 +7876,11 @@ lx_find:
         inc rdi
         test al, al
         jnz .cmp
+        mov rax, [lx_fmoved]
+        mov [rdx + FM_GEN], rax
+        mov [rdx + FM_ENT], rbx
         mov rax, rbx
-        cmp dword [rax + 16], 0
+.is:    cmp dword [rax + 16], 0
         jne .hit
         add rax, [rax + 8]      ; another name for an entry further up
 .hit:   pop rbx
@@ -7829,7 +7893,16 @@ lx_find:
 .isdir: ret
 .next:  add rbx, [rbx]
         jmp .look
-.none:  cmp dword [lx_pbuf], "/pro"
+.none:  mov rax, [lx_fnamed]
+        mov [rdx + FM_GEN], rax
+        mov qword [rdx + FM_ENT], 0
+        lea rdi, [rdx + FM_PATH]
+        lea rsi, [lx_pbuf]
+.keep:  lodsb
+        stosb
+        test al, al
+        jnz .keep
+.none2: cmp dword [lx_pbuf], "/pro"
         jne .no
         cmp word [lx_pbuf + 4], "c/"
         jne .no
@@ -7843,6 +7916,22 @@ lx_find:
         xor eax, eax            ; that name (lx_mkent, rename say ENAMETOOLONG)
         pop rbx
         ret
+.same:  lea rsi, [lx_pbuf]      ; ZF = 1: the string at rdi is lx_pbuf's
+.sc:    mov al, [rsi]
+        cmp al, [rdi]
+        jne .sr
+        inc rsi
+        inc rdi
+        test al, al
+        jnz .sc
+.sr:    ret
+; what lx_find keeps of one search. An entry that gets a name, by lx_move, rename or a
+; load, adds one to lx_fnamed; places that become one (lx_hole) or a load to lx_fmoved.
+FM_ENT   equ 0                  ; dq: the entry, 0 when there was none
+FM_GEN   equ 8                  ; dq: lx_fmoved then, or lx_fnamed when there was none
+FM_PATH  equ 16                 ; 256 bytes: the path, only when there was none
+FM_SIZE  equ 272
+FM_N     equ 256
 lx_etoolong:
         mov rax, -36
         ret
@@ -8327,7 +8416,7 @@ lx_tomb:
 .r:     pop rsi
         ret
 
-lx_rename:                      ; rename(old, new): files only
+lx_rename:                      ; rename(old, new)
         push rsi
         call lx_findf
         pop rdi
@@ -8336,7 +8425,7 @@ lx_rename:                      ; rename(old, new): files only
         cmp rax, lx_fent
         je fuse_rename          ; a FUSE program's
         cmp dword [rax + 16], DIR
-        je .dir
+        je lx_rndir
         push rax
         call lx_find            ; lx_pbuf: the new name
         pop rcx
@@ -8373,6 +8462,7 @@ lx_rename:                      ; rename(old, new): files only
         jz lx_enospc
         mov rcx, rax
 .name:  push rcx
+        inc qword [lx_fnamed]
         inc dword [lx_incook]   ; inotify: IN_MOVED_FROM and IN_MOVED_TO share a number
         lea rsi, [rcx + 24]
         mov edx, 0x40
@@ -8393,7 +8483,224 @@ lx_rename:                      ; rename(old, new): files only
         mov ecx, [lx_incook]
         call lx_inoev
         jmp lx_zero
-.dir:   mov rax, -18            ; EXDEV: folders stay where they are
+.dir:   mov rax, -18            ; EXDEV
+        ret
+
+; lx_rndir: rename a folder, for lx_rename: rax = its entry, rdi = the new path. Each
+; name under it changes, and so does the folder of each program in it; the bytes stay. A
+; folder with built-in files under it, and any folder while a FUSE program serves one,
+; answers EXDEV, so mv copies it.
+RD_NEW   equ 0                  ; its frame, at rbp: the new path,
+RD_OLD   equ 256                ; the old one,
+RD_TMP   equ 512                ; and a name being made
+RD_SIZE  equ 768
+lx_rndir:
+        push rbx
+        push rbp
+        push r12
+        push r13
+        push r14
+        push r15
+        sub rsp, RD_SIZE
+        mov rbp, rsp
+        cld
+        mov rbx, rax            ; rbx = the folder
+        shr rax, 32
+        cmp eax, LX_RAMHI
+        jne .xdev               ; built in
+        cmp dword [lx_fusen], 0
+        jne .xdev
+        call lx_find            ; lx_pbuf = the new path, r14 = what has that name now
+        mov r14, rax
+        mov rax, -36            ; ENAMETOOLONG
+        cmp byte [lx_toolong], 0
+        jne .out
+        mov rax, -20            ; ENOTDIR: "file/"
+        cmp byte [lx_notdir], 0
+        jne .out
+        xor eax, eax
+        cmp r14, rbx
+        je .out                 ; the same folder
+        lea rsi, [rbx + 24]
+        lea rdi, [rbp + RD_OLD]
+        call .copy
+        mov r12d, ecx           ; r12d = the old path's length
+        lea rsi, [lx_pbuf]
+        lea rdi, [rbp + RD_NEW]
+        call .copy
+        mov r13d, ecx           ; r13d = the new one's
+        lea rsi, [rbp + RD_NEW]
+        call .under
+        mov rax, -22            ; EINVAL: into itself
+        je .out
+        test r14, r14
+        jz .par
+        mov rax, -20            ; ENOTDIR: onto a file
+        cmp dword [r14 + 16], DIR
+        jne .out
+        mov rax, r14
+        shr rax, 32
+        cmp eax, LX_RAMHI
+        jne .xdev
+        lea rdx, [lx_files]     ; onto a folder: only when nothing is in it
+.ew:    cmp qword [rdx], 0
+        je .walk0
+        lea rsi, [rbp + RD_NEW]
+        lea rdi, [rdx + 24]
+        mov ecx, r13d
+        repe cmpsb
+        jne .en
+        cmp byte [rdi], '/'
+        mov rax, -39            ; ENOTEMPTY
+        je .out
+.en:    add rdx, [rdx]
+        jmp .ew
+.par:   lea rdi, [rbp + RD_NEW] ; the folder it goes in must be there
+        mov ecx, r13d
+.ps:    dec ecx
+        jz .walk0               ; in /
+        cmp byte [rdi + rcx], '/'
+        jne .ps
+        mov byte [rdi + rcx], 0
+        lea r15, [rdi + rcx]
+        call lx_findr
+        mov byte [r15], '/'
+        mov rcx, -2             ; ENOENT
+        test rax, rax
+        jz .err
+        mov rcx, -20            ; ENOTDIR
+        cmp dword [rax + 16], DIR
+        jne .err
+.walk0: lea rdx, [lx_files]     ; before a name changes: can they all?
+.w0:    cmp qword [rdx], 0
+        je .go
+        lea rsi, [rdx + 24]
+        call .under
+        jne .n0
+        mov rax, rdx
+        shr rax, 32
+        cmp eax, LX_RAMHI
+        jne .xdev
+        xor ecx, ecx
+.l0:    inc ecx
+        cmp byte [rdx + 24 + rcx], 0
+        jne .l0
+        sub ecx, r12d
+        add ecx, r13d
+        cmp ecx, 255
+        mov rax, -36            ; ENAMETOOLONG
+        ja .out
+.n0:    add rdx, [rdx]
+        jmp .w0
+.go:    test r14, r14
+        jz .ev
+        mov byte [r14 + 24], 0  ; the empty folder it replaces goes
+        mov rax, r14
+        call lx_gone
+.ev:    inc dword [lx_incook]
+        lea rsi, [rbp + RD_OLD]
+        mov edx, 0x40000040     ; inotify: IN_MOVED_FROM of a folder
+        mov ecx, [lx_incook]
+        call lx_inoev
+        mov rbx, lx_ram         ; the names; all of them are in lx_ram
+.w1:    cmp qword [rbx], 0
+        je .cwd
+        lea rsi, [rbx + 24]
+        call .under
+        jne .n1
+        call lx_tomb            ; a built-in file of the old name stays gone
+        xor r15d, r15d          ; r15 = its time of change, if it keeps one
+        cmp byte [rbx + RAM_MT - 1], 0
+        jne .nt
+        mov r15, [rbx + RAM_MT]
+.nt:    lea rsi, [rbx + 24]
+        call .make
+        cmp byte [rbp + RD_TMP + RAM_MT - 24 - 1], 0
+        jne .put
+        mov [rbp + RD_TMP + RAM_MT - 24], r15
+.put:   lea rsi, [rbp + RD_TMP]
+        lea rdi, [rbx + 24]
+        mov ecx, 256 / 8
+        rep movsq
+.n1:    add rbx, [rbx]
+        jmp .w1
+.cwd:   inc qword [lx_fnamed]
+        lea rbx, [lx_procs]     ; the programs in it
+.w2:    cmp dword [rbx + P_STATE], 0
+        je .n2
+        lea rsi, [rbx + P_CWD]
+        call .under
+        jne .n2
+        xor ecx, ecx
+.l2:    inc ecx
+        cmp byte [rbx + P_CWD + rcx], 0
+        jne .l2
+        sub ecx, r12d
+        add ecx, r13d
+        cmp ecx, 255
+        ja .n2
+        lea rsi, [rbx + P_CWD]
+        call .make
+        lea rsi, [rbp + RD_TMP]
+        lea rdi, [rbx + P_CWD]
+        mov ecx, 256 / 8
+        rep movsq
+.n2:    add rbx, P_SIZE
+        cmp rbx, [lx_pend]
+        jb .w2
+        lea rsi, [rbp + RD_NEW]
+        mov edx, 0x40000080     ; IN_MOVED_TO
+        mov ecx, [lx_incook]
+        call lx_inoev
+        xor eax, eax
+.out:   add rsp, RD_SIZE
+        pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbp
+        pop rbx
+        ret
+.err:   mov rax, rcx
+        jmp .out
+.xdev:  mov rax, -18            ; EXDEV
+        jmp .out
+; .copy: the string at rsi to rdi, at most 256 bytes with its 0. ecx = its length
+.copy:  xor ecx, ecx
+.cc:    mov al, [rsi + rcx]
+        mov [rdi + rcx], al
+        inc ecx
+        test al, al
+        jnz .cc
+        dec ecx
+        ret
+; .under: ZF = 1: the path at rsi is the old folder or lies in it. Keeps rsi, changes rdi rcx
+.under: push rsi
+        lea rdi, [rbp + RD_OLD]
+        mov ecx, r12d
+        repe cmpsb
+        jne .ur
+        cmp byte [rsi], 0
+        je .ur
+        cmp byte [rsi], '/'
+.ur:    pop rsi
+        ret
+; .make: RD_TMP = the path at rsi, with the new folder for the old, then zeros
+.make:  push rsi
+        lea rdi, [rbp + RD_TMP]
+        xor eax, eax
+        mov ecx, 256 / 8
+        rep stosq
+        lea rsi, [rbp + RD_NEW]
+        lea rdi, [rbp + RD_TMP]
+        mov ecx, r13d
+        rep movsb
+        pop rsi
+        add rsi, r12
+.mk:    lodsb
+        stosb
+        test al, al
+        jnz .mk
         ret
 
 ; lx_mkent: a new file or folder (mode eax) named lx_pbuf, in a folder that
@@ -8436,6 +8743,8 @@ lx_mkent:
         jz .r
         cmp dword [rax + 16], DIR
         jne .no
+        mov rcx, rax            ; the folder changed now
+        call lx_stamp
 .top:   lea rcx, [lx_nent]
         xor edx, edx
         call lx_move
@@ -8483,8 +8792,10 @@ lx_move:
         lea rax, [r12 + rdx + RAM_HDR + 8]
         mov rcx, LX_RAM
         cmp rax, rcx
-        ja .full
-        lea rax, [rdx + RAM_HDR]
+        jbe .grow
+        add r12, [rbx]          ; no room after it: a free place, as for any other file.
+        jmp .new                ; It once got ENOSPC here with 1.2 GiB free
+.grow:  lea rax, [rdx + RAM_HDR]
         mov [rbx], rax
         add rax, r12
         mov [lx_ram_used], rax
@@ -8508,7 +8819,29 @@ lx_move:
         jmp .fill
 .hole:  call .room
         jc .full
-.fill:  mov rax, [rbx + 8]
+        mov rcx, [rdi]          ; what the file does not need stays a free place of its
+        sub rcx, rdx            ; own: an empty folder once took 82 MiB
+        sub rcx, RAM_HDR
+        cmp rcx, RAM_HDR
+        jb .fill
+        lea rax, [rdi + rdx + RAM_HDR]
+        push rdi
+        push rcx
+        mov rdi, rax
+        lea rcx, [rax + RAM_HDR]
+        call lx_mem             ; memory for its header, or it stays one place
+        pop rcx
+        pop rdi
+        jc .fill
+        mov [rax], rcx
+        mov qword [rax + 8], 0
+        mov dword [rax + 16], 0
+        mov dword [rax + 20], RAM_HDR
+        mov byte [rax + 24], 0
+        lea rcx, [rdx + RAM_HDR]
+        mov [rdi], rcx
+.fill:  inc qword [lx_fnamed]
+        mov rax, [rbx + 8]
         mov [rdi + 8], rax
         mov eax, [rbx + 16]
         mov [rdi + 16], eax
@@ -8608,36 +8941,87 @@ lx_mem:
         pop rax
         ret
 
-; lx_hole: rax = the smallest place in lx_ram a deleted file left, with room for rdx
-; bytes, or 0. A place a deleted built-in keeps (TOMB) stays, and so does one an open
+; lx_hole: rax = the smallest place in lx_ram deleted files left, with room for rdx
+; bytes, or 0. Free places next to each other become one on the way, and their memory
+; goes back. A place a deleted built-in keeps (TOMB) stays, and so does one an open
 ; file still reads. It changes rcx rsi rdi r8 r9.
 lx_hole:
+        push r10
+        push r11
         xor eax, eax
         mov r8, -1              ; r8 = the smallest room found
         mov rsi, lx_ram
 .e:     mov rcx, [rsi]
-        jrcxz .r
-        cmp byte [rsi + 24], 0
+        test rcx, rcx
+        jz .r
+        mov rdi, rsi
+        call .gone
         jne .n
-        cmp dword [rsi + 16], TOMB
-        je .n
-        sub rcx, RAM_HDR        ; its room
+        lea r10, [rsi + rcx]    ; r10 = the entry after it
+        xor r11d, r11d          ; r11d = 1: they became one
+.j:     cmp qword [r10], 0
+        je .jd
+        mov rdi, r10
+        call .gone
+        jne .jd
+        call .open              ; an open file reads the next one
+        je .jd
+        test r11d, r11d
+        jnz .add
+        mov rdi, rsi
+        call .open              ; or this one
+        je .jd
+        inc r11d
+        inc qword [lx_fmoved]
+.add:   add rcx, [r10]
+        add r10, [r10]
+        jmp .j
+.jd:    test r11d, r11d
+        jz .one
+        mov [rsi], rcx
+        push rax
+        push rcx
+        push rdx
+        lea rdi, [rsi + RAM_HDR]
+        mov rcx, r10
+        call lx_give
+        pop rdx
+        pop rcx
+        pop rax
+.one:   sub rcx, RAM_HDR        ; its room
         cmp rcx, rdx
         jb .n
         cmp rcx, r8
         jae .n
-        lea rdi, [lx_ofiles]
-        mov r9d, LX_FILES
-.o:     cmp [rdi + F_A], rsi
+        mov rdi, rsi
+        call .open
         je .n
-        add rdi, F_SIZE
-        dec r9d
-        jnz .o
         mov r8, rcx
         mov rax, rsi
 .n:     add rsi, [rsi]
         jmp .e
-.r:     ret
+.r:     pop r11
+        pop r10
+        ret
+; .gone: ZF = 1: the entry at rdi is a place a deleted file left
+.gone:  cmp byte [rdi + 24], 0
+        jne .gr
+        cmp dword [rdi + 16], TOMB
+        setne r9b
+        cmp r9b, 1
+.gr:    ret
+; .open: ZF = 1: an open file reads the entry at rdi. Changes rdi r9
+.open:  push rcx
+        lea r9, [lx_ofiles]
+        mov ecx, LX_FILES
+.o:     cmp [r9 + F_A], rdi
+        je .or
+        add r9, F_SIZE
+        dec ecx
+        jnz .o
+        or ecx, 1               ; ZF = 0
+.or:    pop rcx
+        ret
 
 lx_fwrite:                      ; a file: rax = it, rsi = buf, rdx = n
         push rbx
@@ -9203,8 +9587,12 @@ lx_lseek:                       ; lseek(fd, offset, whence)
         mov rax, -29            ; ESPIPE
         ret
 
-; getdents64(fd, buf, n): the folder's entries. The place counts entries of
-; lx_files already looked at.
+; getdents64(fd, buf, n): the folder's entries. The place in the folder is a number that
+; only grows along the list: the count for a built-in file, GD_RAM and where it lies for
+; one in lx_ram, and GD_PID and the count for /proc's programs. So places that become one
+; (lx_hole) or two (lx_move) while a program lists and deletes make it skip nothing.
+GD_RAM   equ 1 << 40
+GD_PID   equ 1 << 41
 lx_getdents:
         call lx_fd
         test rax, rax
@@ -9238,7 +9626,14 @@ lx_getdents:
         lea rbp, [lx_files]
 .walk:  cmp qword [rbp], 0
         je .end
-        cmp rbx, [r15 + F_POS]
+        mov rax, rbp
+        shr rax, 32
+        cmp eax, LX_RAMHI
+        jne .bi
+        mov ebx, ebp
+        mov rax, GD_RAM
+        or rbx, rax
+.bi:    cmp rbx, [r15 + F_POS]
         jb .skip
         xor ecx, ecx            ; is it in the folder? the folder's path, then /
 .pre:   cmp ecx, r8d
@@ -9285,7 +9680,8 @@ lx_getdents:
         jne .done
         mov rax, -22            ; EINVAL: not even one name fits
         jmp .out
-.end:   cmp r8d, 5              ; /proc: a folder for each program too, named by its pid
+.end:   mov rbx, GD_PID
+        cmp r8d, 5              ; /proc: a folder for each program too, named by its pid
         jne .done
         cmp dword [r12 + 24], "/pro"
         jne .done
@@ -10268,11 +10664,63 @@ lx_inpush:
         pop rax
         ret
 
+; lx_dstamp: the folder that holds the path at rsi changed now. fleet reads a folder
+; again only when its time moved, and here it never did. Leaves lx_pbuf alone, which
+; a rename still needs. Keeps every register.
+lx_dstamp:
+        push rax
+        push rcx
+        push rdx
+        push rsi
+        push rdi
+        push r8
+        xor edx, edx            ; rdx = the folder's length
+        xor ecx, ecx
+.s:     mov al, [rsi + rcx]
+        test al, al
+        jz .e
+        cmp al, '/'
+        cmove edx, ecx
+        inc ecx
+        jmp .s
+.e:     test edx, edx
+        jz .out                 ; in /
+        mov r8, lx_ram
+.w:     cmp qword [r8], 0
+        je .out                 ; a built-in folder keeps no time
+        cmp dword [r8 + 16], DIR
+        jne .n
+        cmp byte [r8 + 24], 0
+        je .n
+        cmp byte [r8 + 24 + rdx], 0
+        jne .n
+        push rsi
+        lea rdi, [r8 + 24]
+        mov ecx, edx
+        repe cmpsb
+        pop rsi
+        jne .n
+        mov rcx, r8
+        call lx_stamp
+        jmp .out
+.n:     add r8, [r8]
+        jmp .w
+.out:   pop r8
+        pop rdi
+        pop rsi
+        pop rdx
+        pop rcx
+        pop rax
+        ret
+
 ; lx_inoev: rsi = the whole path of what changed, edx = what happened (one IN_ bit,
 ; with IN_ISDIR for a folder), ecx = a rename's number. Every watch on the folder that
 ; holds it, and that asked for this, gets the event. Keeps every register.
 lx_inoev:
-        cmp dword [lx_inwn], 0
+        test edx, 0x2C0         ; a name went or came by a rename: the folder's time
+        jz .ev
+        call lx_dstamp
+.ev:    cmp dword [lx_inwn], 0
         je .q
         push rax
         push rbx
@@ -13017,7 +13465,7 @@ lx_hwio:
         test rdx, rdx
         jz .inval
         cmp byte [rsi], 'p'     ; "p1": at the dark step the panel sleeps too; "p2": its
-        jne .lnp                ; power is cut; "p0": neither (a trial, 0 at start)
+        jne .lnp                ; power is cut; "p0": neither (2 at start)
         cmp rdx, 2
         jb .inval
         movzx eax, byte [rsi + 1]
@@ -17486,6 +17934,8 @@ lx_dbad:                        ; it does not fit, or will not read: leave it be
         cmp ecx, LX_RAM >> 21
         jb .gv
         mov qword [lx_ram_used], 0
+        inc qword [lx_fmoved]   ; what lx_find kept of the pieces is old
+        inc qword [lx_fnamed]
         mov rax, lx_ram         ; and start with no files made
         mov qword [rax], 0
         lea rsi, [lx_nodisk]
@@ -18006,7 +18456,9 @@ lx_dtidy:
 .zd:    add rcx, rdx
         lea rdi, [rdi + 8]      ; and the pieces wholly past it go back
         call lx_give
-.hide:  mov rsi, lx_ram         ; each file made...
+.hide:  inc qword [lx_fmoved]   ; a load: what lx_find kept is old
+        inc qword [lx_fnamed]
+        mov rsi, lx_ram         ; each file made...
 .f:     cmp qword [rsi], 0
         je .r
         lea rbx, [lx_files]     ; ...against each built-in one
@@ -22209,4 +22661,8 @@ lx_ty:          resd 5
 lx_tnext:       resd 1          ; the next tracking number
 lx_tax:         resd 1          ; ABS_X and ABS_Y as last sent
 lx_tay:         resd 1
+                alignb 8
+lx_fnamed:      resq 1          ; how often an entry got a name,
+lx_fmoved:      resq 1          ; and how often one went away or a load came (lx_find)
+lx_fmemo:       resb FM_N * FM_SIZE     ; lx_find's last answers
 section .text

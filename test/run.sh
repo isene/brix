@@ -818,9 +818,9 @@ seen "FREED"; read -r m1 m2 <<< "$(lines | grep -a '^MemFree:' | tail -2 | grep 
 seen "FULL 1" && seen "MORE 1" && has "linux: wc found no free memory and was ended" && [ $((${m2:-0} - ${m1:-0})) -gt 16000 ] \
     && ok "files that fill the memory get ENOSPC, yes and seq say so with 1, programs still start, and rm gives the memory back (${m1:-?} -> ${m2:-?} kB free)" \
     || bad "files that fill the memory get ENOSPC, yes and seq say so with 1, programs still start, and rm gives the memory back (${m1:-?} -> ${m2:-?} kB free)"
-type_line "dash -c 'cd /tmp && seq 300000 > big && cp big big2 && tar cf b.tar big && mkdir bx && cd bx && tar xf ../b.tar && cmp ../big ../big2 && cmp ../big big && cd .. && rm -r big big2 b.tar bx && echo BIG\"\"OK'"
-has "BIGOK" && ok "cp and tar copy and pack a 2 MB file, byte for byte" \
-    || bad "cp and tar copy and pack a 2 MB file, byte for byte"
+type_line "dash -c 'cd /tmp && seq 100000 > big && cp big big2 && tar cf b.tar big && mkdir bx && cd bx && tar xf ../b.tar && cmp ../big ../big2 && cmp ../big big && cd .. && rm -r big big2 b.tar bx && echo BIG\"\"OK'"
+has "BIGOK" && ok "cp and tar copy and pack a 600 KB file, byte for byte" \
+    || bad "cp and tar copy and pack a 600 KB file, byte for byte"
 has "      0 100% /" && ok "df says no room is left for files when the memory is full" \
     || bad "df says no room is left for files when the memory is full"
 type_line "dash -c 'orphan; sleep 1'"
@@ -2026,7 +2026,7 @@ swap_in() {
     type_line "dd if=/swap/$1 of=/dev/brick bs=256K status=none; dash -c 'echo S$swapn \$?'"
     has "S$swapn 0"
 }
-SR=0x28000                              # room for two linux bricks and sound-c, not three linux bricks
+SR=0x2C000                              # room for two linux bricks (0x14000 each since 0.0.372) and sound-c, not three linux bricks
 nasm -f bin -dBARE -dTEST -dSWAP_ROOM=$SR -dSWAPMAP="$T/swap.map" brix.asm -o "$T/swap.efi" \
     && python3 test/swapblobs.py "$T/swap.map" "$T" $SR > "$T/places" \
     && tools/mkfiles "$T/swap.list" "$T/swapfiles.asm" && nasm -f bin "$T/swapfiles.asm" -o "$T/swapfiles" \

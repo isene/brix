@@ -123,6 +123,9 @@ quiet:  mov eax, [rdi]
         ret
 
 qt_start:
+%ifndef TEST                    ; (its made-up backlight has no panel registers behind it)
+        mov byte [qt_ptry], 2   ; dark means no power: 1.05 W on the Dell where it was 1.55
+%endif
         push rbx
         push r12
         push r13
@@ -387,6 +390,23 @@ qt_lset:
         cmp eax, 2
         ja .r
         mov [qt_ptry], al
+        cmp eax, 2
+        jne .r
+        cmp byte [qt_poff], 0
+        jne .r
+        mov rsi, [qt_mmio]
+        test rsi, rsi
+        jz .r
+        mov eax, [rsi + QT_DCEN]
+        mov [qt_pdc], eax
+        mov dword [rsi + QT_DCEN], 0
+        mov ecx, 3
+        call qt_ms
+        call qt_pkeep
+        jc .dc
+        call qt_pshow
+.dc:    mov eax, [qt_pdc]
+        mov [rsi + QT_DCEN], eax
 .r:     ret
 
 ; ---- A trial: the panel off while the screen is dark ----
@@ -401,6 +421,10 @@ qt_lset:
 QT_PSRS equ 0x60840             ; self refresh status: its state in bits 29 to 31
 QT_PPS  equ 0xC7200             ; panel power: status (bit 31 on, 28-29 moving, 27 cycle wait)
 QT_PPC  equ 0xC7204             ; and control (bit 0 power, 1 off at reset, 2 backlight, 3 VDD)
+QT_DBUF equ 0x64000             ; port A's buffer: bit 31 on
+QT_PBUF equ 0x64004             ; and its link to the PHY: bit 29 on, 28 it is, 7 the PHY idles
+QT_DPTP equ 0x60540             ; what the link sends: bit 31 on, bits 8 to 10 the pattern
+QT_DPTS equ 0x60544             ; bit 25: the idle pattern went out
 QT_DPLS equ 0xC2020             ; bit 29 held while the panel's power comes on (a workaround)
 
 ; qt_rd1: eax = a DPCD address. al = the byte there. CF if the panel gave none.
@@ -449,10 +473,295 @@ qt_pline:
         pop rsi
         ret
 
-; qt_pgo: the backlight went to 0 and the trial is on: panel off. rsi = the registers.
-qt_pgo: cmp byte [qt_pcan], 0
-        je .r                   ; no self refresh here: nothing to lean on
+; What the panel is told about the link, which it forgets without power: speed, lanes,
+; swing per lane, spread, coding, scrambler, and which speed of its own table.
+qt_pka: dw 0x100, 0x101, 0x103, 0x104, 0x105, 0x106, 0x107, 0x108, 0x10A, 0x115
+qt_pka_n equ ($ - qt_pka) / 2
+
+; qt_pkeep: read all that from the panel into qt_pk. CF if it did not give one.
+qt_pkeep:
         push rbx
+        xor ebx, ebx
+.n:     lea rax, [qt_pka]
+        movzx eax, word [rax + rbx * 2]
+        call qt_rd1
+        jc .r
+        lea rcx, [qt_pk]
+        mov [rcx + rbx], al
+        inc ebx
+        cmp ebx, qt_pka_n
+        jb .n
+        clc
+.r:     pop rbx
+        ret
+
+; qt_psay: say the number in eax, after the letter in dl. Changes rax rcx rdx rdi.
+qt_psay:
+        push rsi
+        push r8
+        mov r8d, eax
+        lea rdi, [qt_line]
+        lea rsi, [qt_pm5]
+        call qt_cat
+        mov al, dl
+        stosb
+        mov eax, ' 0x'
+        stosd
+        dec rdi
+        mov eax, r8d
+        mov ecx, 8
+        call qt_hex
+        mov al, 10
+        stosb
+        lea rdx, [qt_line]
+        mov rcx, rdi
+        sub rcx, rdx
+        pop r8
+        pop rsi
+        jmp qt_pline
+qt_pm5: db "quiet: the panel's link ", 0
+
+; qt_ptab: read the panel's own table of speeds (0x010 to 0x01F). Some boards have a chip
+; between the port and the panel that learns the speeds by hearing this answer go by, and
+; forgets them without power (i915 reads it before each training for that; a fact, no
+; code). eax = the answer's first bytes.
+qt_ptab:
+        mov eax, 0x9000100F
+        xor edx, edx
+        mov ecx, 4
+        jmp qt_aux
+
+; qt_pshow: say what the panel was told, and the first of its speeds: k, l, m, t.
+qt_pshow:
+        mov eax, [qt_pk]
+        mov dl, 'k'
+        call qt_psay
+        mov eax, [qt_pk + 4]
+        mov dl, 'l'
+        call qt_psay
+        movzx eax, word [qt_pk + 8]
+        mov dl, 'm'
+        call qt_psay
+        call qt_ptab
+        mov dl, 't'
+        jmp qt_psay
+
+; qt_pgive: give it back. A panel with a table of speeds is told its place in the table
+; (0x115) with 0 in 0x100: the Dell's panel says 0x0A (2.7 Gbit/s) in 0x100 though the
+; link runs at 2.43, the table's third. A panel with no table is told the speed in 0x100.
+qt_pgive:
+        push rbx
+        call qt_ptab
+        jc .old
+        test eax, 0x00FFFF00
+        jz .old
+        mov byte [qt_pk], 0
+.old:   xor ebx, ebx
+.n:     lea rcx, [qt_pk]
+        mov dl, [rcx + rbx]
+        cmp ebx, qt_pka_n - 1
+        jne .put
+        cmp byte [rcx], 0       ; a speed in 0x100: leave 0x115
+        jne .next
+.put:   lea rax, [qt_pka]
+        movzx eax, word [rax + rbx * 2]
+        call qt_wr1             ; one it refuses shows as a link that does not lock
+.next:  inc ebx
+        cmp ebx, qt_pka_n
+        jb .n
+        pop rbx
+        ret
+
+; qt_pbit: wait up to about 2 ms until register edx, masked by eax, is ecx. Changes eax.
+qt_pbit:
+        push rbx
+        push rdi
+        mov ebx, 200
+        mov edi, eax
+.w:     mov eax, [rsi + rdx]
+        and eax, edi
+        cmp eax, ecx
+        je .r
+        push rcx
+        mov ecx, 10
+.u:     in al, 0x80             ; about 1 us each
+        dec ecx
+        jnz .u
+        pop rcx
+        dec ebx
+        jnz .w
+.r:     pop rdi
+        pop rbx
+        ret
+
+; qt_plock: ask the panel how the link is. ebx = 0x11 to see each lane's clock locked, or
+; 0x77 for all of it, then with the lanes lined up too. CF if not.
+qt_plock:
+        mov eax, 0x90020202
+        xor edx, edx
+        mov ecx, 4
+        call qt_aux
+        jc .r
+        mov [qt_plink], eax
+        bswap eax
+        shr eax, 8              ; 0x202 in the low byte, then 0x203, 0x204
+        cmp ebx, 0x77
+        jne .lanes
+        bt eax, 16              ; the lanes are lined up
+        jnc .no
+.lanes: movzx ecx, byte [qt_pk + 1]
+        and ecx, 7
+        shl ecx, 2              ; four bits a lane
+        mov edx, 1
+        shl edx, cl
+        dec edx
+        imul ecx, ebx, 0x101
+        and ecx, edx
+        and eax, ecx
+        cmp eax, ecx
+        jne .no
+        clc
+.r:     ret
+.no:    stc
+        ret
+
+; qt_ppat: the link sends pattern eax (as QT_DPTP has it), and the panel hears dl (0x102)
+; and its swing again.
+qt_ppat:
+        mov ecx, [rsi + QT_DPTP]
+        and ecx, ~0x700
+        or ecx, eax
+        or ecx, 1 << 31
+        mov [rsi + QT_DPTP], ecx
+        mov eax, 0x102
+        call qt_wr1
+        mov eax, 0x80010303
+        mov edx, [qt_pk + 2]
+        bswap edx
+        mov ecx, 8
+        jmp qt_aux
+
+; qt_ptrain: the whole link training, for a panel that lost its power. The picture runs on
+; and self refresh is off. The port's buffer goes off and on, as i915 does it on this chip
+; (facts, no code); the PHY keeps its speed and swing, so the panel gets the same swing the
+; firmware settled on. CF if the link did not lock; qt_plink says how far it came.
+qt_ptrain:
+        push rbx
+        push r12
+        and dword [rsi + QT_DBUF], ~(1 << 31)
+        mov edx, QT_PBUF
+        mov eax, 1 << 7
+        mov ecx, eax
+        call qt_pbit
+        and dword [rsi + QT_PBUF], ~(1 << 29)
+        mov eax, 1 << 28
+        xor ecx, ecx
+        call qt_pbit
+        mov eax, [rsi + QT_DPTP]
+        and eax, ~((1 << 31) | 0x700)
+        mov [rsi + QT_DPTP], eax
+        or eax, 1 << 31         ; pattern 1 waits behind the closed port
+        mov [rsi + QT_DPTP], eax
+        or dword [rsi + QT_PBUF], 1 << 29
+        mov eax, 1 << 28
+        mov ecx, eax
+        call qt_pbit
+        or dword [rsi + QT_DBUF], 1 << 31
+        mov eax, 1 << 7
+        xor ecx, ecx
+        call qt_pbit
+        xor eax, eax            ; first the clock
+        mov dl, 0x21
+        call qt_ppat
+        mov r12d, 5
+.clk:   mov ecx, 2
+        call qt_ms
+        mov ebx, 0x11
+        call qt_plock
+        jnc .eq
+        dec r12d
+        jnz .clk
+        mov eax, [rsi + QT_DBUF]
+        mov dl, 'b'
+        call qt_psay
+        mov eax, [rsi + QT_PBUF]
+        mov dl, 'p'
+        call qt_psay
+        mov eax, [rsi + QT_DPTP]
+        mov dl, 'c'
+        call qt_psay
+        mov eax, [rsi + QT_PSRS]
+        mov dl, 's'
+        call qt_psay
+        mov eax, 0x90010002     ; 0x100 to 0x102 as the panel has them
+        xor edx, edx
+        mov ecx, 4
+        call qt_aux
+        mov dl, 'r'
+        call qt_psay
+        mov eax, 0x115
+        call qt_rd1
+        mov dl, 'e'
+        call qt_psay
+        mov eax, 0x90020601     ; 0x206, 0x207: the swing it asks for
+        xor edx, edx
+        mov ecx, 4
+        call qt_aux
+        mov dl, 'a'
+        call qt_psay
+        jmp .bad
+.eq:    mov eax, 3              ; then the rest, by the best pattern the panel knows
+        call qt_rd1
+        jc .bad
+        mov ebx, eax
+        mov eax, 2
+        call qt_rd1
+        jc .bad
+        mov ecx, eax
+        mov eax, 5 << 8
+        mov dl, 0x07
+        test bl, 0x80
+        jnz .pat
+        mov eax, 4 << 8
+        mov dl, 0x23
+        test cl, 0x40
+        jnz .pat
+        mov eax, 1 << 8
+        mov dl, 0x22
+.pat:   call qt_ppat
+        mov r12d, 5
+.ch:    mov ecx, 20
+        call qt_ms
+        mov ebx, 0x77
+        call qt_plock
+        jnc .end
+        dec r12d
+        jnz .ch
+.bad:   call .normal
+        stc
+        jmp .r
+.end:   call .normal
+        clc
+.r:     pop r12
+        pop rbx
+        ret
+.normal:                        ; idle, then the picture
+        mov eax, [rsi + QT_DPTP]
+        and eax, ~0x700
+        or eax, 2 << 8
+        mov [rsi + QT_DPTP], eax
+        mov edx, QT_DPTS
+        mov eax, 1 << 25
+        mov ecx, eax
+        call qt_pbit
+        mov eax, 0x102
+        mov dl, 0
+        call qt_wr1
+        or dword [rsi + QT_DPTP], 3 << 8
+        ret
+
+; qt_pgo: the backlight went to 0 and the trial is on: panel off. rsi = the registers.
+qt_pgo: push rbx
         mov eax, [rsi + QT_DCEN]
         mov [qt_pdc], eax
         mov dword [rsi + QT_DCEN], 0    ; the AUX channel needs the chip awake
@@ -461,6 +770,8 @@ qt_pgo: cmp byte [qt_pcan], 0
         mov eax, [rsi + QT_PSRC]
         test eax, eax
         jns .no
+        call qt_pkeep           ; what the panel must hear again when it comes back
+        jc .no
         mov ebx, 400
         call qt_psrwait
         jc .no
@@ -498,7 +809,7 @@ qt_pgo: cmp byte [qt_pcan], 0
         mov eax, [qt_pdc]
         mov [rsi + QT_DCEN], eax
         pop rbx
-.r:     ret
+        ret
 
 ; qt_pon: the backlight leaves 0 and the panel is off: bring it back. Power first (trial
 ; 2), then wake it and give it the link's speed and lanes again, then end self refresh
@@ -511,9 +822,10 @@ qt_pon: push rbx
         mov dword [rsi + QT_DCEN], 0
         mov ecx, 3
         call qt_ms
+        mov dword [qt_pagain], 0
         cmp byte [qt_poff], 2
         jne .wake
-        or dword [rsi + QT_DPLS], 1 << 29
+.power: or dword [rsi + QT_DPLS], 1 << 29
         mov ebx, 1500           ; the wait between off and on, kept by the chip
 .wcyc:  mov eax, [rsi + QT_PPS]
         test eax, (1 << 27) | 0xF
@@ -549,30 +861,13 @@ qt_pon: push rbx
         call qt_ms
         cmp byte [qt_poff], 2
         jne .train
-        mov eax, 0x80010701     ; 0x107 and 0x108: spread and coding, as they were
-        movzx edx, word [qt_dp107]
-        xchg dl, dh
-        shl edx, 16
-        mov ecx, 6
-        call qt_aux
-        cmp byte [qt_dp100], 0
-        je .tab
-        mov eax, 0x80010001     ; 0x100 and 0x101: speed and lanes
-        movzx edx, word [qt_dp100]
-        xchg dl, dh
-        shl edx, 16
-        mov ecx, 6
-        call qt_aux
-        jmp .train
-.tab:   mov eax, 0x101          ; a panel with a table of speeds: lanes, then which speed
-        mov dl, [qt_dp100 + 1]
-        call qt_wr1
-        mov eax, 0x115
-        mov dl, [qt_dp115]
-        call qt_wr1
+        call qt_pgive
 .train: mov r12d, 3
-.try:   mov ebx, 400            ; the chip must send nothing, so that ending it trains
+.try:   cmp byte [qt_poff], 2
+        je .stop
+        mov ebx, 400            ; the chip must send nothing, so that ending it trains
         call qt_psrwait
+.stop:
         and dword [rsi + QT_PSRC], ~(1 << 31)
         mov ebx, 2000
 .widle: mov eax, [rsi + QT_PSRS]
@@ -582,7 +877,11 @@ qt_pon: push rbx
         call qt_ms
         dec ebx
         jnz .widle
-.idle:  mov ecx, 30
+.idle:  cmp byte [qt_poff], 2
+        jne .short
+        call qt_ptrain          ; no power: the chip's short training is not enough
+        jc .bad
+.short: mov ecx, 30
         call qt_ms
         mov eax, 0x90020202     ; 0x202 to 0x204: what the panel says of the link
         xor edx, edx
@@ -601,9 +900,30 @@ qt_pon: push rbx
         mov ecx, qt_pm3_n
         call qt_pline
         jmp .arm
-.bad:   call qt_psr             ; self refresh on again, for one more try
-        dec r12d
+.bad:   cmp byte [qt_poff], 2
+        je .less
+        call qt_psr             ; self refresh on again, for one more try
+.less:  dec r12d
         jnz .try
+        cmp byte [qt_poff], 2   ; a panel that lost its power: cut it and start over, once
+        jne .tell
+        bts dword [qt_pagain], 0
+        jc .tell
+        lea rdx, [qt_pm6]
+        mov ecx, qt_pm6_n
+        call qt_pline
+        mov eax, [rsi + QT_PPC]
+        and eax, ~0xF
+        mov [rsi + QT_PPC], eax
+        mov ebx, 1500
+.wcut:  test dword [rsi + QT_PPS], (1 << 31) | (3 << 28)
+        jz .power
+        mov ecx, 1
+        call qt_ms
+        dec ebx
+        jnz .wcut
+        jmp .power
+.tell:
         lea rdi, [qt_line]
         push rsi
         lea rsi, [qt_pm4]
@@ -636,6 +956,8 @@ qt_pm1: db "quiet: the panel sleeps", 10
 qt_pm1_n equ $ - qt_pm1
 qt_pm2: db "quiet: the panel's power is cut", 10
 qt_pm2_n equ $ - qt_pm2
+qt_pm6: db "quiet: the panel's link did not lock: its power goes off and on once more", 10
+qt_pm6_n equ $ - qt_pm6
 qt_pm3: db "quiet: the panel is back and its link locked", 10
 qt_pm3_n equ $ - qt_pm3
 qt_pm4: db "quiet: the panel's link did not lock, it says 0x", 0
@@ -693,29 +1015,6 @@ qt_psr: mov eax, [rsi + QT_TRANS]
         mov ecx, 5
         call qt_aux
         jc .r
-        cmp byte [qt_pcan], 0
-        jne .on                 ; qt_pon's call: the link's settings are kept already
-        mov eax, 0x90010001     ; 0x100 and 0x101: the link's speed and lanes, kept for
-        xor edx, edx            ; qt_pon
-        mov ecx, 4
-        call qt_aux
-        jc .on
-        shr eax, 8
-        xchg al, ah
-        mov [qt_dp100], ax
-        mov eax, 0x90010701     ; 0x107 and 0x108
-        xor edx, edx
-        mov ecx, 4
-        call qt_aux
-        jc .on
-        shr eax, 8
-        xchg al, ah
-        mov [qt_dp107], ax
-        mov eax, 0x115
-        call qt_rd1
-        jc .on
-        mov [qt_dp115], al
-        mov byte [qt_pcan], 1
 .on:    mov dword [rsi + QT_PSRM], 0x16000000
         mov eax, [rsi + QT_PSRC]
         and eax, 1 << 29
@@ -2271,14 +2570,13 @@ qt_nvi: resd 1                  ; the NVIDIA card's place in qt_list, plus 1, or
 qt_rc6w: resd 1                 ; TICKs until the RC6 counter is read again
 qt_rc6a: resd 1                 ; the counter when RC6 was turned on
 qt_mmio: resq 1                 ; the Intel card's registers, through PHYS
-qt_ptry: resb 1                 ; the panel trial: 0 none, 1 sleep, 2 power cut (LIGHT n = 2)
+qt_ptry: resb 1                 ; the panel in the dark: 0 on, 1 asleep, 2 no power (LIGHT n = 2)
 qt_poff: resb 1                 ; the panel is off now: 0 no, 1 asleep, 2 without power
-qt_pcan: resb 1                 ; self refresh is on and the link's settings are kept
-qt_dp115: resb 1                ; DPCD 0x115 as the firmware left it
-qt_dp100: resb 2                ; DPCD 0x100 and 0x101
-qt_dp107: resb 2                ; DPCD 0x107 and 0x108
+qt_pk:  resb 10                 ; what the panel was told about the link (qt_pka)
+        alignb 4
 qt_pdc: resd 1                  ; the screen's sleep states, while qt_pgo and qt_pon work
 qt_ppc: resd 1                  ; the panel power control, before its power was cut
+qt_pagain: resd 1               ; bit 0: this way back has cut the power a second time
 qt_plink: resd 1                ; the panel's last word on its link
         alignb 8
 qt_list: resq QT_MAX            ; each: vendor and device; bus * 32 + slot, function, capability

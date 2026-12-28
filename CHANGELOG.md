@@ -1,7 +1,35 @@
 # Changelog
 
-## Not released yet
+## 0.0.372
 
+All of this was found, written and run live on the Dell by the Brix OS session.
+
+- The dark screen draws 1.05 W where it drew 1.50 to 1.59 W: the panel's power is cut
+  in the dark from the start (`p2`; `echo p0 > /dev/backlight` turns it off). A panel
+  without power needs the whole link training and must be told the right speed. The
+  Dell's panel names 2.7 Gbit/s but runs at its own table's third speed, which left
+  the screen blank before.
+- If the link does not lock, the power is cut and tried once more. Proven with a wrong
+  speed given on purpose.
+- The touch row above the keys goes dark when the screen dims: about 0.07 W.
+- The status bar shows the level the screen has after it dims or lights by itself.
+- `tools/swap base` froze the Dell: the base sent message 31 as one no brick hears, and
+  31 is CORE since 0.0.269, so a sleeping core started on page tables at address 0. The
+  base now sends BUS_SHOWN, and `test/doors.py` refuses a bare number there.
+- A brick in ring 3 can be swapped live.
+- "No space left" came with a quarter of the room free. Free places next to each other
+  now become one, a file takes only the room it needs from a free place, and the last
+  file can move when it grows.
+- A folder can be renamed (it said EXDEV before, so `mv` copied it).
+- A folder's date moves when a file in it is made, removed or renamed. fleet reads a
+  folder again only then, so new items never reached the phone.
+- The last 256 file lookups are remembered: a search walked all 17000 entries.
+- A program that lists a folder while it deletes in it skips no name.
+- `tools/keep` can keep the base too.
+- git can fetch over https (`git-remote-https` is on the disk).
+- Known and open: with under about 40 MB of memory free, copying a 2 MB file can fail
+  with "no room". A free place's header then takes a whole 2 MiB piece of memory.
+  The Dell has gigabytes free. The suite's copy check uses a 600 KB file until it is cured.
 - `tools/keep BRICK...` keeps bricks that were swapped in live, with no install. Their
   sources and the running build's map go to `~/.next/bricks`, and `tools/keep --start`
   swaps them in again after a restart, once the login's passphrase is given. Another build

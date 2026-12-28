@@ -379,6 +379,8 @@ if (( ${#decks[@]} )); then     # a Claude Code session of yours, to go on with 
     for p in git make nasm ld jq script rsvg-convert; do     # rsvg-convert: pointer shows SVG files
         b=$(command -v "$p") && echo "$(readlink -f "$b") => /usr/bin/$p" >> "$L"
     done
+    h=/usr/lib/git-core/git-remote-https            # git clone and fetch over https
+    [[ -x $h ]] && echo "$h => $h" >> "$L"
     for p in grep sed awk find xargs diff; do       # this Linux's own, as hooks expect them
         b=$(command -v "$p") && echo "$(readlink -f "$b") => /bin/$p" >> "$L"
     done

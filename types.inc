@@ -1,4 +1,4 @@
-%define VERSION "0.0.371"      ; Brix OS's version: the shell says it, and uname -v
+%define VERSION "0.0.372"      ; Brix OS's version: the shell says it, and uname -v
 
 ; The message types. Each brick hears the types its manifest names (at the end of this file).
 ; A message is 32 bytes: dd type, dd n, then three data words a, b, c.
@@ -72,7 +72,8 @@ VOLUME  equ 28  ; how loud the sound card plays: a = 0 (silent) to 0x7FFFFFFF (t
                 ; when /dev/volume is written
 LIGHT   equ 29  ; the screen's backlight: n = 0 sets it to a, in the chip's own steps. The
                 ; brick that drives the screen chip answers with n = 1, a = the level now,
-                ; b = full; it says so at its START too
+                ; b = full; it says so at its START too.
+                ; n = 3: the linux brick dimmed the screen (a = 1) or lit it again (a = 0)
 CORE    equ 31  ; a brick asks the quiet brick for one of the sleeping cores, for good: a = where it
                 ; starts (64-bit code, interrupts off), b = its page tables (physical, below 4 GiB,
                 ; the first GiB as it lies in memory), c = its stack. No answer: the core runs

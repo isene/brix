@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """keep: bricks swapped in live come back after a restart, with no install.
 
-    tools/keep BRICK...     keep these bricks, as their source is now, for the running build
+    tools/keep BRICK...     keep these bricks, as their source is now, for the running build;
+                            they go in as named, so name base (brix.asm) first
     tools/keep --start      swap them in again (at login, in an unlocked session)
     tools/keep --none       keep none
 
@@ -38,7 +39,7 @@ def say(text: str) -> None:
 def keep(names: list[str]) -> None:
     now = stamp()
     for n in names:
-        if not os.path.exists(f"bricks/{n}.asm"):
+        if n != "base" and not os.path.exists(f"bricks/{n}.asm"):
             sys.exit(f"keep: no bricks/{n}.asm here")
     if not os.path.exists(f"maps/{now}.map"):
         sys.exit("keep: no map for the running build")
@@ -46,7 +47,7 @@ def keep(names: list[str]) -> None:
         shutil.rmtree(f"{KEPT}/{old}", ignore_errors=True)
     for new in ("bricks", "maps", "tools"):
         os.makedirs(f"{KEPT}/{new}")
-    for f in ("types.inc", "bricks.inc", "tools/swap", f"maps/{now}.map",
+    for f in ("brix.asm", "font.inc", "types.inc", "bricks.inc", "tools/swap", f"maps/{now}.map",
               *(f"bricks/{f}" for f in os.listdir("bricks"))):
         shutil.copy(f, f"{KEPT}/{f}")
     if os.path.exists(TRYING):

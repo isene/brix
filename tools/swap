@@ -127,7 +127,9 @@ def build(name: str, at: int, old_map: str, defs: str = "-dDESK") -> tuple[bytes
     own, m0, m1 = owned(name, labels, consts)
     os.makedirs("build/swap", exist_ok=True)
     inc, asm, out, newmap = (f"build/swap/{name}.{x}" for x in ("inc", "asm", "bin", "map"))
-    keep = 1 if name in KEEP else 0
+    line = next(x for x in open("bricks.inc") if re.match(rf"BRICK {name}\b", x))
+    ring3 = "RING3" in line.split(";")[0]  # its stack comes first in its memory
+    keep = (1 if name in KEEP else 0) | (2 if ring3 else 0)
     flags = [*defs.split(), "-dSWAPPED"] + (["-dGLUON"] if os.path.exists("build/gluon") else [])
     with open(asm, "w") as f:
         f.write(f"""[map symbols {newmap}]
@@ -155,6 +157,7 @@ swap_head:
         times {SW_HEAD} - ($ - swap_head) db 0
 section .bss
 {name}_mem:
+        resb {"R3_STACK" if ring3 else 0}
 section .text
 %include "bricks/{name}.asm"
 section .bss

@@ -28,6 +28,10 @@ for path in sorted(glob.glob("bricks/*.asm")):
         for word in re.findall(r"(?<![.\w%])[A-Za-z_]\w*", line):
             if word in shut and word not in own:
                 wrong.append(f"{path}:{n}: {word} is inside the base; give it a door")
+# a bare number was free once and is a brick's message now: 31 woke a sleeping core (CORE)
+for n, line in enumerate(base.split("\n"), 1):
+    if re.search(r"\bmov\s+(edi|dword \[msg\]), \d+\s*;.*no brick hears", line):
+        wrong.append(f"brix.asm:{n}: a message by its bare number; use BUS_SHOWN")
 if len(doors) < 19 or "b_send" not in shut:
     wrong.append("the doors or the base's labels were not found")
 print("\n".join(wrong) or "doors right")
