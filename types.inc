@@ -1,4 +1,4 @@
-%define VERSION "0.0.377"      ; Brix OS's version: the shell says it, and uname -v
+%define VERSION "0.0.378"      ; Brix OS's version: the shell says it, and uname -v
 
 ; The message types. Each brick hears the types its manifest names (at the end of this file).
 ; A message is 32 bytes: dd type, dd n, then three data words a, b, c.
@@ -94,7 +94,7 @@ GPUDONE equ 33  ; the graphics brick's answer: n = 0 the batch ran, 1 it did not
 SOON    equ 34  ; the timer: a wait under 10 ms that a brick asked for (tick_want) is over, and
                 ; no TICK is due. Types go up to 62; 63 is the base's own
 GUEST   equ 35  ; the linux brick asks the vmx brick (/dev/vmx was written): n = 1 switch the
-                ; CPU's VT-x on, run a guest of three instructions once, and say how it went
+                ; CPU's VT-x on, run a small guest once in memory of its own, and say how it went
 GP_CTXS equ 128 ; the contexts programs' batches run in: one for each queue a program makes
 LINK    equ 30  ; between the linux brick, which has the sockets, and the tcpip brick, which has
                 ; the connections: n = one of the LK_ below, a = which socket, or an address

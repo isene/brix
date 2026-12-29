@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.378
+
+The KVM brick's second step: the guest has memory of its own.
+
+- The guest of the vmx brick gets four pages through a second set of page tables
+  (EPT), and nothing else of the machine. It starts as a PC does: 16-bit, no paging.
+- It leaves a mark in its memory, which the brick then finds there. Then it reads an
+  address outside its memory. The CPU stops that read and hands the guest back.
+- The log line is now "vmx: a guest ran in memory of its own; its read outside was
+  stopped at: 00020000". A CPU without EPT says it cannot give a guest such memory.
+- Next: the `/dev/kvm` file, with the calls QEMU makes.
+- Idle cost: none. The brick does nothing until `/dev/vmx` is written.
+
 ## 0.0.377
 
 The first step of a KVM brick, so the test suite can run at full speed on Brix OS itself.

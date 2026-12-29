@@ -1136,14 +1136,14 @@ type_line "echo 1 > /dev/gpu"
 has "gpu: no Intel graphics chip this brick knows" \
     && ok "a write to /dev/gpu reaches the gpu brick, which finds no chip of its own in QEMU" \
     || bad "a write to /dev/gpu reaches the gpu brick, which finds no chip of its own in QEMU"
-# the vmx brick: with VT-x (a test machine inside KVM) a guest of three instructions
-# runs and comes back by its own VMCALL (reason 18); a CPU made in software has no VT-x
+# the vmx brick: with VT-x (a test machine inside KVM) a small guest runs in four pages
+# of its own, and its read at 0x20000, outside them, is stopped; a CPU made in software has no VT-x
 type_line "echo 1 > /dev/vmx"
 VX="vmx: this CPU has no VT-x"
-{ [ -w /dev/kvm ] && [ -z "${ACCEL:-}" ]; } && VX="vmx: a guest ran and came back; why it ended: 00000012"
+{ [ -w /dev/kvm ] && [ -z "${ACCEL:-}" ]; } && VX="vmx: a guest ran in memory of its own; its read outside was stopped at: 00020000"
 has "$VX" && type_line "echo VX\"\"ALIVE" && seen "VXALIVE" \
-    && ok "a write to /dev/vmx runs a guest once on a CPU with VT-x, and the shell lives on" \
-    || bad "a write to /dev/vmx runs a guest once on a CPU with VT-x, and the shell lives on"
+    && ok "a write to /dev/vmx runs a guest in memory of its own on a CPU with VT-x, and stops its read outside" \
+    || bad "a write to /dev/vmx runs a guest in memory of its own on a CPU with VT-x, and stops its read outside"
 # a program's own batch: objects, an address space, a queue and a sync object through
 # the calls Mesa makes. With no chip the gpu brick reads the batch itself, through the
 # page tables the linux brick built. 40 runs: what a program made goes back at its end
