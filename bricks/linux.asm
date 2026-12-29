@@ -1507,7 +1507,23 @@ lx_spawn:
 ; keyboard and pointer runs first when a key or a move came, and a round stops when a
 ; program ran through a whole tick, so what waits in the queue (a move, a timer) is
 ; seen every 10 ms. The next round goes on where this one stopped.
-lx_run: push rbx
+;
+; What waits in the queue goes first: a program that a tick cut off asks for its RESUME
+; before the timer brick has sent that tick's TICK. The TICK then came a whole turn late,
+; and beside a busy program the clock stood still for 10 ms of every 20, and sleepers
+; woke 10 ms late. Three times at most: the IRQ may wait behind this RESUME, its TICK
+; behind the next, and no flood of messages may keep the programs out.
+lx_run: cmp byte [lx_rback], 3
+        jae .now
+        mov eax, [q_head]
+        cmp eax, [q_tail]
+        je .now
+        inc byte [lx_rback]     ; to the queue's end; lx_rpend stays
+        mov edi, RESUME
+        xor esi, esi
+        jmp send
+.now:   mov byte [lx_rback], 0
+        push rbx
         mov byte [lx_rpend], 0
         call lx_fresh
         cmp dword [wk_naway], 0
@@ -8900,11 +8916,14 @@ lx_mkent:
         ret
 
 ; lx_move: a new place for file rcx, with room for rdx bytes, twice over: the room
-; of a deleted file when one is big enough, else the end of lx_ram. Its old place
-; loses its name, and open files follow. rax = the new entry, 0 when lx_ram is full.
+; of a deleted file when one is big enough, else the end of lx_ram. With no such place
+; the spare room shrinks, to none at last. Its old place loses its name, and open files
+; follow. rax = the new entry, 0 when lx_ram is full.
 lx_move:
         push rbx
         push r12
+        push r13
+        push r14
         mov rbx, rcx
         mov rax, [rbx + 8]
         cmp rdx, rax
@@ -8914,6 +8933,8 @@ lx_move:
         ja .full                ; more than all the room: doubled, it would wrap
         lea rdx, [rdx * 2 + 4095]
         and rdx, -4096
+        mov r13, rdx
+        shr r13, 1              ; r13 = what was asked for, before it was doubled
         mov r12, [lx_ram_used]
         mov rax, rbx            ; the last file made grows where it is
         shr rax, 32
@@ -8930,7 +8951,18 @@ lx_move:
         mov rcx, LX_RAM
         cmp rax, rcx
         jbe .grow
-        add r12, [rbx]          ; no room after it: a free place, as for any other file.
+        sub rcx, r12            ; not twice over: what is left after what was asked for
+        sub rcx, RAM_HDR + 8    ; is shared, so other files find room there too
+        sub rcx, r13
+        jb .nogr
+        shr rcx, 1
+        lea rax, [r13 + rcx]
+        and rax, -8
+        cmp rax, r13
+        jb .nogr
+        mov rdx, rax
+        jmp .grow
+.nogr:  add r12, [rbx]          ; no room after it: a free place, as for any other file.
         jmp .new                ; It once got ENOSPC here with 1.2 GiB free
 .grow:  lea rax, [rdx + RAM_HDR]
         mov [rbx], rax
@@ -8956,9 +8988,7 @@ lx_move:
 .nxd:   cmp rcx, [rbx]
         je .away
         lea rax, [rcx - RAM_HDR]
-        mov r8, rdx
-        shr r8, 1
-        cmp rax, r8             ; what was asked for, before it was doubled
+        cmp rax, r13
         jb .away
         cmp rdx, rax
         cmova rdx, rax
@@ -8968,15 +8998,28 @@ lx_move:
         call .split
         mov rax, rbx
         jmp .out
-.away:  call lx_hole
+.away:  xor r14d, r14d
+.try:   call lx_hole
         mov rdi, rax
         test rax, rax
         jnz .hole               ; it keeps the distance to the next entry
         lea rax, [r12 + rdx + RAM_HDR + 8]      ; 8: the 0 that ends the list stays
         mov rdi, LX_RAM
         cmp rax, rdi
-        ja .full
-        mov rdi, lx_ram
+        jbe .end
+        inc r14d                ; no place has room for it twice over: half of that spare,
+        cmp r14d, 3             ; a quarter, none. A 93 MB file once got ENOSPC with 594
+        ja .full                ; MiB free
+        xor edx, edx
+        cmp r14d, 3
+        je .none
+        mov rdx, r13
+        mov ecx, r14d
+        shr rdx, cl
+.none:  lea rdx, [rdx + r13 + 7]
+        and rdx, -8
+        jmp .try
+.end:   mov rdi, lx_ram
         add rdi, r12
         call .room
         jc .full
@@ -8999,9 +9042,9 @@ lx_move:
         lea rax, [rdi + rdx + RAM_HDR]
         cmp rdx, 0x800000       ; a file of 4 MiB or less: the free place's header goes in
         ja .far                 ; the piece where the file's bytes end. Further on, the
-        mov r8, rdx             ; header alone took a piece of its own. (A bigger file
-        shr r8, 1               ; keeps all its room, or each append could move it.)
-        lea r8, [rdi + r8 + RAM_HDR + 8]        ; where the bytes end
+                                ; header alone took a piece of its own. (A bigger file
+                                ; keeps all its room, or each append could move it.)
+        lea r8, [rdi + r13 + RAM_HDR + 8]       ; where the bytes end
         mov r9, r8
         or r9, 0x1FFFFF
         sub r9, RAM_HDR - 1     ; the last place for a header in that piece
@@ -9077,7 +9120,9 @@ lx_move:
         mov rax, r12
         jmp .out
 .full:  xor eax, eax
-.out:   pop r12
+.out:   pop r14
+        pop r13
+        pop r12
         pop rbx
         ret
 
@@ -23171,6 +23216,7 @@ lx_uname_f:
         LXF EXE, "/bin/segv", "build/segv"      ; a test of a fault's signal
         LXF EXE, "/bin/edge", "build/edge"      ; a test of epoll's EPOLLET
         LXF EXE, "/bin/naps", "build/naps"      ; a test of short sleeps
+        LXF EXE, "/bin/still", "build/still"    ; does the clock stand still?
         LXF EXE, "/bin/first", "build/first"    ; a test of input first
         LXF EXE, "/bin/modes", "build/modes"    ; a test of umask, chmod and open's mode
         LXF EXE, "/bin/creds", "build/creds"    ; a test of user ids and chroot
@@ -23713,4 +23759,5 @@ lx_fifon:       resd 1          ; how many there are
 lx_chfifo:      resb LX_BIGC    ; the slot (+ 1) of the named pipe each channel is in use for
                 alignb 8
 lx_flast:       resq 1          ; the last time lx_fine gave
+lx_rback:       resb 1          ; how often this RESUME stood back for what waited in the queue
 section .text

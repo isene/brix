@@ -5,7 +5,7 @@ set -u
 cd "$(dirname "$0")/.."
 V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # Brix OS's version, as uname -r says it
 nasm -f bin brix.asm -o brix.efi || exit 1
-make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/inot build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/fifo build/clock build/aplay build/greet-session build/greet-auth || exit 1
+make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/inot build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/still build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/fifo build/clock build/aplay build/greet-session build/greet-auth || exit 1
 OVMF=/usr/share/OVMF
 T=$(mktemp -d /tmp/slopos-test.XXXX)
 # The large disks lie in $D. A file on Brix OS has no holes, so there test/holes.py serves them
@@ -883,6 +883,10 @@ type_line "dash -c 'echo TRcar | tr -cd \"A-Z\\\\12\"; echo TR\"\"END'"
 seen "TREND"
 lines | grep -qx 'TR' && ok "tr -c takes the characters not in the set, and reads an octal code" \
     || bad "tr -c takes the characters not in the set, and reads an octal code"
+type_line "dash -c 'echo HC \$(head -c 3000 /dev/urandom | wc -c) \$(printf \"a\\\\300\\\\200b\" | cat | od -An -t x1 | tr -d \" \") HC\"\"END'"
+seen "HCEND"
+has "HC 3000 61c08062 HCEND" && ok "head -c reads only the bytes asked for, and cat passes bytes that are no text" \
+    || bad "head -c reads only the bytes asked for, and cat passes bytes that are no text"
 has "      0 100% /" && ok "df says no room is left for files when the memory is full" \
     || bad "df says no room is left for files when the memory is full"
 type_line "dash -c 'orphan; sleep 1'"
@@ -1052,6 +1056,15 @@ a, b = map(float, sys.argv[1:3])
 sys.exit(not (0.15 < b - a < 0.6))' ${nb#NB } 2>/dev/null \
     && ok "a hundred sleeps of 2 ms take about 0.2 s also while another program runs (${nb#NB }: uptime before and after)" \
     || bad "a hundred sleeps of 2 ms take about 0.2 s also while another program runs (${nb:-nothing}: uptime before and after)"
+# The clock goes on evenly beside a busy program: a TICK that waited in the queue behind
+# the program's next turn left it standing still for 10 ms of every 20.
+type_line "dash -c 'yes > /dev/null & p=\$!; s=\$(still); kill -9 \$p; echo C\"\"S \$s end'"
+seen_re "CS [0-9]+ end"
+cs=$(lines | grep -a '^CS ' | tail -1)
+cs=${cs#CS }; cs=${cs%% *}
+[ "${cs:-9999}" -lt 5000 ] 2>/dev/null \
+    && ok "the clock never stands still for 5 ms while another program runs ($cs us at most)" \
+    || bad "the clock never stands still for 5 ms while another program runs (${cs:-nothing} us at most)"
 type_line "dash -c 'while read a b c; do echo I\"\"N \$a \$b \$c; done < /proc/interrupts'"
 seen_re "IN 0: [0-9]+ timer" && seen_re "IN 1: [0-9]+ keyboard" \
     && ok "/proc/interrupts counts each interrupt line and names its brick" \
@@ -1991,22 +2004,22 @@ if command -v mkfs.vfat > /dev/null; then
     wait $Q 2>/dev/null
     mkdir -p "$T/ft/Pictures 2026/deep" && echo hello-fat > "$T/ft/notes.txt" && echo deep > "$T/ft/Pictures 2026/deep/x.TXT" \
         && seq 50000 > "$T/ft/Pictures 2026/A long name with spaces.txt" && head -c 3000000 /dev/urandom > "$T/ft/BIG.BIN" \
-        && truncate -s 300M "$T/fat.img" && python3 -I -c '
+        && truncate -s 300M "$D/fat.img" && python3 -I -c '
 import struct, sys
 f = open(sys.argv[1], "r+b"); f.seek(446)
-f.write(bytes([0, 0, 0, 0, 0x0C, 0, 0, 0]) + struct.pack("<II", 2048, 612352) + bytes(48) + b"\x55\xaa")' "$T/fat.img" \
-        && mkfs.vfat -F 32 -s 1 --offset 2048 "$T/fat.img" 306176 > /dev/null && python3 -I test/mkfat.py "$T/fat.img" "$T/ft" $((2048 * 512))
-    fsum=$(sha256sum < "$T/fat.img")
-    USB="-machine kernel-irqchip=split -drive if=none,id=fstick,format=raw,file=$T/fat.img -device qemu-xhci -device usb-storage,drive=fstick" boot "$T/bare.efi"
+f.write(bytes([0, 0, 0, 0, 0x0C, 0, 0, 0]) + struct.pack("<II", 2048, 612352) + bytes(48) + b"\x55\xaa")' "$D/fat.img" \
+        && mkfs.vfat -F 32 -s 1 --offset 2048 "$D/fat.img" 306176 > /dev/null && python3 -I test/mkfat.py "$D/fat.img" "$T/ft" $((2048 * 512))
+    fsum=$(sha256sum < "$D/fat.img")
+    USB="-machine kernel-irqchip=split -drive if=none,id=fstick,format=raw,file=$D/fat.img -device qemu-xhci -device usb-storage,drive=fstick" boot "$T/bare.efi"
     has "brix@" && type_line "dash -c 'fat ls | tr -s \" \\n\" \" +\"; echo; fat cat /notes.txt; echo FT1 \$(fat cat /big.bin | cksum); fat get \"/Pictures 2026\" /tmp/p; echo FT2 \$(cksum < \"/tmp/p/A long name with spaces.txt\") \$(cat /tmp/p/deep/x.TXT); echo x > /dev/stick; echo FT3 \$?'"
     has "3000000 BIG.BIN+ 10 notes.txt+ Pictures 2026/+" && seen "hello-fat" && seen "FT1 $(cksum < "$T/ft/BIG.BIN")" \
         && seen "FT2 2937936293 288894 deep" && seen "FT3 1" && sleep 1
     kill $Q 2>/dev/null
     wait $Q 2>/dev/null
-    [ "$fsum" = "$(sha256sum < "$T/fat.img")" ] && seen "FT3 1" \
+    [ "$fsum" = "$(sha256sum < "$D/fat.img")" ] && seen "FT3 1" \
         && ok "fat lists a FAT32 USB stick, reads a 3 MB file byte for byte and copies a folder with long names, and the stick is not written" \
         || bad "fat lists a FAT32 USB stick, reads a 3 MB file byte for byte and copies a folder with long names, and the stick is not written"
-    rm -f "$T/fat.img"
+    rm -f "$D/fat.img"
 else
     echo "SKIP the FAT stick test: no mkfs.vfat"
 fi

@@ -928,7 +928,26 @@ net_to:
         jb .gw
 .q:     or ecx, 1               ; 0 means never
         mov [rsi + 12], ecx
-        push r8                 ; tcp_send's flags and lengths
+        call .arp
+.gw:    lea rsi, [tp_gwmac]
+        cmp dword [rsi], -1     ; not known: it did not answer yet, or the card came back
+        jne .r                  ; to its network. The router drops an IP packet sent to
+        mov eax, [tp_gw]        ; every card, so ask for its MAC, again a second later
+        test eax, eax
+        jz .r
+        mov rcx, [tp_now]
+        mov edx, ecx
+        sub edx, [tp_gwask]
+        cmp edx, 1000
+        jb .r
+        mov [tp_gwask], ecx
+        call .arp
+        lea rsi, [tp_gwmac]
+        ret
+.lo:    mov byte [tp_lo], 1
+        lea rsi, [tp_mac]
+        ret
+.arp:   push r8                 ; tcp_send's flags and lengths
         push r9
         push r10
         push r11
@@ -940,10 +959,6 @@ net_to:
         pop r10
         pop r9
         pop r8
-.gw:    lea rsi, [tp_gwmac]
-        ret
-.lo:    mov byte [tp_lo], 1
-        lea rsi, [tp_mac]
         ret
 
 ; net_arpout: send an ARP packet: ecx = 1 to ask, 2 to answer; rsi = to which MAC,
@@ -2817,6 +2832,7 @@ tp_low:         resd 1          ; frames put in the loop ring, ever
 tp_lor:         resd 1          ; and handed to net_frame
 tp_lon:         resd 1          ; waiting there now
 tp_lolen:       resd TP_LOS     ; each one's bytes
+tp_gwask:       resd 1          ; when net_to last asked for the gateway's MAC
 tp_dhst:        resb 1          ; DHCP's state, 0 with no card
 tp_ntxw:        resb 1          ; the next buffer out to fill
 tp_txwait:      resb 1          ; 1: a segment waits for a buffer out

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.0.376
+
+Three faults the Brix OS session found on the Dell and cured there, and two tools.
+
+- After the wifi card joined its network again, nothing reached the outside. The join
+  forgets the router's MAC, and it was asked for again only when the address changed.
+  With the same address back, every packet went to all cards, and a router drops those.
+  The tcpip brick now asks for the router's MAC while it does not know it, once a second.
+- A new file could get "no room" with 594 MiB free: a file asked for twice its size in
+  one stretch, or nothing. The spare room now shrinks to a half, a quarter and none.
+- Beside a busy program the clock stood still for 10 ms of every 20, and sleepers woke
+  10 ms late. A program that a tick cut off asked to run again before the timer brick
+  had sent that tick. What waits in the queue now goes first. New test `test/still.asm`.
+- `head -c` reads only the bytes asked for. It read the whole file first, so
+  `head -c N /dev/urandom` never ended and took the machine's memory.
+- `cat` passes bytes as they are, and what comes in goes out as it comes. It changed
+  bytes that are no text, and showed nothing before its input ended. (Simpler a7eff37)
+- `wc -c` counts bytes, read in steps. It counted letters, so 3000 random bytes came
+  out as about 2250.
+
+Still open: one program that reads without end can still take the whole machine.
+
 ## 0.0.375
 
 The test suite ran on Brix OS itself for the first time, from end to end, in QEMU with

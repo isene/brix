@@ -1,6 +1,10 @@
 // cat: each file named, one after the other, or what comes in when none is named.
 // -n numbers the lines, as Linux's cat does: six wide, then a tab.
-reads args
+// Without -n the bytes go out as they are, so a file that is no text comes out right.
+// What comes in goes out as it comes, 64 KiB at a time; a file named is read whole,
+// in one go, since many files here (/proc, a pipe) have no places to go back to.
+reads args, "/dev/stdin"
+writes "/dev/stdout"
 
 // numbered puts a number in front of each line of text, counting on from `start`.
 numbered(text : Str, start : Int) : Str {
@@ -53,6 +57,23 @@ main(sys) {
   }
   next = 1
   for f in files {
+    if !num {
+      if f != "-" {
+        if !sys.files.exists(f) {
+          fail("cat: no such file: " + f)
+        }
+        sys.files.appendBytes("/dev/stdout", sys.files.readBytes(f))
+        continue
+      }
+      while true {
+        b = sys.files.readBytesAt("/dev/stdin", 0, 65536)
+        if b.length == 0 {
+          break
+        }
+        sys.files.appendBytes("/dev/stdout", b)
+      }
+      continue
+    }
     text = ""
     if f == "-" {
       text = sys.stdin
@@ -62,11 +83,7 @@ main(sys) {
       }
       text = sys.files.read(f)?
     }
-    if num {
-      sys.screen.part(numbered(text, next))
-      next = next + lines(text)
-    } else {
-      sys.screen.part(text)
-    }
+    sys.screen.part(numbered(text, next))
+    next = next + lines(text)
   }
 }

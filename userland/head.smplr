@@ -1,7 +1,9 @@
 // head: the first lines of each file named, or of what comes in (-n how many, 10).
-// -c gives the first bytes instead.
+// -c gives the first bytes instead, and reads no more than those: a file with no
+// end (/dev/urandom) is fine.
 // What comes in is read a line at a time, so head stops when it has enough.
-reads args
+reads args, "/dev/stdin"
+writes "/dev/stdout"
 uses "opts"
 
 first(text : Str, n : Int) : List[Str] {
@@ -18,16 +20,17 @@ first(text : Str, n : Int) : List[Str] {
 example first("a\nb\nc\n", 2) == ["a", "b"]
 example first("a\n", 5) == ["a"]
 
-// cut is the first n characters of text.
-cut(text : Str, n : Int) : Str {
-  if n >= text.length {
-    return text
+// step is how many bytes to read next, with `left` still wanted: 16 MiB at most. The
+// first step needs no place in the file, so /dev/urandom and /proc files are fine.
+step(left : Int) : Int {
+  if left > 16777216 {
+    return 16777216
   }
-  text.slice(0, n)
+  left
 }
 
-example cut("abc", 2) == "ab"
-example cut("abc", 9) == "abc"
+example step(5) == 5
+example step(20000000) == 16777216
 
 // -5 is short for -n 5
 short(args : List[Str]) : List[Str] {
@@ -53,11 +56,23 @@ main(sys) {
   }
   if opts.get(o, "c", "") != "" {
     c = opts.get(o, "c", "0").toInt
-    if o.rest.length == 0 {
-      sys.screen.part(cut(sys.stdin, c))
+    paths = o.rest
+    if paths.length == 0 {
+      paths = ["/dev/stdin"]
     }
-    for f in o.rest {
-      sys.screen.part(cut(sys.files.read(f)?, c))
+    for f in paths {
+      if !sys.files.exists(f) {
+        fail("head: no such file: " + f)
+      }
+      at = 0
+      while at < c {
+        b = sys.files.readBytesAt(f, at, step(c - at))
+        if b.length == 0 {
+          break
+        }
+        sys.files.appendBytes("/dev/stdout", b)
+        at = at + b.length
+      }
     }
     return
   }
