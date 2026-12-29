@@ -113,14 +113,14 @@ again after the login, for that same build only.
 | cavs | 1,558 | Intel's Arrow Lake sound chip and its four amplifiers: loads their firmware, then plays what `SOUND` lends; asleep when nothing plays |
 | crypt | 829 | a ciphered files' place: asks for the passphrase, makes the keys (PBKDF2, HMAC-SHA1), then AES-256-XTS between linux's `VAULT` and the disk's `DISK` |
 | shell | 230 | a tiny shell: `help bricks mem echo clear reboot off` |
-| linux | 23,716 | Linux programs (below) |
-| tcpip | 2,840 | TCP, UDP and ping over IPv4, with ARP and DHCP: the connections behind linux's sockets, which `LINK` names; `FRAME` in, `WIRE` out |
+| linux | 23,763 | Linux programs (below) |
+| tcpip | 2,856 | TCP, UDP and ping over IPv4, with ARP and DHCP: the connections behind linux's sockets, which `LINK` names; `FRAME` in, `WIRE` out |
 | net | 330 | QEMU's virtio network card: `FRAME` brings frames in, `WIRE` lends one out, `SENT` gives it back |
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 | hostile | 77 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
 
-The base and the bricks come to 49,339 lines of assembly. The linux brick is
+The base and the bricks come to 49,402 lines of assembly. The linux brick is
 48% of them.
 
 ### A key press, step by step
@@ -176,27 +176,27 @@ when it ends. `reboot` and `poweroff` wait the same way, then call the base's
 |------|--------------|---------------:|
 | Start | finds memory, sets up the system call entry, starts the first program | 875 |
 | Running programs | `RESUME`, switching between programs, the 10 ms turn | 1503 |
-| A second core | off until `echo 1 > /dev/cores`: a core the quiet brick lends runs program code, and any system call or fault there sends the program back | 1794 |
-| System calls | the table: 161 Linux calls, by Linux's own numbers; signals and their handlers | 2925 |
-| Memory | 2 MiB pieces, given on first touch; `mmap` and `munmap` | 3572 |
-| Programs | `fork`, `execve`, the ELF loader, `ld.so` for shared libraries, threads | 4500 |
-| Time | the clocks, `nanosleep` | 7129 |
-| Open files | the table of open files each program has | 7407 |
-| Built-in files | finding a path; `open`, `stat`, `getdents64`, files programs make | 7842 |
-| Reading and writing | `read` and `write` for each kind of file | 10119 |
-| eventfd and shared memory | `eventfd`, `memfd_create`, `/proc` files written at each read | 11095 |
-| FUSE | `/dev/fuse`, `mount` and `umount2`: a folder whose files a program serves, for reading and writing | 11480 |
-| Hardware files | `/dev/mem`, `/dev/msr`, `/dev/port`, `/dev/pci`, `/dev/boot` (the boot partition, so Brix OS installs itself) | 13219 |
-| Channels | 64 KiB rings of bytes under pipes, sockets and terminals | 15895 |
-| Named pipes | `mknod` and `mkfifo`: a pipe with a name, an empty file on disk and a ring in memory | 16417 |
-| Terminals and line mode | `/dev/ptmx`, `/dev/pts/N`, Enter and Backspace | 16614 |
-| Sockets | Unix sockets, and TCP and UDP when there is a network card | 16978 |
-| The files on disk | loads them at start, saves each changed 2 MiB piece, through `DISK` | 17626 |
-| Sound | `/dev/dsp`: full buffers go to the sound brick by `SOUND` | 18909 |
-| The network | the sockets behind TCP and UDP: their rings, ports and what `LINK` says; the tcpip brick has the connections | 19145 |
-| Waiting on many files | `poll` and `epoll` | 19930 |
-| Device settings | `ioctl` for terminals, the screen and input | 20537 |
-| `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 20829 |
+| A second core | off until `echo 1 > /dev/cores`: a core the quiet brick lends runs program code, and any system call or fault there sends the program back | 1810 |
+| System calls | the table: 161 Linux calls, by Linux's own numbers; signals and their handlers | 2941 |
+| Memory | 2 MiB pieces, given on first touch; `mmap` and `munmap` | 3588 |
+| Programs | `fork`, `execve`, the ELF loader, `ld.so` for shared libraries, threads | 4516 |
+| Time | the clocks, `nanosleep` | 7145 |
+| Open files | the table of open files each program has | 7423 |
+| Built-in files | finding a path; `open`, `stat`, `getdents64`, files programs make | 7858 |
+| Reading and writing | `read` and `write` for each kind of file | 10164 |
+| eventfd and shared memory | `eventfd`, `memfd_create`, `/proc` files written at each read | 11140 |
+| FUSE | `/dev/fuse`, `mount` and `umount2`: a folder whose files a program serves, for reading and writing | 11525 |
+| Hardware files | `/dev/mem`, `/dev/msr`, `/dev/port`, `/dev/pci`, `/dev/boot` (the boot partition, so Brix OS installs itself) | 13264 |
+| Channels | 64 KiB rings of bytes under pipes, sockets and terminals | 15940 |
+| Named pipes | `mknod` and `mkfifo`: a pipe with a name, an empty file on disk and a ring in memory | 16462 |
+| Terminals and line mode | `/dev/ptmx`, `/dev/pts/N`, Enter and Backspace | 16659 |
+| Sockets | Unix sockets, and TCP and UDP when there is a network card | 17023 |
+| The files on disk | loads them at start, saves each changed 2 MiB piece, through `DISK` | 17671 |
+| Sound | `/dev/dsp`: full buffers go to the sound brick by `SOUND` | 18954 |
+| The network | the sockets behind TCP and UDP: their rings, ports and what `LINK` says; the tcpip brick has the connections | 19190 |
+| Waiting on many files | `poll` and `epoll` | 19975 |
+| Device settings | `ioctl` for terminals, the screen and input | 20582 |
+| `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 20874 |
 
 ## Memory
 
