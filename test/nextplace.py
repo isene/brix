@@ -10,6 +10,7 @@ import sys
 
 NX_AT, ROOM = 0x1010000, 0x40000
 t, how = sys.argv[1], sys.argv[2]
+d = os.environ.get("D", t)   # where the large disks lie
 pieces = [(4096, 8192), (20000000, 2000), (3000000, 16834568), (20100000, 2040000)]
 ident = bytes(range(65, 97))
 
@@ -23,7 +24,7 @@ def where(x: int) -> tuple[int, int]:
     sys.exit("nextplace: past the place's end")
 
 
-with open(f"{t}/nvs.img", "r+b") as f:
+with open(f"{d}/nvs.img", "r+b") as f:
     if how == "lay":
         m = b"SLOPMAP1" + ident + struct.pack("<Q", len(pieces))
         m += b"".join(struct.pack("<QQ", *p) for p in pieces)

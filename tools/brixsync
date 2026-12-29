@@ -15,7 +15,7 @@ pull  brings the same files back. A file changed here since the last push is lef
       stick's.
 ls    lists the stick's files.
 
-It asks for the stick's passphrase. Needs python3-cryptography, and tools/mkcrypt
+It asks for the stick's passphrase. Needs tools/mkcrypt
 beside it, which says how the place is laid out.
 """
 import fnmatch
@@ -26,7 +26,6 @@ import sys
 from importlib.machinery import SourceFileLoader
 
 mk = SourceFileLoader("mkcrypt", os.path.join(os.path.dirname(os.path.abspath(__file__)), "mkcrypt")).load_module()
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes  # noqa: E402
 
 TOMB = 1  # a nameless entry that keeps a built-in file gone
 OLDHOME, HOME = "/home/slop", "/home/brix"  # the home folder's name before 0.0.341, and now
@@ -36,8 +35,7 @@ STAMP = os.path.expanduser("~" + os.environ.get("SUDO_USER", "") + "/.cache/brix
 def unxts(key: bytes, first: int, data: bytes) -> bytes:
     out = []
     for i in range(0, len(data), 512):
-        d = Cipher(algorithms.AES(key), modes.XTS(struct.pack("<QQ", first + i // 512, 0))).decryptor()
-        out.append(d.update(data[i : i + 512]))
+        out.append(mk.aes("xts", key, struct.pack("<QQ", first + i // 512, 0), data[i : i + 512], 0))
     return b"".join(out)
 
 

@@ -402,7 +402,8 @@ if (( ${#decks[@]} )); then     # a Claude Code session of yours, to go on with 
         done
         for p in truncate mkfifo stat shuf mktemp od readlink expr stty dd tac cksum tee tail head \
                  sort uniq cut tr wc seq date sleep env dirname basename base64 sha256sum sha1sum \
-                 md5sum du cmp comm paste nl fold expand touch yes debugfs e2fsck mke2fs; do
+                 md5sum du cmp comm paste nl fold expand touch yes debugfs e2fsck mke2fs \
+                 cat cp mv ln mkfs.vfat mkfs.fat sfdisk fuse2fs; do
             b=$(command -v "$p") && echo "$(readlink -f "$b") => /opt/gnu/bin/$p" >> "$L"
         done
     fi

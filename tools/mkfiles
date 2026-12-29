@@ -6,6 +6,9 @@
 # A line "FILE => NAME" gives the file another name in Brix OS; a file in \files takes
 # the place of a built-in one with the same name.
 set -eu
+libs() {                        # Brix OS has no ldd: there the loader itself says it
+    if command -v ldd > /dev/null; then ldd "$1"; else /lib64/ld-linux-x86-64.so.2 --list "$1"; fi
+}
 declare -A files dirs           # files[name in Brix OS] = the file on this Linux
 add() {
     [[ ${files[$1]+x} ]] && return
@@ -20,7 +23,7 @@ while read -r p a b o _; do
     while read -r a b c _; do
         if [[ $b == "=>" && $c == /* ]]; then add "$c"
         elif [[ $a == /* ]]; then add "$a"; fi
-    done < <(ldd "$p" 2>/dev/null || true)
+    done < <(libs "$p" 2>/dev/null || true)
 done < "$1"
 {
     cat <<'EOF'
@@ -50,10 +53,10 @@ EOF
         p=${files[$n]}
         h=build/host$n
         mkdir -p "${h%/*}"
-        cp -L "$p" "$h"
+        cp "$p" "$h"
         m=TXT
         [[ -x $p ]] && m=EXE
-        if [[ $(stat -Lc %a "$p") == *00 ]]; then    # private stays private (ssh keys)
+        if [[ $(stat -c %a "$(realpath "$p")") == *00 ]]; then    # private stays private (ssh keys)
             m=0x8180
             [[ -x $p ]] && m=0x81C0
         fi

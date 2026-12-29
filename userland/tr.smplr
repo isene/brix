@@ -2,35 +2,67 @@
 // same place in the second; when the second is shorter, its last character fills in.
 // a-z is a range, \n a new line, \t a tab, \\ a backslash. -d deletes the first set.
 // -s squeezes a run of one character of the last set given into one.
+// -c takes all characters NOT in the first set. \r is a carriage return, \12 an octal code.
 example "hello\n", "HELLO", "a-z", "A-Z"
 example "a-b-c\n", "abc", "-d", "-"
 example "heello  you\n", "hello you\n", "-s", "e "
 
-expand(set : Str) : List[Str] {
+// units reads set one character at a time: an escape is one character, and a "-" that
+// was written plain comes out as "" (it may be the middle of a range).
+units(set : Str) : List[Str] {
   out : List[Str] = []
   i = 0
   while i < set.length {
     c = set.at(i)
-    if c == "\\" && i + 1 < set.length {
-      e = set.at(i + 1)
+    i = i + 1
+    if c == "-" {
+      c = ""
+    } else if c == "\\" && i < set.length {
+      e = set.at(i)
+      i = i + 1
       if e == "n" {
         c = "\n"
       } else if e == "t" {
         c = "\t"
+      } else if e == "r" {
+        c = 13.char
+      } else if e.code >= 48 && e.code <= 55 {
+        // up to three octal digits: \12 is a new line, \176 is ~
+        v = e.code - 48
+        n = 1
+        while n < 3 && i < set.length && set.at(i).code >= 48 && set.at(i).code <= 55 {
+          v = v * 8 + set.at(i).code - 48
+          i = i + 1
+          n = n + 1
+        }
+        c = v.char
       } else {
         c = e
       }
-      i = i + 2
-    } else if i + 2 < set.length && set.at(i + 1) == "-" {
-      for k in c.code..=set.at(i + 2).code {
+    }
+    out.push(c)
+  }
+  out
+}
+
+expand(set : Str) : List[Str] {
+  u = units(set)
+  out : List[Str] = []
+  i = 0
+  while i < u.length {
+    c = u.at(i)
+    if c == "" {
+      c = "-"
+    }
+    if i + 2 < u.length && u.at(i + 1) == "" && u.at(i + 2) != "" {
+      for k in c.code..=u.at(i + 2).code {
         out.push(k.char)
       }
       i = i + 3
-      continue
     } else {
+      out.push(c)
       i = i + 1
     }
-    out.push(c)
   }
   out
 }
@@ -38,6 +70,29 @@ expand(set : Str) : List[Str] {
 example expand("a-c") == ["a", "b", "c"]
 example expand("x\\n") == ["x", "\n"]
 example expand("-") == ["-"]
+example expand("\\12\\40-\\42") == ["\n", " ", "!", "\""]
+example expand("\\r").at(0).code == 13
+
+// others is swap for -c: each character NOT in `from` is deleted, or becomes the last of `to`.
+others(text : Str, from : List[Str], to : List[Str], del : Bool) : Str {
+  m = Map[Str]()
+  for c in from {
+    m.set(c, c)
+  }
+  out : List[Str] = []
+  for i in 0..text.length {
+    c = text.at(i)
+    if m.has(c) {
+      out.push(c)
+    } else if !del {
+      out.push(to.at(to.length - 1))
+    }
+  }
+  out.join("")
+}
+
+example others("a1b2", ["0", "1", "2"], [], true) == "12"
+example others("a1b", ["1"], ["x"], false) == "x1x"
 
 swap(text : Str, from : List[Str], to : List[Str], del : Bool) : Str {
   m = Map[Str]()
@@ -88,9 +143,11 @@ example squeeze("aabbcc", ["a", "c"]) == "abbc"
 main(sys) {
   del = false
   sq = false
+  comp = false
   sets : List[Str] = []
   for x in sys.args {
-    if sets.length == 0 && x.length > 1 && x.startsWith("-") && x.slice(1).replace("d", "").replace("s", "") == "" {
+    if sets.length == 0 && x.length > 1 && x.startsWith("-") && x.slice(1).replace("d", "").replace("s", "").replace("c", "") == "" {
+      comp = comp || x.contains("c")
       del = del || x.contains("d")
       sq = sq || x.contains("s")
     } else {
@@ -103,7 +160,11 @@ main(sys) {
     if sets.length < 1 || sets.length > 2 || (sets.length == 2 && !sq) {
       fail(usage)
     }
-    text = swap(text, expand(sets.at(0)), [], true)
+    if comp {
+      text = others(text, expand(sets.at(0)), [], true)
+    } else {
+      text = swap(text, expand(sets.at(0)), [], true)
+    }
     if sq && sets.length == 2 {
       text = squeeze(text, expand(sets.at(1)))
     }
@@ -113,7 +174,11 @@ main(sys) {
     if sets.length != 2 || sets.at(1) == "" {
       fail(usage)
     }
-    text = swap(text, expand(sets.at(0)), expand(sets.at(1)), false)
+    if comp {
+      text = others(text, expand(sets.at(0)), expand(sets.at(1)), false)
+    } else {
+      text = swap(text, expand(sets.at(0)), expand(sets.at(1)), false)
+    }
     if sq {
       text = squeeze(text, expand(sets.at(1)))
     }

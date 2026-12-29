@@ -26,6 +26,22 @@ timer:  mov eax, [rdi]
         cmp eax, START
         jne .ret
         call tm_rtc
+        pushfq                          ; started anew: the old tick stops first. A tick
+        cli                             ; from one timer while tick_apic names the other
+        in al, 0x21                     ; would be ended at the wrong chip, and no other
+        or al, 1                        ; line would come through again
+        out 0x21, al
+        cmp byte [tick_apic], 0
+        je .new
+        mov ecx, 0x320
+        mov eax, 0x30000 | 32
+        call apic_wr
+        sti                             ; a tick that waits already still ends at the APIC
+        nop
+        nop
+        cli
+        mov byte [tick_apic], 0
+.new:   popfq
         mov dword [tick_step], 10       ; the period starts at 10 ms; started anew,
         mov dword [tick_wr], 0          ; the longest it may grow to stays as it was set
         mov dword [tick_ask], 10
@@ -39,16 +55,23 @@ timer:  mov eax, [rdi]
         out 0x40, al
         mov al, ah
         out 0x40, al
+%ifdef TEST
+        cmp dword [tick_max], 499       ; test/run.sh: as if the PIT stood still
+        je .still
+%endif
         call tm_count
         mov r8d, eax
-        mov ecx, 1000           ; about a millisecond: a port 0x80 write takes one µs
+        mov r9d, 10             ; ten looks: under an emulator one can miss that it counts
+.look:  mov ecx, 1000           ; about a millisecond: a port 0x80 write takes one µs
 .w:     out 0x80, al
         dec ecx
         jnz .w
         call tm_count
         cmp eax, r8d
         jne .cpu                ; the PIT counts
-        call tm_hpet
+        dec r9d
+        jnz .look
+.still: call tm_hpet
 .on:    xor edi, edi
         jmp irq_on
 .cpu:   call tm_apic

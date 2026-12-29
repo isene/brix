@@ -394,6 +394,58 @@ lx_fresh:
         mov [lx_now], rax
         ret
 
+; lx_fine: rax = the ns since boot, from the count of the CPU's own timer (0.4 us a step
+; on the Dell); lx_now follows it. The ms are the same as lx_fresh's, so waits and
+; clocks agree. QEMU's chips and a program's short measurements need it. With the PIT or
+; the HPET it goes on in steps of 10 ms. It never goes back. Keeps rsi, rdi, r8 to r11.
+lx_fine:
+        cmp byte [tick_apic], 0
+        je .step
+        pushfq
+        cli
+        mov ecx, 0x390
+        call apic_rd            ; the counts left of the running period
+        mov ecx, eax
+        push rcx
+        mov eax, [tick_step]
+        mov ecx, [tick_cnt]     ; its counts in 10 ms
+        imul rax, rcx
+        xor edx, edx
+        mov ecx, 10
+        div rcx
+        pop rcx
+        sub rax, rcx            ; the counts gone, in tenths, with what a cut left over
+        ja .g
+        xor eax, eax
+.g:     imul rax, rax, 10
+        mov ecx, [tick_frac]
+        add rax, rcx
+        imul rax, rax, 1000000
+        mov ecx, [tick_cnt]
+        xor edx, edx
+        div rcx
+        mov ecx, [tick_due]     ; the ms that are no TICK yet
+        add rcx, [lx_tlast]
+        popfq
+        imul rcx, rcx, 1000000
+        add rax, rcx
+        jmp .max
+.step:  call lx_fresh
+        imul rax, rax, 1000000
+.max:   imul rcx, [lx_now], 1000000
+        cmp rax, rcx
+        cmovb rax, rcx
+        cmp rax, [lx_flast]
+        cmovb rax, [lx_flast]
+        mov [lx_flast], rax
+        push rax
+        xor edx, edx
+        mov ecx, 1000000
+        div rcx
+        mov [lx_now], rax
+        pop rax
+        ret
+
 ; lx_tneed: no program can run: tell the timer when this brick needs its next TICK, when
 ; the first sleeper, alarm or resend is due. With nothing due the timer may take its
 ; longest period. A stopped program needs none. A wait under 10 ms ends with SOON: a
@@ -3375,6 +3427,14 @@ lx_calls:                       ; the Linux system calls answered here
         LXSYS 80, lx_chdir, 1
         LXSYS 81, lx_zero      ; fchdir
         LXSYS 82, lx_rename, 3
+        LXSYS 133, lx_mknod, 1  ; a named pipe, or an empty file
+        LXSYS 259, lx_mknodat, 2
+        LXSYS 191, lx_noattr    ; getxattr, lgetxattr, fgetxattr: no file has extra
+        LXSYS 192, lx_noattr    ; attributes,
+        LXSYS 193, lx_noattr
+        LXSYS 194, lx_zero      ; so the lists are empty (mke2fs -d asks)
+        LXSYS 195, lx_zero
+        LXSYS 196, lx_zero
         LXSYS 83, lx_mkdir, 1
         LXSYS 84, lx_rmdir, 1
         LXSYS 85, lx_creat, 1
@@ -3382,6 +3442,9 @@ lx_calls:                       ; the Linux system calls answered here
         LXSYS 89, lx_readlink, 3
         LXSYS 90, lx_chmod, 1
         LXSYS 91, lx_fchmod
+        LXSYS 92, lx_zero       ; chown, fchown, lchown: one user, as with fchownat
+        LXSYS 93, lx_zero
+        LXSYS 94, lx_zero
         LXSYS 95, lx_umask
         LXSYS 96, lx_gettimeofday, 3
         LXSYS 98, lx_rusage, 2
@@ -5767,7 +5830,9 @@ lx_futex:                       ; futex(addr, op, val, timeout): wait on a word,
         test r10, r10
         jz .go
         mov r12d, esi
+        call lx_fresh
         mov rax, [r10 + 8]
+        add rax, 999999         ; rounded up, or it gives up too soon and asks again
         xor edx, edx
         mov ecx, 1000000
         div rcx
@@ -6150,11 +6215,32 @@ lx_skill:                       ; kill(pid, signal) from a program: one that gav
         jne lx_eperm
         jmp lx_kill
 
+lx_noattr:
+        mov rax, -61            ; ENODATA
+        ret
+
+; lx_there: kill(pid, 0) only asks whether pid is there: running, waiting, or ended and
+; not yet waited for. A shell's `kill -0` finds out this way that a program has ended.
+lx_there:
+        test edi, edi
+        jle lx_zero             ; a group
+        lea rax, [lx_procs]
+        mov rcx, [lx_pend]
+.p:     cmp dword [rax + P_STATE], 0
+        je .n
+        cmp [rax + P_PID], edi
+        je lx_zero
+.n:     add rax, P_SIZE
+        cmp rax, rcx
+        jb .p
+        mov rax, -3             ; ESRCH
+        ret
+
 lx_kill:                        ; kill(pid, signal): the handler the program set runs at
         btr esi, 31             ; (from tkill: for that one thread)
         setc [lx_kthr]
         test esi, esi           ; its next system call; with none, the four below are
-        jz lx_zero              ; ignored and any other ends it
+        jz lx_there             ; ignored and any other ends it
         cmp esi, 64
         ja lx_einval
         test edi, edi
@@ -6893,7 +6979,7 @@ lx_load:
         mov r11, rdx
         mov eax, [lx_args]
         mov ecx, [lx_args + 4]
-        lea r9, [rax + rcx + 21]        ; argc, the words, 0, the settings, 0, auxv
+        lea r9, [rax + rcx + 23]        ; argc, the words, 0, the settings, 0, auxv
         shl r9, 3
         sub rdx, r9
         and rdx, -16            ; the stack pointer, at argc
@@ -6964,6 +7050,10 @@ lx_load:
         mov eax, 23             ; AT_SECURE: 0, no raised rights (GLib asks)
         stosq
         xor eax, eax
+        stosq
+        mov eax, 31             ; AT_EXECFN: the program's name, here its first word (the
+        stosq                   ; Rust coreutils read it, and crash when it is missing)
+        mov rax, r8
         stosq
         xor eax, eax            ; AT_NULL
         stosq
@@ -7039,19 +7129,15 @@ lx_place:
 ; ---- Time ----
 
 lx_clock:                       ; clock_gettime(clock, ts)
-        call lx_ms
-        xor edx, edx
-        mov ecx, 1000
-        div rcx
+        call lx_ns
         mov [rsi], rax
-        imul rdx, rdx, 1000000
         mov [rsi + 8], rdx
         xor eax, eax
         ret
 
 ; lx_ms: edi = a clock. rax = its time in ms: since boot, or since 1970 for the
 ; real-time clocks (0, 5, 8, 11). Keeps rsi.
-lx_ms:  mov rax, [lx_now]
+lx_ms:  call lx_fresh
         cmp edi, 0
         je .real
         cmp edi, 5
@@ -7064,18 +7150,34 @@ lx_ms:  mov rax, [lx_now]
         add rax, rcx
 .r:     ret
 
+; lx_ns: the same to the ns: rax = seconds, rdx = ns. Keeps rsi, rdi.
+lx_ns:  call lx_fine
+        xor edx, edx
+        mov ecx, 1000000000
+        div rcx
+        cmp edi, 0
+        je .real
+        cmp edi, 5
+        je .real
+        cmp edi, 8
+        je .real
+        cmp edi, 11
+        jne .r
+.real:  add rax, [lx_epoch]
+.r:     ret
+
 lx_gettimeofday:                ; gettimeofday(tv)
         test rdi, rdi
         jz lx_zero
         mov rsi, rdi
         xor edi, edi
-        call lx_ms
+        call lx_ns
+        mov [rsi], rax
+        mov rax, rdx
         xor edx, edx
         mov ecx, 1000
         div rcx
-        mov [rsi], rax
-        imul rdx, rdx, 1000
-        mov [rsi + 8], rdx
+        mov [rsi + 8], rax
         xor eax, eax
         ret
 
@@ -7113,7 +7215,8 @@ lx_sleepfor:                    ; rdi = a timespec, r9 = ms to take off it
         sub rax, r9             ; how long, in ms
         jle lx_yield
         push rbx
-        mov rbx, [lx_now]
+        mov rbx, rax
+        call lx_fresh           ; a program that worked for a while sleeps from now
         add rbx, rax
 .w:     cmp [lx_now], rbx
         jae .done
@@ -7701,8 +7804,10 @@ lx_fcntl:                       ; fcntl(fd, cmd, arg)
         cmp esi, 1030           ; F_DUPFD_CLOEXEC
         je .dupfd
         cmp esi, 5              ; F_GETLK
+        je .getlk
+        cmp esi, 36             ; F_OFD_GETLK: QEMU asks before it opens a disk
         jne lx_zero             ; F_SETLK and the rest: every lock is granted
-        UPTR rdx, lx_efault
+.getlk: UPTR rdx, lx_efault
         mov word [rdx], 2       ; F_UNLCK: nobody holds one (SQLite asks before
         jmp lx_zero             ; it shares memory between its connections)
 .getfd: movzx eax, byte [rcx + P_CLOEX + rdi]
@@ -8007,6 +8112,40 @@ lx_fdpath:
         rep movsb
 .r:     ret
 
+; lx_fdname: CF clear and edi = N when lx_pbuf is /dev/fd/N or /proc/self/fd/N and
+; nothing more. Changes rax rcx.
+lx_fdname:
+        mov rax, "/dev/fd/"
+        lea rcx, [lx_pbuf + 8]
+        cmp [lx_pbuf], rax
+        je .num
+        mov rax, "/proc/se"
+        cmp [lx_pbuf], rax
+        jne .no
+        cmp dword [lx_pbuf + 8], "lf/f"
+        jne .no
+        cmp word [lx_pbuf + 12], "d/"
+        jne .no
+        lea rcx, [lx_pbuf + 14]
+.num:   cmp byte [rcx], 0
+        je .no
+        xor edi, edi
+.dig:   movzx eax, byte [rcx]
+        sub eax, '0'
+        cmp eax, 9
+        ja .no
+        imul edi, edi, 10
+        add edi, eax
+        cmp edi, LX_FDS
+        jae .no
+        inc rcx
+        cmp byte [rcx], 0
+        jne .dig
+        clc
+        ret
+.no:    stc
+        ret
+
 ; lx_alias: /etc/alias gave a folder another name ("/home/you /home/brix"), so paths
 ; written for another machine work here. If the whole path in lx_pbuf starts with that
 ; name, the folder's own name takes its place. Changes rax rcx rsi rdi.
@@ -8110,6 +8249,8 @@ lx_open:                        ; open(path, flags, mode)
         je .exist
         cmp dword [rax + 16], DEV
         je .dev
+        call fifo_find
+        jnz fifo_open           ; a named pipe
         test esi, 3             ; for writing
         jz .rd
         cmp dword [rax + 16], DIR
@@ -8141,10 +8282,8 @@ lx_open:                        ; open(path, flags, mode)
         jz lx_enfile
         mov [rax + F_A], rcx
         jmp lx_install
-.none:  cmp dword [lx_pbuf], "/dev"     ; /dev/fd/N: a copy of fd N (bash's <(...))
-        jne .new
-        cmp dword [lx_pbuf + 4], "/fd/"
-        je .devfd
+.none:  call lx_fdname          ; /dev/fd/N: a copy of fd N (bash's <(...))
+        jnc lx_dup
 .new:   test esi, 0x40          ; O_CREAT
         jz .pts
 .make:  cmp dword [lx_fusen], 0
@@ -8177,20 +8316,6 @@ lx_open:                        ; open(path, flags, mode)
         cmp byte [lx_pbuf + 10], 0
         jne lx_enoent
         jmp lx_ptsopen
-.devfd: lea rcx, [lx_pbuf + 8]
-        xor edi, edi
-.dig:   movzx eax, byte [rcx]
-        sub eax, '0'
-        cmp eax, 9
-        ja lx_enoent
-        imul edi, edi, 10
-        add edi, eax
-        cmp edi, LX_FDS
-        jae lx_enoent
-        inc rcx
-        cmp byte [rcx], 0
-        jne .dig
-        jmp lx_dup
 .exist: mov rax, -17            ; EEXIST
 .r:     ret
 .dev:   mov eax, [rax + 8]      ; what the device is
@@ -8346,6 +8471,12 @@ lx_gone:
         jne .r                  ; a built-in file
         cmp byte [rax + 24], 0
         jne .r                  ; it has a name
+        push r8
+        call fifo_find          ; a named pipe's name went: its slot is free
+        jz .nof
+        mov qword [r8 + FI_ENT], 0
+        dec dword [lx_fifon]
+.nof:   pop r8
         lea rdi, [lx_ofiles]
         mov r9d, LX_FILES
 .o:     cmp dword [rdi + F_TYPE], FT_FILE
@@ -8935,6 +9066,12 @@ lx_move:
 .fn:    add rax, F_SIZE
         dec ecx
         jnz .f
+        mov rax, rbx
+        push r8
+        call fifo_find          ; a named pipe's slot follows too
+        jz .nof
+        mov [r8 + FI_ENT], r12
+.nof:   pop r8
         mov rax, rbx            ; the old place has no name and no open file now: its
         call lx_gone            ; memory goes back
         mov rax, r12
@@ -9448,7 +9585,9 @@ lx_stat:                        ; stat(path, buf)
         jz .pts
         mov rdx, rax
         jmp lx_fill
-.pts:   cmp dword [lx_pbuf], "/dev"     ; /dev/pts/N while that terminal is open, as
+.pts:   call lx_fdname          ; /dev/fd/N, /proc/self/fd/N: the file open there
+        jnc lx_fstat
+        cmp dword [lx_pbuf], "/dev"     ; /dev/pts/N while that terminal is open, as
         jne lx_enoent                   ; fstat on it says: ttyname compares the two
         cmp dword [lx_pbuf + 4], "/pts" ; (sshd's openpty asks it)
         jne lx_enoent
@@ -9559,7 +9698,18 @@ lx_fill:                        ; rdx = the entry (0: eax = the mode), rsi = str
         mov [rsi + 72], rcx             ; read, changed, its entry changed: all one
         mov [rsi + 88], rcx
         mov [rsi + 104], rcx
-.mode:  mov [rsi + 24], eax
+.mode:  test rdx, rdx
+        jz .nof
+        push r8
+        push rax
+        mov rax, rdx
+        call fifo_find
+        pop rax
+        pop r8
+        jz .nof
+        and eax, 0o777          ; a named pipe
+        or eax, 0x1000
+.nof:   mov [rsi + 24], eax
         xor eax, eax
         ret
 
@@ -9797,6 +9947,11 @@ lx_readlink:                    ; readlink(path, buf, size): the links are
         call lx_find            ; /proc/self/fd/N, the name of the file open on fd N
         pop rdx                 ; (Bun's realpath opens a file and asks this), and
         pop rdi                 ; /proc/N/cwd, a program's folder (tile's exec-here)
+        push rdi
+        call lx_fdname
+        mov eax, edi
+        pop rdi
+        jnc .fd
         cmp dword [lx_pbuf], "/pro"
         jne .sys
         cmp word [lx_pbuf + 4], "c/"
@@ -9825,20 +9980,7 @@ lx_readlink:                    ; readlink(path, buf, size): the links are
         jne lx_einval
         cmp byte [lx_pbuf + 14], 0
         je lx_einval
-        lea rsi, [lx_pbuf + 14]
-        xor eax, eax
-.dig:   movzx ecx, byte [rsi]
-        inc rsi
-        test ecx, ecx
-        jz .fd
-        sub ecx, '0'
-        cmp ecx, 9
-        ja lx_enoent
-        imul eax, eax, 10
-        add eax, ecx
-        cmp eax, LX_FDS
-        jae lx_enoent
-        jmp .dig
+        jmp lx_enoent           ; no number: "pipe:[1]", or a number too large
 .fd:    push rdi
         mov edi, eax
         call lx_fd
@@ -9847,8 +9989,12 @@ lx_readlink:                    ; readlink(path, buf, size): the links are
         jz lx_enoent
         cmp dword [rax + F_TYPE], FT_FILE
         je .file
+        cmp dword [rax + F_TYPE], FT_PIPER
+        je .pipe
+        cmp dword [rax + F_TYPE], FT_PIPEW
+        je .pipe
         cmp dword [rax + F_TYPE], FT_PTS        ; a terminal's slave side: /dev/pts/N,
-        jne lx_einval                           ; for ttyname; a pipe has no name here
+        jne lx_einval                           ; for ttyname
         mov ecx, [rax + F_A]
         add ecx, '0'
         mov rsi, "/dev/pts"
@@ -9858,10 +10004,17 @@ lx_readlink:                    ; readlink(path, buf, size): the links are
         mov byte [lx_ptn + 10], 0
         lea rsi, [lx_ptn]
         jmp .len
+.pipe:  lea rsi, [lx_pipen]     ; a name that leads to no file, as on Linux, so realpath
+        jmp .len                ; fails and GNU tail reads the pipe itself
 .file:  mov rsi, [rax + F_A]
         add rsi, 24
         jmp .len
-.sys:   lea rsi, [lx_gsysl]     ; the graphics chip is a PCI card: Mesa asks its
+.sys:   mov rax, "/dev/fd/"
+        cmp [lx_pbuf], rax
+        jne .sysl
+        cmp byte [lx_pbuf + 8], 0
+        jne lx_enoent
+.sysl:  lea rsi, [lx_gsysl]     ; the graphics chip is a PCI card: Mesa asks its
         call .sc                ; bus through this one link, under either node
         je .sy
         lea rsi, [lx_gsysl0]
@@ -11021,7 +11174,10 @@ lx_timerset:                    ; timerfd_settime(fd, flags, new, old)
         jz .set                 ; 0 stops it
         test esi, 1             ; TFD_TIMER_ABSTIME
         jnz .abs
-        add rax, [lx_now]
+        push rax
+        call lx_fresh
+        pop rcx
+        add rax, rcx
         jmp .set
 .abs:   mov edi, [r8 + F_A]     ; a real-time clock counts from 1970
         push rax
@@ -14329,6 +14485,7 @@ lx_gsysu: db "PCI_SLOT_NAME=0000:00:02.0", 10, 0
 lx_gsysl: db "/sys/dev/char/226:128/device/subsystem", 0
 lx_gsysl0: db "/sys/dev/char/226:0/device/subsystem", 0
 lx_gsyst: db "../../../bus/pci", 0
+lx_pipen: db "pipe:[1]", 0
 ; lx_pcalls: /proc/calls: a line per thread: its pid, its program's pid, R, S or Z, the
 ; number of the system call it made last (the one it sleeps in, when S), that call's
 ; first argument, the ms until its sleep ends by itself (0: it has no end), and its
@@ -15333,7 +15490,7 @@ lx_pload:                       ; /proc/loadavg: "0.12 0.08 0.02 1/9 42"
         ret
 
 lx_pup:                         ; /proc/uptime: seconds since boot, and seconds asleep
-        mov rax, [lx_now]
+        call lx_fresh
         xor edx, edx
         mov ecx, 10
         div rcx
@@ -15757,6 +15914,7 @@ chan_new:
         mov eax, -1
         ret
 .got:   mov qword [rcx], 0
+        mov byte [lx_chfifo + rax], 0   ; no named pipe's any more
         ret
 
 ; chan_tcp: the same for the TCP socket rbx this machine opens: a channel with a
@@ -16255,6 +16413,203 @@ lx_pipe2:                       ; pipe2(fds, flags)
         pop r12
         pop rbx
         ret
+
+; ---- Named pipes (mkfifo) ----
+; On the disk a named pipe is an empty file, so an older Brix OS reads the same files. A
+; slot in lx_fifos says which files are pipes; after a restart they are plain files again.
+; Both ends share one channel, as an unnamed pipe's do. An end opened for reading and
+; writing at once (QEMU does that) is a socket whose two channels are the same one.
+FI_ENT   equ 0                  ; dq: the file's entry, 0 for a free slot
+FI_CH    equ 8                  ; dd: its channel while an end is open, -1 before the first
+FI_ID    equ 12                 ; dd: this slot's number + 1, as lx_chfifo has it
+FI_RN    equ 16                 ; dd: how often it was opened for reading,
+FI_WN    equ 20                 ; dd: and for writing
+FI_SIZE  equ 24
+FI_N     equ 32
+
+; fifo_find: rax = a file's entry. r8 = its slot, or ZF = 1. Changes only r8.
+fifo_find:
+        cmp dword [lx_fifon], 0 ; no named pipe anywhere: ZF = 1
+        je .r
+        push rcx
+        lea r8, [lx_fifos]
+        mov ecx, FI_N
+.f:     cmp [r8 + FI_ENT], rax
+        je .got
+        add r8, FI_SIZE
+        dec ecx
+        jnz .f                  ; it ends with ZF = 1
+        pop rcx
+.r:     ret
+.got:   pop rcx
+        test r8, r8             ; ZF = 0
+        ret
+
+lx_mknodat:                     ; mknodat(folder, path, mode, device)
+        lea r11, [lx_atb]
+        call lx_atpath
+        jc .r
+        mov rdi, rsi
+        mov esi, edx
+        jmp lx_mknod
+.r:     ret
+
+lx_mknod:                       ; mknod(path, mode, device): a named pipe or a plain file
+        push rbx
+        push r12
+        mov r12d, esi
+        mov eax, esi
+        and eax, 0xF000
+        jz .ok
+        cmp eax, 0x8000
+        je .ok
+        cmp eax, 0x1000
+        mov rax, -1             ; EPERM: no devices
+        jne .out
+.ok:    call lx_findf
+        test rax, rax
+        mov rax, -17            ; EEXIST
+        jnz .out
+        xor ebx, ebx
+        test r12d, 0x1000
+        jz .mk
+        lea rbx, [lx_fifos]     ; a free slot
+        mov ecx, FI_N
+        mov eax, 1
+.f:     cmp qword [rbx + FI_ENT], 0
+        je .slot
+        add rbx, FI_SIZE
+        inc eax
+        dec ecx
+        jnz .f
+        mov rax, -28            ; ENOSPC
+        jmp .out
+.slot:  mov [rbx + FI_ID], eax
+        mov dword [rbx + FI_CH], -1
+.mk:    mov rcx, [lx_cur]
+        mov eax, [rcx + P_UMASK]
+        not eax
+        and eax, r12d
+        and eax, 0o777
+        or eax, 0x8000
+        call lx_mkent
+        test rax, rax
+        jz .noent
+        cmp rax, -4096
+        ja .out
+        test rbx, rbx
+        jz .zero
+        mov rcx, rax
+        shr rcx, 32
+        cmp ecx, LX_RAMHI       ; in a FUSE program's folder: not a pipe
+        jne .perm
+        mov [rbx + FI_ENT], rax
+        inc dword [lx_fifon]
+.zero:  xor eax, eax
+        jmp .out
+.perm:  mov rax, -1
+        jmp .out
+.noent: mov rax, -2
+.out:   pop r12
+        pop rbx
+        ret
+
+; fifo_open: open the named pipe in slot r8, esi = flags. Opened for one way only, it waits
+; until the other way is opened too, unless O_NONBLOCK says not to.
+fifo_open:
+        push rbx
+        push r12
+        push r13
+        push r14
+        push r15
+        mov rbx, r8
+        mov r12d, esi
+        mov eax, [rbx + FI_CH]
+        test eax, eax
+        js .new
+        mov ecx, [rbx + FI_ID]
+        cmp [lx_chfifo + rax], cl
+        jne .new
+        mov ecx, eax
+        shl ecx, 4
+        mov edx, [lx_chans + rcx + CH_R]
+        or edx, [lx_chans + rcx + CH_W]
+        jnz .have
+.new:   call chan_new           ; nobody has it open: a fresh channel
+        test eax, eax
+        js .nf
+        mov [rbx + FI_CH], eax
+        mov ecx, [rbx + FI_ID]
+        mov [lx_chfifo + rax], cl
+.have:  mov r13d, eax
+        mov r14d, r12d
+        and r14d, 3             ; 0 reading, 1 writing, 2 both
+        mov ecx, FT_PIPER
+        jz .type
+        mov ecx, FT_SOCK
+        cmp r14d, 1
+        jne .type
+        mov ecx, FT_PIPEW
+        test r12d, 0x800        ; O_NONBLOCK, and nobody reads: ENXIO
+        jz .type
+        shl eax, 4
+        cmp dword [lx_chans + rax + CH_R], 0
+        mov rax, -6
+        je .out
+.type:  mov eax, ecx
+        call lx_fnew
+        test rax, rax
+        jz .nf
+        mov [rax + F_A], r13
+        mov ecx, r13d
+        shl ecx, 4
+        cmp r14d, 1
+        je .w
+        inc dword [lx_chans + rcx + CH_R]
+        inc dword [rbx + FI_RN]
+        test r14d, r14d
+        jz .in
+        mov [rax + F_B], r13
+.w:     inc dword [lx_chans + rcx + CH_W]
+        inc dword [rbx + FI_WN]
+.in:    mov esi, r12d
+        call lx_install
+        test rax, rax
+        js .out
+        push rax                ; the fd
+        mov eax, r13d
+        call lx_wakek           ; the other way may wait for this one
+        cmp r14d, 2
+        je .done
+        test r12d, 0x800
+        jnz .done
+        mov ecx, r13d
+        shl ecx, 4
+        lea r12, [lx_chans + rcx + CH_W]        ; r12 = the count of the other way,
+        lea rcx, [lx_chans + rcx + CH_R]
+        lea rax, [rbx + FI_WN]  ; and rax = how often that way was opened
+        lea rdx, [rbx + FI_RN]
+        test r14d, r14d
+        cmovnz r12, rcx
+        cmovnz rax, rdx
+        mov r14, rax
+        mov r15d, [r14]
+.wait:  cmp dword [r12], 0
+        jne .done
+        cmp [r14], r15d         ; it came and went while this one slept
+        jne .done
+        mov eax, r13d
+        call lx_sleepch
+        jmp .wait
+.done:  pop rax
+.out:   pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbx
+        ret
+.nf:    mov rax, -23            ; ENFILE
+        jmp .out
 
 ; ---- Terminals: /dev/ptmx and /dev/pts/N ----
 
@@ -19902,8 +20257,8 @@ lx_poll:                        ; poll(fds, n, ms)
         xor r14d, r14d          ; r14 = when to give up, 0 for never
         test r13, r13
         jle .look
-        mov r14, [lx_now]
-        add r14, r13
+        call lx_fresh
+        lea r14, [rax + r13]
 .look:  xor r8d, r8d            ; r8 = how many are ready
         xor r9d, r9d
         xor r15d, r15d          ; r15 = when the first timerfd fires, 0 for none
@@ -21475,9 +21830,13 @@ lx_gswait:                      ; SYNCOBJ_WAIT: until all of them are told, or a
         test rax, rax
         jle .late
         push rdx
+        add rax, 999999
         xor edx, edx
         mov ecx, 1000000
         div rcx
+        push rax
+        call lx_fresh
+        pop rax
         pop rdx
         cmp rax, [lx_now]
         jbe .late
@@ -22829,6 +23188,8 @@ lx_uname_f:
         LXF EXE, "/bin/crange", "build/crange"  ; a test of close_range
         LXF EXE, "/bin/mremap", "build/mremap"  ; a test of mremap
         LXF EXE, "/bin/elfs", "build/elfs"      ; a test of program files that lie
+        LXF EXE, "/bin/fifo", "build/fifo"      ; a test of named pipes
+        LXF EXE, "/bin/clock", "build/clock"      ; a test of the time a program reads
 %endif
 %ifdef DESK
 lx_greet_f: LXF EXE, "/bin/brix-greet", "build/brix-greet"
@@ -23346,4 +23707,10 @@ lx_f2ok:        resd 1          ; pictures shown without a copy: 0 not looked, 1
 lx_bn:          resd 1          ; lx_boost: pictures since the last rest, LX_BPICS at most
 lx_blast:       resq 1          ; when the last one came
 lx_bend:        resq 1          ; when the quicker CPU ends, 0 for not now
+                alignb 8
+lx_fifos:       resb FI_N * FI_SIZE     ; the named pipes
+lx_fifon:       resd 1          ; how many there are
+lx_chfifo:      resb LX_BIGC    ; the slot (+ 1) of the named pipe each channel is in use for
+                alignb 8
+lx_flast:       resq 1          ; the last time lx_fine gave
 section .text

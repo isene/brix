@@ -5,24 +5,47 @@ set -u
 cd "$(dirname "$0")/.."
 V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # Brix OS's version, as uname -r says it
 nasm -f bin brix.asm -o brix.efi || exit 1
-make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/inot build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/aplay build/greet-session build/greet-auth || exit 1
+make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/inot build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/fifo build/clock build/aplay build/greet-session build/greet-auth || exit 1
 OVMF=/usr/share/OVMF
 T=$(mktemp -d /tmp/slopos-test.XXXX)
+# The large disks lie in $D. A file on Brix OS has no holes, so there test/holes.py serves them
+export D=$T/holes H=
+mkdir "$D"
+if ! truncate -s 12G "$D/x" 2>/dev/null; then python3 test/holes.py "$D" & H=$!; sleep 1; fi
+rm -f "$D/x"
 nasm -f bin -dTEST brix.asm -o "$T/test.efi" || exit 1
 # SOAK=1 make test: every program in the four-core boot may go to the second core
 nasm -f bin -dBARE -dTEST ${SOAK:+-dCORES_ON} brix.asm -o "$T/bare.efi" || exit 1
 nasm -f bin -dBARE -dTEST -dNOLINE brix.asm -o "$T/noline.efi" || exit 1
 GLUON=; [ -s build/gluon ] && GLUON=-dGLUON  # make gluon puts it in the desk
 nasm -f bin -dDESK $GLUON brix.asm -o "$T/desk.efi" || exit 1
+# how long a check waits, in tenths of a second: a CPU made in software is slow
+W=200; { [ -w /dev/kvm ] && [ -z "${ACCEL:-}" ]; } || W=600
 Q=
-trap 'kill $Q 2>/dev/null; rm -rf "$T"' EXIT
+trap 'kill $Q 2>/dev/null; kill $H 2>/dev/null; rm -rf "$T"' EXIT
+export TMPDIR=$T                         # QEMU's own; Brix OS has no /var/tmp
 # boot IMAGE [MiB]: start QEMU on it, with its serial port on fd 3 and its monitor on fd 4
 boot() {
     kill $Q 2>/dev/null
+    [ -z "$Q" ] || wait $Q 2>/dev/null   # until it ends it keeps the old files' room
+    # the files' image is large, so one copy serves every boot while its bytes are right;
+    # a boot without it, or with another image, leaves it in $T/kept. The other images are
+    # made in $T for a boot or two: they move in and back out
+    local want=${FILES:-build/testfiles}
+    if [ -n "${lent:-}" ]; then mv "$T/esp/files" "$lent"; lent=
+    else cmp -s build/testfiles "$T/esp/files" && mv "$T/esp/files" "$T/kept"; fi
     rm -rf "$T/esp" "$T"/s.* "$T"/m.* "$T/serial"
     mkdir -p "$T/esp/EFI/BOOT"
     cp "$1" "$T/esp/EFI/BOOT/BOOTX64.EFI"
-    [ -n "${NOFILES:-}" ] || cp "${FILES:-build/testfiles}" "$T/esp/files"
+    if [ -n "${NOFILES:-}" ]; then :
+    elif [ "$want" = build/testfiles ] && [ -e "$T/kept" ]; then
+        mv "$T/kept" "$T/esp/files"
+    elif [ "$want" != build/testfiles ]; then
+        mv "$want" "$T/esp/files" && lent=$want
+    else
+        cp "$want" "$T/esp/files"
+        cmp -s "$want" "$T/esp/files" || echo "NOTE no room for this boot's files"
+    fi
     [ -z "${MAP:-}" ] || cp "$MAP" "$T/esp/${MAPNAME:-brixmap}"
     [ -z "${STORE:-}" ] || cp "$STORE" "$T/esp/brixstore"
     cp $OVMF/OVMF_VARS_4M.fd "$T/vars.fd"
@@ -34,8 +57,8 @@ boot() {
         -drive if=virtio,format=raw,file=fat:rw:"$T/esp" ${DISK:+-drive if=virtio,format=raw,file=$DISK} \
         -serial pipe:"$T/s" -monitor pipe:"$T/m" 2>/dev/null &
     Q=$!
-    cat "$T/s.out" > "$T/serial" &
-    cat "$T/m.out" > "$T/monitor" &
+    tee "$T/serial" < "$T/s.out" > /dev/null &
+    tee "$T/monitor" < "$T/m.out" > /dev/null &
     exec 3>"$T/s.in" 4>"$T/m.in"
 }
 boot "$T/test.efi"
@@ -49,7 +72,7 @@ python3 test/doors.py | grep -qx "doors right" \
     && ok "the bricks reach the base's code only through its doors" \
     || bad "the bricks reach the base's code only through its doors"
 # WPA2's four key messages, on this machine: test/wifikeys.py plays the network against
-# the wifi brick's own code (no card needed; it uses Python's cryptography)
+# the wifi brick's own code (no card needed)
 nasm -f elf64 -I. test/wifikeys.asm -o "$T/wk.o" && ld "$T/wk.o" -o "$T/wk" \
     && python3 test/wifikeys.py "$T/wk" | grep -qx "60 of 60 runs right" \
     && ok "the wifi brick does WPA2's four key messages with a network Python plays" \
@@ -80,32 +103,32 @@ dash "$T/wificmd" phone password=newfake9 > /dev/null
 [ "$(tr '\n' ' ' < "$T/wfl")" = "name=phone password=newfake9 name=home password=fakepass1 name=cafe " ] \
     && ok "the wifi command keeps a network's saved password, lists each network once, and takes password=..." \
     || bad "the wifi command keeps a network's saved password, lists each network once, and takes password=..."
-# seen TEXT: wait up to 20 s for a whole serial line that reads TEXT
+# seen TEXT: wait up to W tenths of a second for a whole serial line that reads TEXT
 seen() {
-    for _ in $(seq 200); do
+    for _ in $(seq $W); do
         lines | grep -qxF -- "$1" && return 0
         sleep 0.1
     done
     return 1
 }
-# has TEXT: wait up to 20 s for TEXT anywhere in the serial output
+# has TEXT: wait up to W tenths of a second for TEXT anywhere in the serial output
 has() {
-    for _ in $(seq 200); do
+    for _ in $(seq $W); do
         lines | grep -qF -- "$1" && return 0
         sleep 0.1
     done
     return 1
 }
-# count TEXT N: wait up to 20 s for TEXT to show N times in the serial output
+# count TEXT N: wait up to W tenths of a second for TEXT to show N times in the serial output
 count() {
-    for _ in $(seq 200); do
+    for _ in $(seq $W); do
         [ "$(lines | grep -cF -- "$1")" -ge "$2" ] && return 0
         sleep 0.1
     done
     return 1
 }
 seen_re() {
-    for _ in $(seq 200); do
+    for _ in $(seq $W); do
         lines | grep -qxE -- "$1" && return 0
         sleep 0.1
     done
@@ -153,7 +176,7 @@ print(min(a % w for a in at), min(a // w for a in at)) if at else print("none")'
 }
 
 v=$(grep -m1 -oE '^## [0-9.]+' CHANGELOG.md); v=${v#\#\# }
-seen "brix> " && seen "Brix OS $v" && ok "boots to a prompt and says its version, the CHANGELOG's latest" \
+has "brix> " && seen "Brix OS $v" && ok "boots to a prompt and says its version, the CHANGELOG's latest" \
     || bad "boots to a prompt and says its version, the CHANGELOG's latest"
 type_line help
 seen "help bricks mem echo clear reboot off" && ok "help lists the commands" || bad "help lists the commands"
@@ -213,7 +236,7 @@ seen_re "brick keyboard broke: CPU fault 14 at 0xffffffff8[0-9a-f]+, started aga
     && ok "a brick that writes into another brick's memory breaks there, and is started again" \
     || bad "a brick that writes into another brick's memory breaks there, and is started again"
 keys f10                        # and writes into the base's code on F10
-for _ in $(seq 200); do
+for _ in $(seq $W); do
     [ "$(lines | grep -c 'brick keyboard broke: CPU fault 14 ')" -ge 2 ] && break
     sleep 0.1
 done
@@ -231,7 +254,7 @@ seen_re "brick keyboard broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started agai
 # hostile KEY N RE: press KEY, wait for the base's Nth line about hostile, which RE matches
 hostile() {
     printf '%s' "$1" >&3
-    for _ in $(seq 200); do
+    for _ in $(seq $W); do
         [ "$(lines | grep -c '^brick hostile ')" -ge "$2" ] && break
         sleep 0.1
     done
@@ -255,10 +278,10 @@ hostile R 1 "brick hostile broke: CPU fault 14 $A, started again" \
     && ok "a brick in ring 3 that reads another brick, writes the base, reads a port or stops interrupts breaks there" \
     || bad "a brick in ring 3 that reads another brick, writes the base, reads a port or stops interrupts breaks there"
 type_line off
-for _ in $(seq 100); do kill -0 $Q 2>/dev/null || break; sleep 0.1; done
+for _ in $(seq $((W / 2))); do kill -0 $Q 2>/dev/null || break; sleep 0.1; done
 kill -0 $Q 2>/dev/null && bad "off switches the machine off" || ok "off switches the machine off"
 boot "$T/test.efi"
-seen "brix> " && hostile M 1 "brick hostile broke: CPU fault 14 $A, started again" \
+has "brix> " && hostile M 1 "brick hostile broke: CPU fault 14 $A, started again" \
     && hostile J 2 "brick hostile broke: CPU fault 14 $A, started again" \
     && hostile S 3 "brick hostile hung $A, started again" \
     && printf 'H\x7f' >&3 && seen "hostile: back from the door" \
@@ -279,25 +302,42 @@ while True:
     d, a = s.recvfrom(2048)
     s.sendto(d, a)' &
 E=$!
-trap 'kill $Q $E 2>/dev/null; rm -rf "$T"' EXIT
-printf SLOPDISK > "$T/disk.img"        # a disk for the files programs make
-truncate -s 8200M "$T/disk.img"        # room for two copies: saves a power cut cannot tear
+trap 'kill $Q $E 2>/dev/null; kill $H 2>/dev/null; rm -rf "$T"' EXIT
+printf SLOPDISK > "$D/disk.img"        # a disk for the files programs make
+truncate -s 8200M "$D/disk.img"        # room for two copies: saves a power cut cannot tear
 # the NVMe disk: a GPT disk whose one partition is an ext4 with two files, as a Linux disk has
 mkdir -p "$T/x4/etc/deep" && echo "hello from ext4" > "$T/x4/etc/deep/hello" && seq 1 40000 > "$T/x4/nums"
 truncate -s 6M "$T/x4.img" && PATH=$PATH:/usr/sbin mke2fs -q -t ext4 -d "$T/x4" "$T/x4.img"
 truncate -s 8M "$T/nv.img"
-echo "start=2048, size=12288, type=L" | PATH=$PATH:/usr/sbin sfdisk -q --label gpt "$T/nv.img" > /dev/null
+python3 - "$T/nv.img" <<'EOP'                                                       # its GPT
+import struct, sys, uuid, zlib
+n = 8 << 11                                                       # sectors on the disk
+u = lambda t: uuid.UUID(t).bytes_le
+part = (u("0fc63daf-8483-4772-8e79-3d69d8477de4") + uuid.uuid4().bytes_le
+        + struct.pack("<QQQ", 2048, 2048 + 12288 - 1, 0)).ljust(128 * 128, b"\0")
+disk = uuid.uuid4().bytes_le
+def head(me, other, at):
+    h = lambda crc: struct.pack("<8sIIIIQQQQ16sQIII", b"EFI PART", 0x10000, 92, crc, 0, me,
+                                other, 34, n - 34, disk, at, 128, 128, zlib.crc32(part))
+    return h(zlib.crc32(h(0)))
+mbr = bytes(446) + struct.pack("<B3sB3sII", 0, b"\0\2\0", 0xEE, b"\xff" * 3, 1, n - 1) + bytes(48) + b"\x55\xaa"
+with open(sys.argv[1], "r+b") as f:
+    f.write(mbr + head(1, n - 1, 2).ljust(512, b"\0") + part)
+    f.seek((n - 33) * 512)
+    f.write(part + head(n - 1, 1, n - 33))
+EOP
 dd if="$T/x4.img" of="$T/nv.img" bs=1M seek=1 conv=notrunc status=none
 printf SLOPNVME | dd of="$T/nv.img" bs=1 seek=51200 conv=notrunc status=none      # sector 100,
 printf TAILMARK | dd of="$T/nv.img" bs=1 seek=131064 conv=notrunc status=none     # and the end of the second 64 KiB
 nap=; has "idle: the CPU sleeps by HLT, a light one" && nap=1   # QEMU hides MWAIT
+PM=${PM:-}
 [ -z "${PM:-}" ] && [ -w /dev/kvm ] && PM="-overcommit cpu-pm=on"  # unless KVM passes it on
 HP=$((20000 + RANDOM % 20000))        # this machine's port for port 7 in Brix OS
 HP8=$((HP + 1))                         # and for port 8, where 127.0.0.1 must not answer
 # a sound card whose sound QEMU writes to tone.wav, and cards no brick drives
 CARDS="${SOAK:+$PM }-smp 4 -device e1000e -device bochs-display -drive if=none,id=nv,format=raw,file=$T/nv.img -device nvme,serial=slop,drive=nv -device ES1370,audiodev=snd" \
 SND="-audiodev wav,id=snd,path=$T/tone.wav -device AC97,audiodev=snd" \
-NET="-nic user,model=virtio-net-pci,guestfwd=tcp:10.0.2.100:80-cmd:cat,hostfwd=tcp:127.0.0.1:$HP-:7,hostfwd=tcp:127.0.0.1:$HP8-:8,hostfwd=udp:127.0.0.1:$HP8-:8" DISK="$T/disk.img" boot "$T/bare.efi"
+NET="-nic user,model=virtio-net-pci,guestfwd=tcp:10.0.2.100:80-cmd:tee,hostfwd=tcp:127.0.0.1:$HP-:7,hostfwd=tcp:127.0.0.1:$HP8-:8,hostfwd=udp:127.0.0.1:$HP8-:8" DISK="$D/disk.img" boot "$T/bare.efi"
 has "brix@" && ok "bare, the CHasm shell, starts unchanged" || bad "bare, the CHasm shell, starts unchanged"
 has "quiet: 3 other cores put to sleep" && ok "quiet starts the other cores of four and puts them to sleep" \
     || bad "quiet starts the other cores of four and puts them to sleep"
@@ -343,7 +383,7 @@ printf 'jjjjjihello slop\033' >&3
 has "hello slop!" && ok "scribe takes keys and inserts text" || bad "scribe takes keys and inserts text"
 n=$(lines | grep -oF '[?1049l' | wc -l)
 printf ':q!\r' >&3
-for _ in $(seq 100); do [ "$(lines | grep -oF '[?1049l' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
+for _ in $(seq $((W / 2))); do [ "$(lines | grep -oF '[?1049l' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
 type_line "show /nope2"
 has "show: cannot open file: /nope2" && ok ":q! quits scribe and bare runs on" || bad ":q! quits scribe and bare runs on"
 type_line pointer
@@ -358,12 +398,12 @@ done
     || bad "a UTF-8 character takes one cell, so pointer's top line stays ($top pixels)"
 n=$(lines | grep -oF '[?1049l' | wc -l)
 printf q >&3
-for _ in $(seq 100); do [ "$(lines | grep -oF '[?1049l' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
+for _ in $(seq $((W / 2))); do [ "$(lines | grep -oF '[?1049l' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
 type_line bareconf
 has "W:save" && ok "bareconf opens" || bad "bareconf opens"
 n=$(lines | grep -oF '[?1049l' | wc -l)
 printf q >&3                    # keys typed before it quits would reach it
-for _ in $(seq 100); do [ "$(lines | grep -oF '[?1049l' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
+for _ in $(seq $((W / 2))); do [ "$(lines | grep -oF '[?1049l' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
 type_line "show /nope3"
 has "show: cannot open file: /nope3" && ok "q quits pointer and bareconf" || bad "q quits pointer and bareconf"
 type_line "pwd > /note"
@@ -374,7 +414,7 @@ has "/note  L1-3/3" && ok "a redirect makes a file, >> adds to it, and show read
 printf q >&3
 n=$(lines | grep -oF '[?1049h' | wc -l)
 type_line "scribe /new.txt"
-for _ in $(seq 100); do [ "$(lines | grep -oF '[?1049h' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
+for _ in $(seq $((W / 2))); do [ "$(lines | grep -oF '[?1049h' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
 sleep 1
 printf 'isaved by scribe\033' >&3
 sleep 0.5
@@ -382,7 +422,7 @@ printf ':w\r' >&3
 sleep 1
 n=$(lines | grep -oF '[?1049l' | wc -l)
 printf ':q\r' >&3
-for _ in $(seq 100); do [ "$(lines | grep -oF '[?1049l' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
+for _ in $(seq $((W / 2))); do [ "$(lines | grep -oF '[?1049l' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
 type_line "show /new.txt"
 has "/new.txt  L1-1/1" && ok "scribe saves a new file" || bad "scribe saves a new file"
 printf q >&3
@@ -436,6 +476,18 @@ type_line "wall"
 has "wall: the base's memory, the ports, the interrupt flag and a thread's saved registers are out of reach, also through system calls" \
     && ok "programs run in ring 3 (reading the base's memory, a port or cli ends them), and system calls on kernel stacks, with each address checked" \
     || bad "programs run in ring 3 (reading the base's memory, a port or cli ends them), and system calls on kernel stacks, with each address checked"
+type_line "dash -c 'echo P\"\"N \$(echo x | readlink /dev/fd/0) \$(readlink /dev/fd/0 < /etc/passwd) \$(readlink /dev/fd/nope || echo no) \$(echo x | stat -c %F /dev/fd/0) \$(echo y | cat /proc/self/fd/0)'"
+has "PN pipe:[1] /etc/passwd no fifo y" \
+    && ok "/dev/fd/N and /proc/self/fd/N name the file open there; a pipe's name leads nowhere, so GNU tail reads the pipe" \
+    || bad "/dev/fd/N and /proc/self/fd/N name the file open there; a pipe's name leads nowhere, so GNU tail reads the pipe"
+type_line "fifo"
+has "fifo right" \
+    && ok "a named pipe joins two programs in either order, and stays a pipe under a new name" \
+    || bad "a named pipe joins two programs in either order, and stays a pipe under a new name"
+type_line "clock"
+has "clock right" \
+    && ok "the clock goes on in steps far under a millisecond, never back, and a short sleep takes its time" \
+    || bad "the clock goes on in steps far under a millisecond, never back, and a short sleep takes its time"
 type_line "elfs"
 has "elfs: a program file that lies about its pieces is refused, and so are numbers too large, places before a file, and a picture of no size" \
     && ok "execve refuses a program file whose pieces lie outside the file or a program's room, and too-large numbers to fcntl, mmap and getrandom are held" \
@@ -827,6 +879,10 @@ type_line "dash -c 'echo KE\"\"PT \$(cat /.local/state/simpler/undo/*/[0-9]* | w
 seen "KEPT"
 lines | grep -Eq 'KEPT +[0-9]{1,6}$' && ok "rm keeps no undo copy of a file over 1 MB" \
     || bad "rm keeps no undo copy of a file over 1 MB"
+type_line "dash -c 'echo TRcar | tr -cd \"A-Z\\\\12\"; echo TR\"\"END'"
+seen "TREND"
+lines | grep -qx 'TR' && ok "tr -c takes the characters not in the set, and reads an octal code" \
+    || bad "tr -c takes the characters not in the set, and reads an octal code"
 has "      0 100% /" && ok "df says no room is left for files when the memory is full" \
     || bad "df says no room is left for files when the memory is full"
 type_line "dash -c 'orphan; sleep 1'"
@@ -1016,6 +1072,15 @@ seen_re "brick timer broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" 
     && u2=$(lines | grep -a '^UP2 ' | tail -1) && u2=${u2#UP2 } && [ "$u2" -ge "$((u1 + 1))" ] \
     && ok "a timer brick that breaks is started again: sleep wakes, and the clock goes on ($u1 s, then $u2 s)" \
     || bad "a timer brick that breaks is started again: sleep wakes, and the clock goes on (${u1:-} s, then ${u2:-} s)"
+# with 499 in /dev/tick the test image's timer brick takes the PIT for dead: from the CPU's
+# own timer to the HPET and back. A tick ended at the wrong chip left the machine deaf.
+type_line "dash -c 'echo 499 > /dev/tick; echo H\"\"P0'" && seen "HP0" && printf '\002' >&3 \
+    && seen "timer: the PIT stands still, so the HPET ticks" && printf '\025' >&3 \
+    && type_line "dash -c 'sleep 1; echo 500 > /dev/tick; echo H\"\"P1'" && seen "HP1" && printf '\002' >&3 \
+    && count "timer: the CPU's own timer ticks" 3 && printf '\025' >&3 \
+    && type_line "dash -c 'sleep 1; echo H\"\"P2'" && seen "HP2" \
+    && ok "a timer brick started again may go from the CPU's own timer to the HPET and back, and keys still arrive" \
+    || bad "a timer brick started again may go from the CPU's own timer to the HPET and back, and keys still arrive"
 # a card a brick drives has its bus mastering on; no brick drives QEMU's ES1370, so it is
 # turned on here by hand, through /dev/pci at the card's command register
 es=$(lines | grep -aoE "quiet: 00:[0-9a-f]{2}\.0 1274:5000" | head -n 1); es=${es#quiet: 00:}; es=${es%%.*}
@@ -1049,7 +1114,7 @@ has "CUT1" && printf '\007' >&3
 type_line "dd if=$G4 bs=4096 skip=1 count=650 status=none > /cut.txt; echo CUT\"\"2"
 has "CUT2" && printf '\007' >&3
 has "linux: test: the power goes now, one piece into a save"
-[ "$(python3 -c 'import struct, sys; print(struct.unpack_from("<I", open(sys.argv[1], "rb").read(512), 20)[0])' "$T/disk.img")" = 1 ] \
+[ "$(python3 -c 'import struct, sys; print(struct.unpack_from("<I", open(sys.argv[1], "rb").read(512), 20)[0])' "$D/disk.img")" = 1 ] \
     && ok "before a save's first piece goes, the first sector says a save to the spare region began" \
     || bad "before a save's first piece goes, the first sector says a save to the spare region began"
 # the graphics brick: QEMU has no such chip, and the brick says so when it is asked.
@@ -1093,7 +1158,7 @@ if [ -n "${PM:-}" ]; then
 fi
 # no PIT, so the HPET must tick; no screen checks, since QEMU's screen dumps sometimes go
 # stale with MWAIT on
-CARDS="$PM -smp 4 -machine pc,pit=off" DISK="$T/disk.img" boot "$T/bare.efi"
+CARDS="$PM -smp 4 -machine pc,pit=off" DISK="$D/disk.img" boot "$T/bare.efi"
 has "brix@"
 # the energy setting: a number up to 255 is taken, and the core checks below run with it set
 type_line "dash -c 'echo e192 > /dev/cores; echo EP\"\"A \$?; echo e > /dev/cores 2>/dev/null; echo EP\"\"B \$?; echo e300 > /dev/cores 2>/dev/null; echo EP\"\"C \$?; echo ea > /dev/cores; echo EP\"\"D \$?'"
@@ -1177,12 +1242,12 @@ seen_re "brick disk broke: CPU fault 6 at 0xffffffff8[0-9a-f]+" && printf '\025'
     && ok "a brick that breaks a fourth time stays out, bare and /proc/bricks say why, and sync does not wait" \
     || bad "a brick that breaks a fourth time stays out, bare and /proc/bricks say why, and sync does not wait"
 type_line poweroff
-for _ in $(seq 100); do kill -0 $Q 2>/dev/null || break; sleep 0.1; done
+for _ in $(seq $((W / 2))); do kill -0 $Q 2>/dev/null || break; sleep 0.1; done
 kill -0 $Q 2>/dev/null && bad "poweroff switches the machine off" || ok "poweroff switches the machine off"
 # a disk someone prepared: /kept.txt's entry says it is a device. Only files and folders load:
 # it alone is dropped, and /back.txt after it loads. The word after the bytes in use is not read:
 # a ciphered place has random bytes there when that piece had no memory at the save.
-command cp --sparse=always "$T/disk.img" "$T/disk2.img" && python3 -c '
+dd if="$D/disk.img" of="$D/disk2.img" bs=1M conv=sparse status=none && python3 -c '
 import struct, sys
 d = open(sys.argv[1], "r+b"); h = d.read(512)
 o = (2 << 20) + ((4 << 30) if struct.unpack_from("<I", h, 16)[0] == 2 else 0)
@@ -1191,8 +1256,8 @@ e = b.find(b"/kept.txt\0") - 24
 assert e > 0 and e % 8 == 0
 d.seek(o + e + 16); d.write(struct.pack("<I", 0x21B6))
 d.seek(o + struct.unpack_from("<Q", h, 8)[0]); d.write(b"\x55" * 8)  # and the 0 that ends the list is no 0
-' "$T/disk2.img" \
-    && DISK="$T/disk2.img" boot "$T/bare.efi" && has "brix@" \
+' "$D/disk2.img" \
+    && DISK="$D/disk2.img" boot "$T/bare.efi" && has "brix@" \
     && has "linux: a damaged file on the disk is dropped, and those after it stay: /kept.txt" \
     && lines | grep -a -q -E "linux: on the disk, entry at [0-9a-f]{9} of [0-9a-f]{9} fails check 6: " \
     && ! lines | grep -a -q -F "so it and those saved after it are gone" \
@@ -1200,35 +1265,35 @@ d.seek(o + struct.unpack_from("<Q", h, 8)[0]); d.write(b"\x55" * 8)  # and the 0
     && seen "T3 gone 12000" \
     && ok "an entry on the disk that is no file and no folder is dropped alone: the line names it, and the file after it loads" \
     || bad "an entry on the disk that is no file and no folder is dropped alone: the line names it, and the file after it loads"
-rm -f "$T/disk2.img"
+rm -f "$D/disk2.img"
 # a save writes its pieces one by one while programs run. Ctrl-T makes the next save wait
 # after its first piece, the one with /w/a.txt's entry; then /w/b.txt, whose entry is 2.6 MB
 # further on, takes its name. Without the second look that piece would be on the disk as
 # it was before the move and the other's as it is after: a.txt twice, the old one found first.
-printf SLOPDISK > "$T/wdisk.img"
-truncate -s 8200M "$T/wdisk.img"
-DISK="$T/wdisk.img" boot "$T/bare.efi" && has "brix@" \
+printf SLOPDISK > "$D/wdisk.img"
+truncate -s 8200M "$D/wdisk.img"
+DISK="$D/wdisk.img" boot "$T/bare.efi" && has "brix@" \
     && type_line "mkdir /w; seq 400000 > /w/a.txt; cp /w/a.txt /w/b.txt; dash -c 'sync && echo W\"\"1'" && has "W1" \
     && printf '\024' >&3 && type_line "echo x >> /w/a.txt" \
     && has "linux: test: one piece of a save went, and the rest waits" \
     && type_line "mv /w/b.txt /w/a.txt; echo W\"\"3" && has "W3" && printf '\024' >&3 \
     && has "linux: test: that save is whole, and no save follows" \
-    && DISK="$T/wdisk.img" boot "$T/bare.efi" && has "brix@" \
+    && DISK="$D/wdisk.img" boot "$T/bare.efi" && has "brix@" \
     && type_line "sha256sum /w/a.txt" && seen "$(seq 400000 | sha256sum | cut -c1-64)  /w/a.txt" \
     && type_line "dash -c 'echo W4 \$(find /w | grep -c txt) \$(dmesg | grep -c damaged)'" \
     && seen "W4 1 0" \
     && ok "a file that moves while a save runs is on the disk once, as it is after the move" \
     || bad "a file that moves while a save runs is on the disk once, as it is after the move"
-rm -f "$T/wdisk.img"
+rm -f "$D/wdisk.img"
 # a save cut short after some pieces went: the region not in use has a piece newer than the
 # one in use, and the first sector says a save to it began (dword 20). The next start must
 # write that region anew; else its next save would keep the newer piece, and the start
 # after that would read files at two moments. Staged here by hand: one byte of /c/a.txt.
-printf SLOPDISK > "$T/kdisk.img"
-truncate -s 8200M "$T/kdisk.img"
-DISK="$T/kdisk.img" boot "$T/bare.efi" && has "brix@" \
+printf SLOPDISK > "$D/kdisk.img"
+truncate -s 8200M "$D/kdisk.img"
+DISK="$D/kdisk.img" boot "$T/bare.efi" && has "brix@" \
     && type_line "mkdir /c; seq 400000 > /c/pad.txt; seq 400000 > /c/a.txt; seq 400000 > /c/b.txt; dash -c 'sync && echo K\"\"0'" && has "K0" \
-    && DISK="$T/kdisk.img" boot "$T/bare.efi" && has "brix@" \
+    && DISK="$D/kdisk.img" boot "$T/bare.efi" && has "brix@" \
     && type_line "echo x > /c/e.txt; dash -c 'sync && echo K\"\"1'" && has "K1" \
     && type_line "echo y > /c/f.txt; dash -c 'sync && echo K\"\"2'" && has "K2" \
     && { kill $Q; wait $Q 2>/dev/null; python3 -c '
@@ -1239,15 +1304,15 @@ use = (4 << 30) if struct.unpack_from("<I", h, 16)[0] == 2 else 0
 d.seek(use + (2 << 21)); p = bytearray(d.read(1 << 21))  # piece 1: inside /c/a.txt
 p[1 << 20] = ord("X")
 d.seek((4 << 30) - use + (2 << 21)); d.write(p)
-struct.pack_into("<I", h, 20, 1); d.seek(0); d.write(h)' "$T/kdisk.img"; } \
-    && DISK="$T/kdisk.img" boot "$T/bare.efi" && has "brix@" \
+struct.pack_into("<I", h, 20, 1); d.seek(0); d.write(h)' "$D/kdisk.img"; } \
+    && DISK="$D/kdisk.img" boot "$T/bare.efi" && has "brix@" \
     && type_line "echo z > /c/g.txt; dash -c 'sync && echo K\"\"3'" && has "K3" \
-    && DISK="$T/kdisk.img" boot "$T/bare.efi" && has "brix@" \
+    && DISK="$D/kdisk.img" boot "$T/bare.efi" && has "brix@" \
     && type_line "dash -c 'echo K4 \$(dmesg | grep -c damaged) \$(sha256sum /c/a.txt | cut -c1-64)'" \
     && seen "K4 0 $(seq 400000 | sha256sum | cut -c1-64)" \
     && ok "a save cut short leaves nothing behind that a later save takes for a copy" \
     || bad "a save cut short leaves nothing behind that a later save takes for a copy"
-rm -f "$T/kdisk.img"
+rm -f "$D/kdisk.img"
 # a save cut short: /back.txt's entry on the disk makes no sense now; /kept.txt, saved before it, stays.
 # /back.txt is 59 KB, too big for a hole a deleted file left before /kept.txt, so it comes after it.
 # The first sector names the region in use (dword 16: 2 for the second, which starts 4 GiB on).
@@ -1259,8 +1324,8 @@ d.seek(o); b = d.read(1 << 30)
 k, e = b.find(b"/kept.txt\0"), b.find(b"/back.txt\0") - 24
 assert 0 < k < e and e % 8 == 0
 d.seek(o + e); d.write(b"\x77" * 8)
-d.seek(288); d.write(struct.pack("<QI", 0x1234, 5))' "$T/disk.img" \
-    && DISK="$T/disk.img" boot "$T/bare.efi" && has "brix@" \
+d.seek(288); d.write(struct.pack("<QI", 0x1234, 5))' "$D/disk.img" \
+    && DISK="$D/disk.img" boot "$T/bare.efi" && has "brix@" \
     && has "linux: a file on the disk is damaged (a save cut short?), so it and those saved after it are gone" \
     && has "linux: that list was damaged in memory before it was saved: entry at 000001234 fails check 5" \
     && lines | grep -a -q -E "linux: on the disk, entry at [0-9a-f]{9} of [0-9a-f]{9} fails check 1: 7777777777777777 " \
@@ -1285,15 +1350,15 @@ case "$r" in 1.9*|2.0*) t=${r#*, }; t=${t% turns} ;; *) t=0 ;; esac
 [ "$t" -gt 1680 ] && [ "$t" -lt 1880 ] \
     && ok "the sound card plays 440 Hz, 1 s from tone and 1 s that aplay turned into 48 kHz stereo ($r)" \
     || bad "the sound card plays 440 Hz, 1 s from tone and 1 s that aplay turned into 48 kHz stereo ($r)"
-# a ciphered files' place, made on this machine by tools/mkcrypt (it uses Python's
-# cryptography): the crypt brick asks for the passphrase and stands between linux and
+# a ciphered files' place, made on this machine by tools/mkcrypt:
+# the crypt brick asks for the passphrase and stands between linux and
 # the disk. Few rounds, so the keys are made fast where QEMU has no KVM
-truncate -s 8200M "$T/cdisk.img"
+truncate -s 8200M "$D/cdisk.img"
 echo "test pass 1" > "$T/cpw"
 echo "FAKE-SECRET-0123456789" > "$T/csec"
 echo "$T/csec => /home/brix/.secret" > "$T/clist"
-tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$T/cdisk.img" "$T/clist" > /dev/null \
-    && DISK="$T/cdisk.img" boot "$T/bare.efi" && has "crypt: passphrase: " \
+tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$D/cdisk.img" "$T/clist" > /dev/null \
+    && DISK="$D/cdisk.img" boot "$T/bare.efi" && has "crypt: passphrase: " \
     && type_line "not it" && has "crypt: wrong passphrase" \
     && type_line "test pass 1" && has "crypt: the saved files are open" && has "brix@" \
     && type_line "cat /home/brix/.secret" && seen "FAKE-SECRET-0123456789" \
@@ -1301,10 +1366,10 @@ tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$T/cdisk.img" "$T/clist" > /dev/
     && ok "a ciphered files' place opens with its passphrase and no other; the keys typed reach no program, and a file put in it on Linux reads" \
     || bad "a ciphered files' place opens with its passphrase and no other; the keys typed reach no program, and a file put in it on Linux reads"
 type_line "echo PLAIN\"\"TEXT-77 > /c.txt; dash -c 'sync && echo SY\"\"NC7'"
-has "SYNC7" && DISK="$T/cdisk.img" boot "$T/bare.efi" && has "crypt: passphrase: " \
+has "SYNC7" && DISK="$D/cdisk.img" boot "$T/bare.efi" && has "crypt: passphrase: " \
     && type_line "test pass 1" && has "brix@" && type_line "cat /c.txt /home/brix/.secret" \
     && seen "PLAINTEXT-77" && seen "FAKE-SECRET-0123456789" \
-    && ! grep -a -q 'PLAINTEXT-77\|FAKE-SECRET' "$T/cdisk.img" \
+    && ! grep -a -q 'PLAINTEXT-77\|FAKE-SECRET' "$D/cdisk.img" \
     && ok "what a program saves there reads back after a restart, and the disk shows none of it in the clear" \
     || bad "what a program saves there reads back after a restart, and the disk shows none of it in the clear"
 # with ciphered files in use the hardware files need their passphrase, which only unlock
@@ -1330,7 +1395,7 @@ type_line "dash -c 'brightnessctl; brightnessctl s +10%; brightnessctl s 5%-; ec
 seen "60%" && seen "70%" && seen "LEVEL 650 1000" \
     && ok "brightnessctl sets the backlight through the brick that drives the screen chip, with nothing unlocked" \
     || bad "brightnessctl sets the backlight through the brick that drives the screen chip, with nothing unlocked"
-DISK="$T/cdisk.img" boot "$T/bare.efi"
+DISK="$D/cdisk.img" boot "$T/bare.efi"
 has "crypt: passphrase: " && printf '\r' >&3
 has "crypt: no passphrase, so the saved files stay locked" && has "brix@" \
     && type_line "dash -c 'cat /c.txt; echo LOCK\"\"ED \$?'" && seen "LOCKED 1" \
@@ -1437,10 +1502,10 @@ seen_re "brick dell broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" &
 echo "PUSHED-88" > "$T/cpush"
 touch -d @1700000000 "$T/cpush"
 printf '%s\n' "$T/cpush => /home/brix/pushed.txt" "$T/cback => /c.txt" > "$T/clist2"
-HOME="$T" tools/brixsync --pass-file "$T/cpw" pull "$T/cdisk.img" "$T/clist2" > /dev/null \
+HOME="$T" tools/brixsync --pass-file "$T/cpw" pull "$D/cdisk.img" "$T/clist2" > /dev/null \
     && grep -qx "PLAINTEXT-77" "$T/cback" \
-    && HOME="$T" tools/brixsync --pass-file "$T/cpw" push "$T/cdisk.img" "$T/clist2" > /dev/null \
-    && DISK="$T/cdisk.img" boot "$T/bare.efi" && has "crypt: passphrase: " \
+    && HOME="$T" tools/brixsync --pass-file "$T/cpw" push "$D/cdisk.img" "$T/clist2" > /dev/null \
+    && DISK="$D/cdisk.img" boot "$T/bare.efi" && has "crypt: passphrase: " \
     && type_line "test pass 1" && has "brix@" \
     && type_line "cat /home/brix/pushed.txt /c.txt /home/brix/.secret" \
     && seen "PUSHED-88" && seen "PLAINTEXT-77" && seen "FAKE-SECRET-0123456789" \
@@ -1448,55 +1513,55 @@ HOME="$T" tools/brixsync --pass-file "$T/cpw" pull "$T/cdisk.img" "$T/clist2" > 
     && ok "tools/brixsync brings a file Brix OS made back to Linux and puts one in the place with its date; the place's other files stay" \
     || bad "tools/brixsync brings a file Brix OS made back to Linux and puts one in the place with its date; the place's other files stay"
 # a list that names one place twice (two folders under one CLAUDE.md) puts the file there once
-truncate -s 8200M "$T/tdisk.img"
+truncate -s 8200M "$D/tdisk.img"
 printf '%s\n' "$T/cpush => /home/brix/twice.txt" "$T/cpush => /home/brix/twice.txt" > "$T/clist4"
-tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$T/tdisk.img" "$T/clist" > /dev/null \
-    && HOME="$T" tools/brixsync --pass-file "$T/cpw" push "$T/tdisk.img" "$T/clist4" > /dev/null \
-    && [ "$(HOME="$T" tools/brixsync --pass-file "$T/cpw" ls "$T/tdisk.img" | grep -c ' /home/brix/twice.txt$')" = 1 ] \
+tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$D/tdisk.img" "$T/clist" > /dev/null \
+    && HOME="$T" tools/brixsync --pass-file "$T/cpw" push "$D/tdisk.img" "$T/clist4" > /dev/null \
+    && [ "$(HOME="$T" tools/brixsync --pass-file "$T/cpw" ls "$D/tdisk.img" | grep -c ' /home/brix/twice.txt$')" = 1 ] \
     && ok "tools/brixsync puts a file in the place once when the list names it twice" \
     || bad "tools/brixsync puts a file in the place once when the list names it twice"
 # a place saved before 0.0.341 has the home folder under its old name
 echo "$T/cpush => /home/slop/old.txt" > "$T/clist5"
-tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$T/tdisk.img" "$T/clist5" > /dev/null \
-    && [ "$(HOME="$T" tools/brixsync --pass-file "$T/cpw" ls "$T/tdisk.img" | grep -c ' /home/brix/old.txt$')" = 1 ] \
+tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$D/tdisk.img" "$T/clist5" > /dev/null \
+    && [ "$(HOME="$T" tools/brixsync --pass-file "$T/cpw" ls "$D/tdisk.img" | grep -c ' /home/brix/old.txt$')" = 1 ] \
     && ok "tools/brixsync reads a file saved under the home's old name as one in /home/brix" \
     || bad "tools/brixsync reads a file saved under the home's old name as one in /home/brix"
-rm -f "$T/tdisk.img"
+rm -f "$D/tdisk.img"
 # the guest that still runs on this disk saves now and then, over what Linux puts there
 kill $Q 2>/dev/null; wait $Q 2>/dev/null
 mkdir -p "$T/cj"
 printf 'one\ntwo\nstick\n' > "$T/cj/log.jsonl"
 printf 'stick' > "$T/cj/other.txt"
 echo "$T/cj => /home/brix/cj" > "$T/clist3"
-HOME="$T" tools/brixsync --pass-file "$T/cpw" push "$T/cdisk.img" "$T/clist3" > /dev/null
+HOME="$T" tools/brixsync --pass-file "$T/cpw" push "$D/cdisk.img" "$T/clist3" > /dev/null
 printf 'one\ntwo\nhere\n' > "$T/cj/log.jsonl"
 printf 'here' > "$T/cj/other.txt"
 touch -d '+5 seconds' "$T/cj/log.jsonl" "$T/cj/other.txt"
-HOME="$T" tools/brixsync --pass-file "$T/cpw" pull "$T/cdisk.img" "$T/clist3" > /dev/null
+HOME="$T" tools/brixsync --pass-file "$T/cpw" pull "$D/cdisk.img" "$T/clist3" > /dev/null
 [ "$(cat "$T/cj/log.jsonl")" = "$(printf 'one\ntwo\nhere\nstick')" ] && [ "$(cat "$T/cj/other.txt")" = here ] \
     && [ "$(cat "$T/cj/other.txt.from-slopos")" = stick ] \
-    && HOME="$T" tools/brixsync --pass-file "$T/cpw" push "$T/cdisk.img" "$T/clist3" > /dev/null \
-    && [ "$(HOME="$T" tools/brixsync --pass-file "$T/cpw" ls "$T/cdisk.img" | grep -c 'from-slopos')" = 0 ] \
+    && HOME="$T" tools/brixsync --pass-file "$T/cpw" push "$D/cdisk.img" "$T/clist3" > /dev/null \
+    && [ "$(HOME="$T" tools/brixsync --pass-file "$T/cpw" ls "$D/cdisk.img" | grep -c 'from-slopos')" = 0 ] \
     && ok "tools/brixsync pull joins a log of lines that grew on both sides; another changed file stays, with the stick's copy beside it" \
     || bad "tools/brixsync pull joins a log of lines that grew on both sides; another changed file stays, with the stick's copy beside it"
-rm -f "$T/cdisk.img"
+rm -f "$D/cdisk.img"
 
 # the files' place inside another system's disk: an NVMe disk with three pieces that a
 # map on the boot disk names, a mark in the last piece's last 4 KiB, and a guard sector
 # on each side of every piece. Brix OS must keep its files in the pieces and write
 # nowhere else; with a map whose mark does not match it must leave the disk alone.
-truncate -s 10G "$T/nvs.img"
+truncate -s 10G "$D/nvs.img"
 python3 -I test/nvplace.py "$T"
 nvguards() {
     for s in 0 1 4095 12288 1999999 2002000 2999999 19783416; do
-        dd if="$T/nvs.img" bs=512 skip=$s count=1 status=none
+        dd if="$D/nvs.img" bs=512 skip=$s count=1 status=none
     done | sha256sum
 }
 g0=$(nvguards)
 # QEMU's firmware stalls in four boots of ten on an NVMe disk when nothing else wakes
 # QEMU's main loop (here 12 of 30 boots, for over 90 s); a network card of QEMU's own
 # network does (12 of 12 boots came up)
-NVS="-nic user,model=virtio-net-pci -drive if=none,id=nvs,format=raw,file=$T/nvs.img -device nvme,serial=slop,drive=nvs"
+NVS="-nic user,model=virtio-net-pci -drive if=none,id=nvs,format=raw,file=$D/nvs.img -device nvme,serial=slop,drive=nvs"
 # 384 MiB: in 256 files have room for 4 MB here, and the two copies of /big.txt need more
 NET=" " CARDS="$NVS" MAP="$T/good.map" boot "$T/bare.efi" 384
 has "nvme: the files' place on that disk is there, and only it is written" && has "brix@" \
@@ -1508,28 +1573,28 @@ has "nvme: the files' place on that disk is there, and only it is written" && ha
     || bad "a map on the boot disk names the files' place on an NVMe disk: files come back, and no sector beside a piece is written"
 kill $Q 2>/dev/null
 wait $Q 2>/dev/null
-all=$(sha256sum < "$T/nvs.img")
+all=$(sha256sum < "$D/nvs.img")
 NET=" " CARDS="$NVS" MAP="$T/bad.map" boot "$T/bare.efi"
 has "nvme: the files' place is not where the map says, so the disk is left alone" && has "brix@" \
     && type_line "dash -c 'echo lost > /lost.txt; sync; echo NV\"\"S3 \$?'" && has "NVS3 " && sleep 2
 kill $Q 2>/dev/null
 wait $Q 2>/dev/null
-[ "$all" = "$(sha256sum < "$T/nvs.img")" ] && has "the disk is left alone" \
+[ "$all" = "$(sha256sum < "$D/nvs.img")" ] && has "the disk is left alone" \
     && ok "a map whose mark is not on the disk makes the nvme brick leave the whole disk alone" \
     || bad "a map whose mark is not on the disk makes the nvme brick leave the whole disk alone"
-rm -f "$T/nvs.img"
+rm -f "$D/nvs.img"
 
 # the next image, in the files' place (next.asm): the image on the boot disk starts it once,
 # goes back to itself if nobody said it was good, and starts it each time once somebody did.
 # /dev/boot is the room for it, and no sector beside a piece is written.
-truncate -s 12G "$T/nvs.img"
+truncate -s 12G "$D/nvs.img"
 sleep 1                                 # the build's number is its second
 nasm -f bin -dBARE -dTEST -dSWAPMAP="$T/next.sym" brix.asm -o "$T/next.efi"
 python3 -I test/nextplace.py "$T" lay "$T/next.efi" "$T/next.sym" > /dev/null
 new=$(awk '$2 == "BUILD_STAMP" { print tolower($1) }' "$T/next.sym")
 nxguards() {
     for s in 4095 12288 19999999 20002000 2999999 19834568 20099999 22140000; do
-        dd if="$T/nvs.img" bs=512 skip=$s count=1 status=none
+        dd if="$D/nvs.img" bs=512 skip=$s count=1 status=none
     done | sha256sum
 }
 g0=$(nxguards)
@@ -1549,18 +1614,18 @@ wait $Q 2>/dev/null
 [ "$a $b $c $d" = "new2 own2 new3 room" ] && [ "$g0" = "$(nxguards)" ] \
     && ok "a newer image in the files' place gets one try, the boot disk's own comes back after it, and one said to be good stays" \
     || bad "a newer image in the files' place gets one try, the boot disk's own comes back after it, and one said to be good stays ($a $b $c $d)"
-rm -f "$T/nvs.img" "$T/next.efi" "$T/slot"
+rm -f "$D/nvs.img" "$T/next.efi" "$T/slot"
 
 # the same place ciphered: tools/mkcrypt makes it in a file of the place's size, as it
 # would in the file on the other system's disk; nvmove.py lays the file into the disk's
 # pieces. Brix OS must open it with the passphrase and read the file Linux put there, and
 # tools/brixsync must read what Brix OS wrote once the pieces are a file again.
-truncate -s 10G "$T/nvs.img"
+truncate -s 10G "$D/nvs.img"
 python3 -I test/nvplace.py "$T"
-truncate -s $((8200 * 1048576 + 4096)) "$T/place.img"
+truncate -s $((8200 * 1048576 + 4096)) "$D/place.img"
 echo "FAKE-SECRET-0123456789" > "$T/nsec"
 echo "$T/nsec => /home/brix/.secret" > "$T/nlist"
-tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$T/place.img" "$T/nlist" > /dev/null
+tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$D/place.img" "$T/nlist" > /dev/null
 python3 -I test/nvmove.py "$T" lay
 g0=$(nvguards)
 # this boot disk has the map under its name from before 0.0.343
@@ -1572,11 +1637,11 @@ kill $Q 2>/dev/null
 wait $Q 2>/dev/null
 python3 -I test/nvmove.py "$T" gather
 echo "$T/nback => /nc.txt" > "$T/nlist2"
-HOME="$T" tools/brixsync --pass-file "$T/cpw" pull "$T/place.img" "$T/nlist2" > /dev/null
+HOME="$T" tools/brixsync --pass-file "$T/cpw" pull "$D/place.img" "$T/nlist2" > /dev/null
 [ "$(cat "$T/nback" 2>/dev/null)" = from-slop ] && has "NVC1 FAKE-SECRET-0123456789" && [ "$g0" = "$(nvguards)" ] \
     && ok "a ciphered files' place in the mapped pieces opens with the passphrase, and Linux reads what Brix OS wrote there" \
     || bad "a ciphered files' place in the mapped pieces opens with the passphrase, and Linux reads what Brix OS wrote there"
-rm -f "$T/nvs.img" "$T/place.img"
+rm -f "$D/nvs.img" "$D/place.img"
 
 # no \files on the boot disk: Brix OS starts with its own files, and /bin/sh is bare. The
 # other end of its network card is test/flood.py: it answers DHCP, then sends 20 SYNs to
@@ -1630,16 +1695,16 @@ grep -qx "probe: 5 asks" "$T/probe" && seen "probe: timed out" \
     || bad "a quiet connection asks whether the other end is there, and ends when three asks get no answer ($(cat "$T/probe"))"
 
 # a USB stick and no virtio disk: the files go on the stick's second partition
-truncate -s 4200M "$T/stick.img"
+truncate -s 4200M "$D/stick.img"
 python3 -c '
 import struct, sys
 f = open(sys.argv[1], "r+b")
 e = lambda t, s, n: bytes([0, 0, 0, 0, t, 0, 0, 0]) + struct.pack("<II", s, n)
 f.seek(446); f.write(e(0xEF, 2048, 131072) + e(0xDA, 133120, 8400000) + bytes(32) + b"\x55\xaa")
-f.seek(133120 * 512); f.write(b"SLOPDISK")' "$T/stick.img"
+f.seek(133120 * 512); f.write(b"SLOPDISK")' "$D/stick.img"
 # with a USB stick, KVM's own 8259 sometimes stops passing interrupts on (Brix OS goes deaf
 # until a key comes, and that key is lost); QEMU's 8259 never did in 16 boots
-STICK="-machine kernel-irqchip=split -drive if=none,id=stick,format=raw,file=$T/stick.img -device qemu-xhci -device usb-storage,drive=stick"
+STICK="-machine kernel-irqchip=split -drive if=none,id=stick,format=raw,file=$D/stick.img -device qemu-xhci -device usb-storage,drive=stick"
 USB="$STICK -device qemu-xhci -device intel-hda -device pcie-root-port,id=rp1,chassis=1 -device e1000e,bus=rp1" boot "$T/bare.efi"
 has "brix@"
 has " 8086:2668 " && [ "$(lines | grep -cF " 1b36:000d ")" = 1 ] \
@@ -1656,7 +1721,7 @@ has "[bare has ended]"
 sleep 2
 # the second time the stick sits behind a USB hub with a keyboard, and a mouse sits behind a
 # second hub on that hub
-HUB="-machine kernel-irqchip=split -drive if=none,id=stick,format=raw,file=$T/stick.img -device qemu-xhci,id=xhci
+HUB="-machine kernel-irqchip=split -drive if=none,id=stick,format=raw,file=$D/stick.img -device qemu-xhci,id=xhci
  -device usb-hub,bus=xhci.0,port=1 -device usb-kbd,bus=xhci.0,port=1.1 -device usb-storage,bus=xhci.0,port=1.2,drive=stick,id=st
  -device usb-hub,bus=xhci.0,port=1.3 -device usb-mouse,bus=xhci.0,port=1.3.2"
 USB="$HUB" boot "$T/bare.efi"
@@ -1689,7 +1754,7 @@ seen_re "brick usb broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started again" &&
     && count "usb: keyboard" 6 && seen "linux: the disk is back, so every file is saved to it again" \
     && keys e c h o spc u s b spc b a c k ret && seen "usb back" \
     && type_line "dash -c 'echo USB\"\"MARK > /ub.txt; sync; echo UB\"\"DONE'" && seen "UBDONE" \
-    && grep -qa USBMARK "$T/stick.img" \
+    && grep -qa USBMARK "$D/stick.img" \
     && ok "a USB brick that breaks is started again: its keyboards type, and the stick saves files" \
     || bad "a USB brick that breaks is started again: its keyboards type, and the stick saves files"
 echo "device_del st" >&4
@@ -1722,8 +1787,8 @@ printf q >&3
 type_line exit
 has "[bare has ended]"
 # and a ciphered stick on such a controller: the passphrase is asked for before bare starts
-truncate -s 8200M "$T/cstick.img"
-tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$T/cstick.img" "$T/clist" > /dev/null \
+truncate -s 8200M "$D/cstick.img"
+tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$D/cstick.img" "$T/clist" > /dev/null \
     && USB="${STICK/stick.img/cstick.img}" boot "$T/noline.efi" && has "crypt: passphrase: " \
     && type_line "test pass 1" && has "crypt: the saved files are open" && has "brix@" \
     && type_line "cat /home/brix/.secret" && seen "FAKE-SECRET-0123456789" \
@@ -1754,7 +1819,7 @@ lit=$(ink "$T/f.ppm" cc99cc 22)
 has "tile: fork-exec: /usr/local/bin/bolt" && [ "$dark" = 0 ] && [ "$lit" -gt 1500 ] \
     && ok "bolt locks the screen, and only the open files' passphrase unlocks it ($dark, $lit pixels)" \
     || bad "bolt locks the screen, and only the open files' passphrase unlocks it ($dark, $lit pixels)"
-rm -f "$T/cstick.img"
+rm -f "$D/cstick.img"
 USB="-device qemu-xhci -device usb-kbd -device usb-mouse" boot "$T/desk.efi" 2048
 # login KEYS...: type a password at brix-greet
 login() { sleep 1; keys "$@" ret; }
@@ -2011,10 +2076,10 @@ if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
     wait $Q 2>/dev/null
     mkdir -p "$T/sx/sub" && printf 'hello-store\n' > "$T/sx/hello.txt" && printf 'deep\n' > "$T/sx/sub/deep.txt" \
         && truncate -s 16M "$T/store.fs" && mkfs.ext4 -q -F -d "$T/sx" "$T/store.fs" \
-        && truncate -s 10G "$T/nvs.img" && python3 -I test/nvplace.py "$T" && mv "$T/nvs.img" "$T/nvst.img" \
+        && truncate -s 10G "$D/nvs.img" && python3 -I test/nvplace.py "$T" && mv "$D/nvs.img" "$D/nvst.img" \
         && python3 -I test/nvstore.py make "$T"
     sg0=$(python3 -I test/nvstore.py guards "$T" | sha256sum)
-    NVT="-nic user,model=virtio-net-pci -drive if=none,id=nvs,format=raw,file=$T/nvst.img -device nvme,serial=slop,drive=nvs"
+    NVT="-nic user,model=virtio-net-pci -drive if=none,id=nvs,format=raw,file=$D/nvst.img -device nvme,serial=slop,drive=nvs"
     NET=" " CARDS="$NVT" MAP="$T/good.map" STORE="$T/store.map" FILES="$T/fusefiles" boot "$T/bare.efi" 400
     has "nvme: the files' place on that disk is there, and only it is written" \
         && has "nvme: the store on that disk is there, and only it and the files' place are written" && has "brix@" \
@@ -2028,16 +2093,16 @@ if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
         && [ "$sg0" = "$(python3 -I test/nvstore.py guards "$T" | sha256sum)" ] && seen "STORE-ENDED 0" \
         && ok "the store on an NVMe disk, beside the files' place, mounts from /dev/store; Linux finds what Brix OS wrote and the file system whole, and no sector beside a piece is written" \
         || bad "the store on an NVMe disk, beside the files' place, mounts from /dev/store; Linux finds what Brix OS wrote and the file system whole, and no sector beside a piece is written"
-    sall=$(sha256sum < "$T/nvst.img")
+    sall=$(sha256sum < "$D/nvst.img")
     NET=" " CARDS="$NVT" STORE="$T/storebad.map" FILES="$T/fusefiles" boot "$T/bare.efi" 400
     has "nvme: the store is not where its map says, so it is left alone" && has "brix@" \
         && type_line "dash -c 'echo x > /dev/store; echo S2 \$?; sync'" && seen "S2 1" && sleep 2
     kill $Q 2>/dev/null
     wait $Q 2>/dev/null
-    [ "$sall" = "$(sha256sum < "$T/nvst.img")" ] && seen "S2 1" \
+    [ "$sall" = "$(sha256sum < "$D/nvst.img")" ] && seen "S2 1" \
         && ok "a store map whose mark is not on the disk gives no /dev/store, and the whole disk is left alone" \
         || bad "a store map whose mark is not on the disk gives no /dev/store, and the whole disk is left alone"
-    rm -f "$T/nvst.img"
+    rm -f "$D/nvst.img"
 else
     echo "SKIP the FUSE tests: no fuse2fs in ~/.cache/slop-fuse/x (apt-get download fuse2fs, dpkg-deb -x)"
 fi

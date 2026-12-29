@@ -3,7 +3,17 @@
 # right join the network gives a new group key: right, or with a wrong MIC, an old
 # counter or the pair's bit, which must all be left alone.
 import hashlib, hmac, os, struct, subprocess, sys
-from cryptography.hazmat.primitives.keywrap import aes_key_wrap
+import ctypes
+
+crypto = ctypes.CDLL("libcrypto.so.3")    # OpenSSL: Python itself has no AES
+
+
+def aes_key_wrap(kek, data):
+    key, out = ctypes.create_string_buffer(256), ctypes.create_string_buffer(len(data) + 8)
+    crypto.AES_set_encrypt_key(kek, len(kek) * 8, key)
+    crypto.AES_wrap_key(key, None, out, data, len(data))
+    return out.raw
+
 
 def prf(pmk, a1, a2, n1, n2):
     b = min(a1, a2) + max(a1, a2) + min(n1, n2) + max(n1, n2)

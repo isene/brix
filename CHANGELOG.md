@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.0.375
+
+The test suite ran on Brix OS itself for the first time, from end to end, in QEMU with
+no KVM. What it needed was found and written on the Dell by the Brix OS session.
+
+- The linux brick has named pipes (`mknod`, `mkfifo`), `kill(pid, 0)` says when a program
+  is gone, paths through `/dev/fd/N`, `AT_EXECFN`, file locks for QEMU, extended
+  attributes that answer "none", and `chown` as a call that does nothing.
+- The clock a program reads moves in steps of a nanosecond, from the APIC timer's count.
+  It moved in steps of 1 to 12 ms, and QEMU's guest clocks stood still between them.
+- The timer brick, started anew, hears its interrupts again when it picks the HPET.
+- `tools/mkcrypt` and `tools/brixsync` take AES from OpenSSL's library, so they run where
+  Python has no `cryptography`. 2000 random blocks give the same bytes as before.
+- The suite: one image of the files for a whole run, large test disks served by
+  `test/holes.py` where files have no holes, and longer waits without KVM.
+- A file write that fails stops a tool with a message. `cp` on a full disk left an empty
+  copy and said nothing (Simpler a856a0d).
+- `tr` reads `\r` and octal codes such as `\12`, a range may start and end in one, and
+  `-c` takes the characters not in the set. `tr -d '\r'` removed every r.
+- The push sends `cat`, `cp`, `mkfs.vfat` and `sfdisk` from Linux too.
+
+Known and open: `cat` reads its input as text and writes only when it ends, so two bytes
+in a binary file can change. The suite on Brix OS uses Linux's `cat` until Simpler can
+read and write bytes as they come.
+
 ## 0.0.374
 
 - `rm`, `mv`, `cp` and the other tools written in Simpler keep no undo copy of a file

@@ -58,10 +58,11 @@ window: build/esp/EFI/BOOT/BOOTX64.EFI build/vars.fd $(DISK)
 userland:
 	for f in userland/*.smplr; do simpler build $$f -o programs/$$(basename $$f .smplr) || exit 1; done
 
-# Mozilla's roots alone: this machine's bundle may hold roots added for one workplace
+# Mozilla's roots alone: this machine's bundle may hold roots added for one workplace.
+# Brix OS has no such folder, and its bundle was made here, so there the bundle will do
 build/ca-certificates.crt: $(wildcard /usr/share/ca-certificates/mozilla/*.crt)
 	mkdir -p build
-	cat /usr/share/ca-certificates/mozilla/*.crt > $@
+	cat $(or $(wildcard /usr/share/ca-certificates/mozilla/*.crt),/etc/ssl/certs/ca-certificates.crt) > $@
 
 build/files: files.list tools/mkfiles build/ca-certificates.crt programs/fonts.conf
 	mkdir -p build
@@ -85,7 +86,7 @@ homefiles: files.list tools/mkfiles tools/mkhome build/ca-certificates.crt
 	tools/mkfiles build/homeall.list build/homefiles.asm
 	umask 077; nasm -f bin build/homefiles.asm -o build/homefiles
 
-build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/inot build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs: build/%: test/%.asm
+build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/inot build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/fifo build/clock: build/%: test/%.asm
 	mkdir -p build
 	nasm -f elf64 $< -o $@.o && ld $(LDTEST) $@.o -o $@
 

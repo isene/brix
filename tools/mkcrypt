@@ -10,15 +10,14 @@ The first sector, in the clear: SLOPCRPT, dd 1, dd rounds, 16 bytes of salt, 16 
 check. From the passphrase and the salt, PBKDF2 with HMAC-SHA1 gives 32 bytes; AES-256
 with those as its key turns five counted blocks into the two XTS keys and the check.
 All after the first sector is AES-256-XTS, a 512-byte sector at a time, numbered from
-the place's start. bricks/crypt.asm reads it. Needs python3-cryptography.
+the place's start. bricks/crypt.asm reads it. The ciphers come from OpenSSL's library.
 """
+import ctypes
 import getpass
 import hashlib
 import os
 import struct
 import sys
-
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 LX_RAM = 4 << 30  # the most the files may fill
 PIECE = 0x200000  # they are saved in pieces of 2 MiB,
@@ -27,11 +26,27 @@ RAM_HDR = 280  # a file's entry: 24 bytes, a 256-byte path, then its bytes
 DIR, FILE = 0x41ED, 0x8000 | 0o600
 
 
+ssl = ctypes.CDLL("libcrypto.so.3")
+for f in ("EVP_CIPHER_CTX_new", "EVP_aes_256_ecb", "EVP_aes_256_xts"):
+    getattr(ssl, f).restype = ctypes.c_void_p
+CTX = ctypes.c_void_p(ssl.EVP_CIPHER_CTX_new())
+
+
+def aes(name: str, key: bytes, tweak: bytes, data: bytes, on: int = 1) -> bytes:
+    """AES-256 with no padding, name "ecb" or "xts": cipher data, or decipher it with on = 0."""
+    kind = ctypes.c_void_p(getattr(ssl, "EVP_aes_256_" + name)())
+    out, n = ctypes.create_string_buffer(len(data) + 16), ctypes.c_int()
+    ok = ssl.EVP_CipherInit_ex(CTX, kind, None, key, tweak, on)
+    ssl.EVP_CIPHER_CTX_set_padding(CTX, 0)
+    if ok != 1 or ssl.EVP_CipherUpdate(CTX, out, ctypes.byref(n), data, len(data)) != 1:
+        sys.exit("mkcrypt: OpenSSL refused the cipher")
+    return out.raw[: n.value]
+
+
 def keys(pw: bytes, salt: bytes, rounds: int) -> tuple[bytes, bytes]:
     """The 64-byte XTS key and the 16-byte check."""
     mk = hashlib.pbkdf2_hmac("sha1", pw, salt, rounds, 32)
-    e = Cipher(algorithms.AES(mk), modes.ECB()).encryptor()
-    out = e.update(b"".join(bytes([i]) + bytes(15) for i in range(5)))
+    out = aes("ecb", mk, b"", b"".join(bytes([i]) + bytes(15) for i in range(5)))
     return out[:64], out[64:]
 
 
@@ -40,8 +55,7 @@ def xts(key: bytes, first: int, data: bytes) -> bytes:
     out = []
     for i in range(0, len(data), 512):
         tweak = struct.pack("<QQ", first + i // 512, 0)
-        e = Cipher(algorithms.AES(key), modes.XTS(tweak)).encryptor()
-        out.append(e.update(data[i : i + 512]))
+        out.append(aes("xts", key, tweak, data[i : i + 512]))
     return b"".join(out)
 
 
