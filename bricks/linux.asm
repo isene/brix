@@ -269,7 +269,7 @@ linux_hears equ bit(START) | bit(KEY) | bit(FAULT) | bit(RESUME) | bit(SIZE) | b
         | bit(VDONE) | bit(BATTERY) | bit(CLOCK) | bit(LIGHT) | bit(GPUDONE) | bit(SOON)
 linux_sends equ bit(TEXT) | bit(RESUME) | bit(DRIVE) | bit(DISK) | bit(SOUND) | bit(LINK) | bit(PICTURE) | bit(POINTER) \
         | bit(VAULT) | bit(NETS) | bit(LOOK) | bit(VOLUME) | bit(LIGHT) | bit(CORE) \
-        | bit(GPU)
+        | bit(GPU) | bit(GUEST)
 linux_lines equ 0
 linux:  mov eax, [rdi]
         lea rcx, [lx_on]
@@ -13292,7 +13292,8 @@ HW_KIDS  equ 40                 ; /proc/N/task/N/children: read as a /proc text,
 HW_STORE equ 42                 ; /dev/store: the store on the laptop's own disk, an ext4 file
                                 ; system that Linux mounts too. Root reads and writes it
 HW_STICK equ 43                 ; /dev/stick: a USB stick, whole, for reading only
-HW_GSYS  equ 45                 ; 45 to 50: the graphics chip's PCI files under /sys (lx_pgsys)
+HW_VMX   equ 45                 ; /dev/vmx: a write asks the vmx brick to run a guest once
+HW_GSYS  equ 46                 ; 46 to 51: the graphics chip's PCI files under /sys (lx_pgsys)
 HW_GPU   equ 44                 ; /dev/gpu: a write asks the gpu brick to try the chip
 HW_CORES equ 39                 ; /dev/cores: 1 lets a second core run programs; a write sets it
 HW_LOCK  equ 1 << HW_MEM | 1 << HW_MSR | 1 << HW_PORT | 1 << HW_BOOT | 1 << HW_PCI \
@@ -13352,6 +13353,8 @@ lx_hwio:
         je .cores
         cmp ecx, HW_GPU
         je .gpu
+        cmp ecx, HW_VMX
+        je .vmx
         cmp ecx, HW_KIDS
         je .inval
         cmp ecx, HW_CALLS
@@ -13867,6 +13870,16 @@ lx_hwio:
         jmp .did
 .gtry:  push rdx
         mov edi, GPU
+        mov esi, 1
+        call send
+        pop rdx
+        jmp .did
+.vmx:   test r9d, r9d           ; /dev/vmx: a write asks the vmx brick to run a guest
+        jz .inval               ; once, which says in the log how it went
+        test rdx, rdx
+        jz .inval
+        push rdx
+        mov edi, GUEST
         mov esi, 1
         call send
         pop rdx
@@ -23288,6 +23301,7 @@ lx_greet_f: LXF EXE, "/bin/brix-greet", "build/brix-greet"
         LXDEV FT_PROC + HW_PROBE * 256, "/dev/probe"
         LXDEV FT_PROC + HW_CORES * 256, "/dev/cores"
         LXDEV FT_PROC + HW_GPU * 256, "/dev/gpu"
+        LXDEV FT_PROC + HW_VMX * 256, "/dev/vmx"
         LXDEV FT_FUSED, "/dev/fuse"
         LXDEV FT_TTY, "/dev/tty"
         LXDEV FT_PTM, "/dev/ptmx"
@@ -23326,12 +23340,12 @@ lx_pself:
         LXF DIR, "/sys/dev/char/226:128"
         LXF DIR, "/sys/dev/char/226:128/device"
         LXF DIR, "/sys/dev/char/226:128/device/drm"
-        LXDEV FT_PROC + 45 * 256, "/sys/dev/char/226:128/device/uevent"
-        LXDEV FT_PROC + 46 * 256, "/sys/dev/char/226:128/device/vendor"
-        LXDEV FT_PROC + 47 * 256, "/sys/dev/char/226:128/device/device"
-        LXDEV FT_PROC + 48 * 256, "/sys/dev/char/226:128/device/revision"
-        LXDEV FT_PROC + 49 * 256, "/sys/dev/char/226:128/device/subsystem_vendor"
-        LXDEV FT_PROC + 50 * 256, "/sys/dev/char/226:128/device/subsystem_device"
+        LXDEV FT_PROC + 46 * 256, "/sys/dev/char/226:128/device/uevent"
+        LXDEV FT_PROC + 47 * 256, "/sys/dev/char/226:128/device/vendor"
+        LXDEV FT_PROC + 48 * 256, "/sys/dev/char/226:128/device/device"
+        LXDEV FT_PROC + 49 * 256, "/sys/dev/char/226:128/device/revision"
+        LXDEV FT_PROC + 50 * 256, "/sys/dev/char/226:128/device/subsystem_vendor"
+        LXDEV FT_PROC + 51 * 256, "/sys/dev/char/226:128/device/subsystem_device"
         LXF DIR, "/sys/dev/char/226:0"          ; the same card under its other node:
         LXF DIR, "/sys/dev/char/226:0/device"   ; WebKit looks for the screen there
         LXF DIR, "/sys/dev/char/226:0/device/drm"

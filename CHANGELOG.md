@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.377
+
+The first step of a KVM brick, so the test suite can run at full speed on Brix OS itself.
+
+- A new brick, vmx, switches on the CPU's own way to run a guest machine (Intel VT-x).
+  A write to `/dev/vmx` makes it run a guest of three instructions once, and the log
+  says how it went: "vmx: a guest ran and came back; why it ended: 00000012".
+- VT-x is on only while that guest runs, so a machine that never asks pays nothing.
+- The guest still runs on the brick's own memory. A guest behind a wall of its own,
+  and the `/dev/kvm` file QEMU asks for, are the next steps.
+- Idle cost: none. The brick does nothing until `/dev/vmx` is written.
+
 ## 0.0.376
 
 Three faults the Brix OS session found on the Dell and cured there, and two tools.

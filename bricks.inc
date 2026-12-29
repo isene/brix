@@ -19,6 +19,8 @@ BRICK ish, RESTART      ; Intel's sensor hub, greeted so the touch row follows t
 BRICK touchpad, RESTART ; the touchpad on Intel's I2C bus: its fingers, for scrolling
 BRICK gpu, RESTART      ; Intel's graphics chip in the Dell: asleep until /dev/gpu is written;
                         ; started again if it breaks
+BRICK vmx, RESTART      ; the CPU's way to run a guest machine (VT-x): asleep, with VT-x off,
+                        ; until /dev/vmx is written; started again if it breaks
 BRICK wifi, RESTART     ; Intel's BE201 wifi card; started again if it breaks
 BRICK disk, RESTART     ; QEMU's virtio disk, for the files programs make; started again if it breaks
 BRICK nvme, RESTART | RING3 ; the laptop's own NVMe disk, behind real walls; started again if it breaks
