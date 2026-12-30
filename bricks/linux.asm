@@ -188,8 +188,9 @@ FT_FUSED equ 20                 ; /dev/fuse: a program that serves a folder (F_A
 FT_FUSE  equ 21                 ; a file or folder such a program serves (F_A: its node,
                                 ; F_B: the connection)
 FT_INO   equ 22                 ; inotify: a queue of what changed in watched folders (F_A)
-FT_LAST  equ 22
-FT_DUP   equ 23                 ; only in the /dev list: /dev/stdin, stdout, stderr (+ 256 * the fd)
+FT_KVM   equ 23                 ; /dev/kvm, and the VM and vCPU it makes (F_A: -1, 1, 2)
+FT_LAST  equ 23
+FT_DUP   equ 24                 ; only in the /dev list: /dev/stdin, stdout, stderr (+ 256 * the fd)
 SD_BUF   equ 4096               ; a sound buffer: 1024 stereo 16-bit samples, 21 ms at 48 kHz
 
 ; FPSAVE / FPLOAD mem: a program's x87, SSE and AVX registers, with XSAVE when the CPU
@@ -267,7 +268,8 @@ LX_CONN  equ 33
 ; What this brick may hear and send, and the interrupt lines it may open (types.inc)
 linux_hears equ bit(START) | bit(KEY) | bit(FAULT) | bit(RESUME) | bit(SIZE) | bit(TICK) \
         | bit(SCAN) | bit(MOUSE) | bit(DONE) | bit(DRIVE) | bit(ROOM) | bit(SENT) | bit(LINK) \
-        | bit(VDONE) | bit(BATTERY) | bit(CLOCK) | bit(LIGHT) | bit(GPUDONE) | bit(SOON)
+        | bit(VDONE) | bit(BATTERY) | bit(CLOCK) | bit(LIGHT) | bit(GPUDONE) | bit(SOON) \
+        | bit(GUESTED)
 linux_sends equ bit(TEXT) | bit(RESUME) | bit(DRIVE) | bit(DISK) | bit(SOUND) | bit(LINK) | bit(PICTURE) | bit(POINTER) \
         | bit(VAULT) | bit(NETS) | bit(LOOK) | bit(VOLUME) | bit(LIGHT) | bit(CORE) \
         | bit(GPU) | bit(GUEST)
@@ -323,7 +325,7 @@ lx_on:  dq lx_start, lx_key, linux.ret, linux.ret, linux.ret, lx_fault, lx_run
         dq linux.ret, lx_swap, lx_battery, linux.ret, lx_clockis
         dq linux.ret, lx_lightis, lx_link
         times 33 - ($ - lx_on) / 8 dq linux.ret
-        dq lx_gdone, lx_soon
+        dq lx_gdone, lx_soon, linux.ret, lx_kvdone
 
 lx_size:
         mov eax, [rdi + 4]
@@ -3895,6 +3897,7 @@ lx_madvise:
         mov rax, LX_TOP
         cmp r11, rax
         ja lx_einval
+        call lx_kvlose          ; a guest's tables never keep a piece that goes
         push rdi
         call lx_owner           ; it changes rax rcx rdx
         pop rdi
@@ -3941,6 +3944,7 @@ lx_madvise:
 ; lx_drop: rdi = an address, rsi = a length. The 2 MiB pieces wholly inside go back to
 ; the machine; a shared piece it touches is let go. Changes rax rcx rdx r8 r11.
 lx_drop:
+        call lx_kvlose          ; a guest's tables never keep a piece that goes
         push rdi
         mov r8, rdi
         lea r11, [rdi + rsi]
@@ -3983,6 +3987,8 @@ lx_drop:
 lx_wipe:
         call lx_wkhome          ; no thread runs on the second core in memory that goes
         mov rsi, [rdi + P_PD]
+        mov rax, rsi            ; nor does a guest's tables keep any of it
+        call lx_kvlosepd
         lea rax, [lx_procs]     ; another thread still runs in it: it stays
         mov rcx, [lx_pend]
 .o:     cmp rax, rdi
@@ -4060,6 +4066,8 @@ lx_mmap:                        ; mmap(addr, n, prot, flags, fd, offset)
         je lx_shmap
         cmp dword [rax + F_TYPE], FT_FUSE
         je fuse_map
+        cmp dword [rax + F_TYPE], FT_KVM
+        je lx_kvmmap
         cmp dword [rax + F_TYPE], FT_FILE
         jne lx_einval
         test r10d, 1            ; MAP_SHARED that may run code: EPERM, as on a disk mounted
@@ -7622,6 +7630,8 @@ lx_fput:
         je fuse_dclose
         cmp eax, FT_INO
         je .ino
+        cmp eax, FT_KVM
+        je lx_kvclose
 .r:     ret
 .ep:    mov byte [lx_epuse + rcx], 0    ; its set is free again
         ret
@@ -8463,6 +8473,8 @@ lx_open:                        ; open(path, flags, mode)
         je lx_enodev            ; no sound card
 .mk2:   cmp eax, FT_FUSED
         je fuse_dopen
+        cmp eax, FT_KVM
+        je lx_kvopen
         cmp al, FT_PROC
         je .proc
         cmp eax, 256            ; /dev/zero: FT_RAND + 256
@@ -10338,7 +10350,7 @@ lx_read:                        ; read(fd, buf, n)
 lx_rtab: dq lx_ebadf, lx_ttyread, lx_fread, lx_piperead, lx_ebadf, lx_sockread
         dq lx_einval, lx_ptmread, lx_ptsread, lx_drmread, lx_kbdread, lx_zero, lx_sigread, lx_einval
         dq lx_evread, lx_einval, lx_randread, lx_timread, lx_einval, lx_procread
-        dq lx_fusedread, lx_fuseread, lx_inread
+        dq lx_fusedread, lx_fuseread, lx_inread, lx_einval
 
 lx_write:                       ; write(fd, buf, n)
         xor r8d, r8d
@@ -10351,7 +10363,7 @@ lx_write:                       ; write(fd, buf, n)
 lx_wtab: dq lx_ebadf, lx_ttywrite, lx_fwrite, lx_ebadf, lx_pipewrite, lx_sockwrite
         dq lx_einval, lx_ptywrite, lx_ptywrite, lx_einval, lx_count, lx_count, lx_einval, lx_einval
         dq lx_evwrite, lx_einval, lx_count, lx_einval, lx_dspwrite, lx_procwrite
-        dq lx_fusedwrite, lx_fusewrite, lx_einval
+        dq lx_fusedwrite, lx_fusewrite, lx_einval, lx_einval
 lx_count:
         mov rax, rdx
         ret
@@ -11581,6 +11593,7 @@ lx_shmo:
         mov rcx, [rax]
         test rcx, rcx
         jz .set
+        call lx_kvlose
         shr rcx, 21             ; a private piece left above the break goes back
         and ecx, 0x7FFFFFF
         bts [lx_free], rcx
@@ -20621,7 +20634,7 @@ lx_ready:
 .ch:    lea rdx, [lx_ptab]
         jmp [rdx + rcx * 8]
 lx_ptab: dq .none, .tty, .both, .pr, .pw, .sock, .lsn, .ptm, .pts, .drm, .kbd, .both, .sig, .none
-        dq .ev, .both, .both, .tim, .dsp, .proc, .fused, .both, .ino
+        dq .ev, .both, .both, .tim, .dsp, .proc, .fused, .both, .ino, .none
 .ino:   mov ecx, [rax + F_A]    ; POLLIN while an event waits
         xor eax, eax
         cmp dword [lx_inqn + rcx * 4], 0
@@ -20818,6 +20831,8 @@ lx_ioctl:                       ; ioctl(fd, request, arg)
         je lx_dspctl
         cmp ecx, FT_MEM
         je lx_dmactl
+        cmp ecx, FT_KVM
+        je lx_kvctl
         cmp ecx, FT_PROC
         jne .notty
         cmp dword [rax + F_A], HW_STORE
@@ -21834,6 +21849,590 @@ lx_gexec:                       ; EXEC: run the batch at an address of the queue
         ret
 .sent:  xor eax, eax
 .r:     ret
+
+; ---- /dev/kvm: a guest machine, as Linux's KVM gives one ----
+; One VM with one vCPU at a time, for the program that made it. The guest's memory is
+; that program's own room: when the guest first touches a slot's address, the vmx brick
+; stops it (KX_EPT) and lx_kvmap gives the guest's page tables (EPT) that part of the
+; room, as the program's page entries say then. When the program lets memory go
+; (munmap, madvise, exit), lx_kvlose empties those tables, so the guest never reaches a
+; piece that has gone elsewhere. Not yet: MMIO, the interrupt controller, MSRs, more
+; vCPUs.
+KVM_SLOTS equ 32
+KS_GPA   equ 0                  ; a memory slot: the guest's address,
+KS_SIZE  equ 8                  ; its length (0: the slot is empty),
+KS_UA    equ 16                 ; and the program's address it stands for
+KS_LEN   equ 24
+KVM_EPTMASK equ 0x000FFFFFFFFFF000      ; an EPT entry's address bits
+
+lx_kvopen:                      ; open("/dev/kvm"): ENODEV without VT-x
+        push rbx
+        mov eax, 1
+        cpuid
+        pop rbx
+        bt ecx, 5
+        jnc lx_enodev
+        mov ecx, 0x3A           ; the firmware's switch: locked with VT-x not allowed
+        rdmsr
+        and eax, 5
+        cmp eax, 1
+        je lx_enodev
+        mov eax, FT_KVM
+        call lx_fnew
+        jmp lx_install
+
+; lx_kvctl: ioctl on a FT_KVM file: rax = it (F_A: -1 /dev/kvm, 1 the VM, 2 the vCPU),
+; esi = the call, rdx = its argument.
+lx_kvctl:
+        mov rcx, [rax + F_A]
+        cmp esi, 0xAE03         ; KVM_CHECK_EXTENSION: none of the extras yet
+        je lx_zero
+        cmp rcx, 1
+        je lx_kvvm
+        cmp rcx, 2
+        je lx_kvcpu_ctl
+        cmp esi, 0xAE00         ; KVM_GET_API_VERSION
+        je .api
+        cmp esi, 0xAE04         ; KVM_GET_VCPU_MMAP_SIZE: kvm_run, then the port data
+        je .msz
+        cmp esi, 0xAE01         ; KVM_CREATE_VM
+        jne lx_einval
+        test rdx, rdx           ; the plain machine type only
+        jnz lx_einval
+        cmp qword [lx_kvpd], 0
+        jne .busy
+        mov eax, FT_KVM
+        call lx_fnew
+        test rax, rax
+        jz lx_enfile
+        mov qword [rax + F_A], 1
+        mov rcx, [lx_cur]
+        mov rcx, [rcx + P_PD]
+        mov [lx_kvpd], rcx      ; the VM is this program's
+        mov dword [lx_kvrefs], 1
+        push rax
+        lea rdi, [lx_kvslots]
+        mov ecx, KVM_SLOTS * KS_LEN / 8
+        xor eax, eax
+        rep stosq
+        pop rax
+        mov esi, 1 << 19        ; O_CLOEXEC, as KVM opens it
+        jmp lx_install
+.api:   mov eax, 12
+        ret
+.msz:   mov eax, 8192
+        ret
+.busy:  mov rax, -16            ; EBUSY: one VM at a time
+        ret
+
+; lx_kvmine: ZF = 1 if the running program is the one that made the VM.
+lx_kvmine:
+        push rcx
+        mov rcx, [lx_cur]
+        mov rcx, [rcx + P_PD]
+        cmp rcx, [lx_kvpd]
+        pop rcx
+        ret
+
+lx_kvvm:                        ; ioctl on the VM
+        call lx_kvmine
+        jne .eio
+        cmp esi, 0x4020AE46     ; KVM_SET_USER_MEMORY_REGION
+        je lx_kvslot
+        cmp esi, 0xAE41         ; KVM_CREATE_VCPU
+        je lx_kvnew
+        cmp esi, 0xAE47         ; KVM_SET_TSS_ADDR, KVM_SET_IDENTITY_MAP_ADDR: the CPU
+        je lx_zero              ; runs a 16-bit guest itself (the unrestricted guest)
+        cmp esi, 0x4008AE48
+        je lx_zero
+        jmp lx_einval
+.eio:   mov rax, -5             ; EIO: another program's VM, as KVM says
+        ret
+
+lx_kvslot:                      ; struct kvm_userspace_memory_region at rdx
+        GARG 32
+        mov ecx, [rdx]          ; the slot, in address space 0
+        cmp ecx, KVM_SLOTS
+        jae lx_einval
+        mov r8, [rdx + 8]       ; the guest's address
+        mov r9, [rdx + 16]      ; the length
+        mov r10, [rdx + 24]     ; the program's address
+        mov eax, r8d
+        or eax, r9d
+        or eax, r10d
+        test eax, 0xFFF         ; whole pages
+        jnz lx_einval
+        lea rax, [r10 + r9]
+        cmp rax, r10
+        jb lx_einval
+        cmp rax, [lx_utop]      ; in the program's room
+        ja lx_einval
+        lea rax, [r8 + r9]
+        cmp rax, r8
+        jb lx_einval
+        shr rax, 48             ; in what four tables deep can reach
+        jnz lx_einval
+        imul ecx, ecx, KS_LEN
+        lea rdi, [lx_kvslots]
+        add rdi, rcx
+        mov [rdi + KS_GPA], r8
+        mov [rdi + KS_SIZE], r9
+        mov [rdi + KS_UA], r10
+        call lx_kvforget        ; the guest maps it all again, from the slots as they are
+        jmp lx_zero
+
+lx_kvnew:                       ; KVM_CREATE_VCPU(0)
+        test rdx, rdx
+        jnz lx_einval
+        cmp qword [lx_kvcpu + KV_RUN], 0
+        jne .exist
+        mov eax, FT_KVM
+        call lx_fnew
+        test rax, rax
+        jz lx_enfile
+        mov r10, rax
+        lea rax, [lx_mems]      ; kvm_run's memory: shared, so the program can map it
+        mov ecx, LX_MEMS
+.f:     cmp dword [rax + MO_REFS], 0
+        je .got
+        add rax, MO_LEN
+        dec ecx
+        jnz .f
+        jmp .nofile
+.got:   mov r9, rax
+        call lx_chunk
+        test rax, rax
+        jz .nofile
+        mov dword [r9 + MO_REFS], 1
+        mov qword [r9 + MO_SIZE], 8192
+        mov [r9 + MO_PC], rax
+        call lx_pdpage          ; the root of the guest's page tables
+        test rax, rax
+        jz .nomo
+        or rax, 0x1E            ; four deep, cached
+        mov [lx_kvcpu + KV_EPTP], rax
+        mov rax, [r9 + MO_PC]
+        mov rcx, PHYS
+        add rax, rcx
+        mov [lx_kvcpu + KV_RUN], rax
+        mov [lx_kvmo], r9
+        call lx_kvreset
+        inc dword [lx_kvrefs]
+        mov qword [r10 + F_A], 2
+        mov rax, r10
+        mov esi, 1 << 19
+        jmp lx_install
+.nomo:  mov rax, r9
+        call mo_unref
+.nofile:
+        mov dword [r10 + F_TYPE], 0
+        mov rax, -12            ; ENOMEM
+        ret
+.exist: mov rax, -17            ; EEXIST: one vCPU
+        ret
+
+; KSEG off, selector, base, type, s: a kvm_segment of the vCPU as after a reset
+%macro KSEG 5
+        mov word [lx_kvcpu + KV_SREGS + %1 + 12], %2
+        mov dword [lx_kvcpu + KV_SREGS + %1], %3
+        mov dword [lx_kvcpu + KV_SREGS + %1 + 8], 0xFFFF
+        mov byte [lx_kvcpu + KV_SREGS + %1 + 14], %4
+        mov byte [lx_kvcpu + KV_SREGS + %1 + 15], 1
+        mov byte [lx_kvcpu + KV_SREGS + %1 + 18], %5
+%endmacro
+
+; lx_kvreset: the vCPU as a PC starts, with the values KVM gives: at 0xFFFF0, 16-bit,
+; no paging. Keeps KV_RUN and KV_EPTP. Changes rax rcx rdi.
+lx_kvreset:
+        push qword [lx_kvcpu + KV_RUN]
+        push qword [lx_kvcpu + KV_EPTP]
+        lea rdi, [lx_kvcpu]
+        mov ecx, KV_SIZE / 8
+        xor eax, eax
+        rep stosq
+        pop qword [lx_kvcpu + KV_EPTP]
+        pop qword [lx_kvcpu + KV_RUN]
+        KSEG 0, 0xF000, 0xFFFF0000, 11, 1       ; cs
+        KSEG 24, 0, 0, 3, 1                     ; ds
+        KSEG 48, 0, 0, 3, 1                     ; es
+        KSEG 72, 0, 0, 3, 1                     ; fs
+        KSEG 96, 0, 0, 3, 1                     ; gs
+        KSEG 120, 0, 0, 3, 1                    ; ss
+        KSEG 144, 0, 0, 11, 0                   ; tr
+        KSEG 168, 0, 0, 2, 0                    ; ldt
+        mov word [lx_kvcpu + KV_SREGS + 200], 0xFFFF    ; both tables 64 KiB
+        mov word [lx_kvcpu + KV_SREGS + 216], 0xFFFF
+        mov dword [lx_kvcpu + KV_SREGS + 224], 0x60000010       ; CR0: cache off, ET
+        mov dword [lx_kvcpu + KV_SREGS + 272], 0xFEE00900       ; the APIC's base
+        mov qword [lx_kvcpu + 128], 0xFFF0      ; rip
+        mov qword [lx_kvcpu + 136], 2           ; rflags
+        mov qword [lx_kvcpu + 24], 0x600        ; rdx: which CPU this is
+        mov word [lx_kvcpu + KV_FPU], 0x37F     ; x87 and SSE as FNINIT leaves them
+        mov dword [lx_kvcpu + KV_FPU + 24], 0x1F80
+        mov byte [lx_kvcpu + KV_FLUSH], 1
+        ret
+
+lx_kvcpu_ctl:                   ; ioctl on the vCPU
+        call lx_kvmine
+        jne lx_kvvm.eio
+        cmp esi, 0xAE80         ; KVM_RUN
+        je lx_kvrun
+        cmp dword [lx_kvcpu + KV_STATE], 1
+        je .busy                ; the guest runs: its registers are the CPU's
+        cmp esi, 0x8090AE81     ; KVM_GET_REGS
+        je .greg
+        cmp esi, 0x4090AE82     ; KVM_SET_REGS
+        je .sreg
+        cmp esi, 0x8138AE83     ; KVM_GET_SREGS
+        je .gsr
+        cmp esi, 0x4138AE84     ; KVM_SET_SREGS
+        je .ssr
+        jmp lx_einval
+.greg:  GARG 144
+        mov rdi, rdx
+        lea rsi, [lx_kvcpu + KV_REGS]
+        mov ecx, 144
+        rep movsb
+        jmp lx_zero
+.sreg:  GARG 144
+        mov rsi, rdx
+        lea rdi, [lx_kvcpu + KV_REGS]
+        mov ecx, 144
+        rep movsb
+        jmp lx_zero
+.gsr:   GARG 312
+        mov rdi, rdx
+        lea rsi, [lx_kvcpu + KV_SREGS]
+        mov ecx, 312
+        rep movsb
+        jmp lx_zero
+.ssr:   GARG 312
+        mov rsi, rdx
+        lea rdi, [lx_kvcpu + KV_SREGS]
+        mov ecx, 312
+        rep movsb
+        jmp lx_zero
+.busy:  mov rax, -16            ; EBUSY
+        ret
+
+; lx_kvrun: KVM_RUN. The vmx brick runs the guest (GUEST n = 2) while this thread
+; sleeps; GUESTED wakes it (lx_kvdone). kvm_run then says why the guest stopped.
+lx_kvrun:
+.w:     mov eax, [lx_kvcpu + KV_STATE]
+        cmp eax, 1
+        je .wait
+        cmp eax, 2
+        je .stop
+        cmp eax, 3
+        je .map
+        mov rsi, [lx_kvcpu + KV_RUN]
+        cmp byte [rsi + 1], 0   ; immediate_exit: the program wants it back at once
+        jne .intr
+        call lx_sigready
+        jnz .intr
+        mov dword [lx_kvcpu + KV_STATE], 1
+        call lx_kvgo
+        test eax, eax
+        jz .w
+        mov dword [lx_kvcpu + KV_STATE], 0
+        jmp lx_eagain           ; the message queue is full: the program asks again
+.wait:  mov eax, 63
+        call lx_sleepch
+        call lx_sigready
+        jz .w
+.intr:  mov rsi, [lx_kvcpu + KV_RUN]    ; a signal: the guest goes on, the program
+        mov dword [rsi + 8], 10         ; hears KVM_EXIT_INTR
+        mov rax, -4             ; EINTR
+        ret
+.stop:  mov dword [lx_kvcpu + KV_STATE], 0
+        mov rsi, [lx_kvcpu + KV_RUN]
+        cmp dword [rsi + 8], 10
+        je .intr
+        jmp lx_zero
+.map:   mov dword [lx_kvcpu + KV_STATE], 0
+        call lx_kvmap
+        test rax, rax
+        jz .w
+        js .r
+        mov rsi, [lx_kvcpu + KV_RUN]    ; no slot has that address: MMIO, which the
+        mov dword [rsi + 8], 17         ; program cannot be told of yet: KVM's internal
+        mov dword [rsi + 32], 1         ; error, "emulation"
+        mov dword [rsi + 36], 0
+        jmp lx_zero
+.r:     ret
+
+; lx_kvgo: send the vmx brick the vCPU to run. eax = 0, or -1 if the queue was full.
+lx_kvgo:
+        mov edi, GUEST
+        mov esi, 2
+        lea rdx, [lx_kvcpu]
+        xor ecx, ecx
+        xor r8d, r8d
+        jmp send
+
+; lx_kvdone: GUESTED, the vmx brick's answer: the guest stopped (n = a KX_).
+lx_kvdone:
+        cmp byte [lx_kvdead], 0
+        jne .free
+        mov eax, [rdi + 4]
+        cmp eax, KX_INTR
+        jne .st
+        mov rsi, [lx_kvcpu + KV_RUN]    ; an interrupt for this machine: the guest goes
+        cmp byte [rsi + 1], 0           ; on, unless the program wants it back
+        jne .back
+        call lx_kvgo
+        test eax, eax
+        jz .r
+        mov rsi, [lx_kvcpu + KV_RUN]
+.back:  mov dword [rsi + 8], 10         ; KVM_EXIT_INTR
+        mov eax, KX_DONE
+.st:    mov ecx, 2              ; stopped,
+        cmp eax, KX_EPT
+        jne .set
+        mov ecx, 3              ; or wants memory
+.set:   mov [lx_kvcpu + KV_STATE], ecx
+        mov eax, 63
+        jmp lx_wakek
+.free:  mov byte [lx_kvdead], 0
+        mov dword [lx_kvcpu + KV_STATE], 0
+        jmp lx_kvfree_all
+.r:     ret
+
+; lx_kvclose: rdi = a FT_KVM file that closes, rcx = its F_A. When the VM and the vCPU
+; are both closed, all goes back; while the guest runs, when it stops.
+lx_kvclose:
+        dec rcx                 ; 1 the VM, 2 the vCPU: 0 or 1 now
+        cmp rcx, 1
+        ja .r
+        dec dword [lx_kvrefs]
+        jnz .r
+        cmp dword [lx_kvcpu + KV_STATE], 1
+        jne lx_kvfree_all
+        mov byte [lx_kvdead], 1
+.r:     ret
+
+; lx_kvfree_all: the VM, its vCPU, its tables and kvm_run's memory go back.
+lx_kvfree_all:
+        push rdi
+        push rsi
+        mov rsi, [lx_kvcpu + KV_EPTP]
+        test rsi, rsi
+        jz .mo
+        and rsi, -4096
+        mov rax, PHYS
+        lea rdi, [rsi + rax]
+        mov ecx, 3
+        call lx_kvfree
+        mov rax, [lx_pdfree]    ; the root goes back on the list too
+        mov [rdi], rax
+        mov [lx_pdfree], rdi
+.mo:    mov rax, [lx_kvmo]
+        test rax, rax
+        jz .z
+        call mo_unref
+.z:     xor eax, eax
+        mov [lx_kvmo], rax
+        mov [lx_kvpd], rax
+        mov [lx_kvcpu + KV_RUN], rax
+        mov [lx_kvcpu + KV_EPTP], rax
+        mov [lx_kvcpu + KV_STATE], eax
+        pop rsi
+        pop rdi
+        ret
+
+; lx_kvforget: empty the guest's page tables but for their root, which stays: the guest
+; maps its memory again as it touches it. Changes nothing.
+lx_kvforget:
+        cmp qword [lx_kvcpu + KV_EPTP], 0
+        je .r
+        push rax
+        push rcx
+        push rdx
+        push rdi
+        mov rdi, [lx_kvcpu + KV_EPTP]
+        and rdi, -4096
+        mov rax, PHYS
+        add rdi, rax
+        mov ecx, 3
+        call lx_kvfree
+        mov byte [lx_kvcpu + KV_FLUSH], 1       ; and the CPU forgets what it kept
+        pop rdi
+        pop rdx
+        pop rcx
+        pop rax
+.r:     ret
+
+; lx_kvlose: the running program lets memory go. If its VM's guest has tables, they
+; empty. Changes nothing.
+lx_kvlose:
+        cmp qword [lx_kvpd], 0
+        je .r
+        push rax
+        mov rax, [lx_cur]
+        mov rax, [rax + P_PD]
+        call lx_kvlosepd
+        pop rax
+.r:     ret
+; lx_kvlosepd: the same for rax = a program's P_PD. Changes nothing.
+lx_kvlosepd:
+        cmp rax, [lx_kvpd]
+        jne .r
+        jmp lx_kvforget
+.r:     ret
+
+; lx_kvfree: rdi = an EPT table, as bricks reach it, and ecx = the levels of tables
+; below it (3 for the root, 0 for a table of pages). It empties, and the tables below
+; it go back on lx_pdfree, empty. Changes rax rdx.
+lx_kvfree:
+        xor edx, edx
+.e:     mov rax, [rdi + rdx * 8]
+        test rax, rax
+        jz .n
+        mov qword [rdi + rdx * 8], 0
+        test ecx, ecx
+        jz .n
+        push rdi
+        push rdx
+        push rcx
+        mov rdi, KVM_EPTMASK
+        and rdi, rax
+        mov rax, PHYS
+        add rdi, rax
+        dec ecx
+        call lx_kvfree
+        mov rax, [lx_pdfree]
+        mov [rdi], rax
+        mov [lx_pdfree], rdi
+        pop rcx
+        pop rdx
+        pop rdi
+.n:     inc edx
+        cmp edx, 512
+        jb .e
+        ret
+
+; lx_kvept: rax = a guest address. rax = its entry in the last of the guest's page
+; tables, as bricks reach it, making the tables on the way, or 0 when the machine has no
+; memory left. Changes rcx rdx r11.
+lx_kvept:
+        mov r11, rax
+        mov rdx, [lx_kvcpu + KV_EPTP]
+        and rdx, -4096
+        mov ecx, 39
+.l:     mov rax, PHYS
+        add rdx, rax
+        mov rax, r11
+        shr rax, cl
+        and eax, 511
+        lea rdx, [rdx + rax * 8]
+        cmp ecx, 12
+        je .leaf
+        mov rax, [rdx]
+        test rax, rax
+        jnz .dn
+        call lx_pdpage          ; it keeps rcx and rdx
+        test rax, rax
+        jz .r
+        or rax, 7               ; read, write, run
+        mov [rdx], rax
+.dn:    mov rdx, KVM_EPTMASK
+        and rdx, rax
+        sub ecx, 9
+        jmp .l
+.leaf:  mov rax, rdx
+.r:     ret
+
+; lx_kvmap: the guest touched its address KV_GPA, which has no page yet. Its tables get
+; the part of that slot that lies in the same 2 MiB piece of the program's room, giving
+; the piece memory if need be, as a page fault there would. rax = 0, 1 when no slot has
+; that address, or an error.
+lx_kvmap:
+        push rbx
+        push r12
+        push r13
+        push r14
+        mov rax, [lx_kvcpu + KV_GPA]
+        lea rbx, [lx_kvslots]
+        mov ecx, KVM_SLOTS
+.f:     mov rdx, rax
+        sub rdx, [rbx + KS_GPA]
+        jb .n
+        cmp rdx, [rbx + KS_SIZE]
+        jb .got
+.n:     add rbx, KS_LEN
+        dec ecx
+        jnz .f
+        mov eax, 1
+        jmp .r
+.got:   mov rdi, [rbx + KS_UA]
+        add rdi, rdx            ; the program's address it stands for
+        cmp rdi, LX_VIRT        ; room the program set aside, as for lx_pf
+        jb .bad
+        mov rax, LX_STK
+        cmp rdi, rax
+        jae .stk
+        call lx_owner           ; it changes rax rcx rdx
+        cmp rdi, [rcx + P_BRK]
+        jb .map
+        jmp .bad
+.stk:   mov rax, LX_TOP
+        cmp rdi, rax
+        jae .bad
+.map:   call lx_map
+        test rax, rax
+        jz .nomem
+        call lx_pdfor
+        test rax, rax
+        jz .nomem
+        mov r12, [rax]          ; the piece's page entry
+        test r12d, 0x80
+        jz .bad
+        mov rax, 0x000FFFFFFFE00000
+        and r12, rax            ; where the piece is
+        mov r13, rdi            ; the window: this piece's part of the slot
+        and r13, -0x200000
+        lea r14, [r13 + 0x200000]
+        mov rax, [rbx + KS_UA]
+        cmp r13, rax
+        cmovb r13, rax
+        add rax, [rbx + KS_SIZE]
+        cmp r14, rax
+        cmova r14, rax
+.p:     mov rax, r13
+        sub rax, [rbx + KS_UA]
+        add rax, [rbx + KS_GPA]
+        call lx_kvept
+        test rax, rax
+        jz .nomem
+        mov rdx, r13
+        and edx, 0x1FFFFF
+        add rdx, r12
+        or rdx, 0x77            ; read, write, run; cached, whatever the guest's PAT says
+        mov [rax], rdx
+        add r13, 4096
+        cmp r13, r14
+        jb .p
+        xor eax, eax
+        jmp .r
+.bad:   mov rax, -14            ; EFAULT
+        jmp .r
+.nomem: mov byte [lx_over], 0   ; the program goes on; the call fails
+        mov rax, -12            ; ENOMEM
+.r:     pop r14
+        pop r13
+        pop r12
+        pop rbx
+        ret
+
+lx_kvmmap:                      ; mmap of the vCPU: its kvm_run, shared
+        cmp qword [rax + F_A], 2
+        jne lx_enodev
+        test r9, r9
+        jnz lx_einval
+        cmp rsi, 8192
+        ja lx_einval
+        mov r8, [lx_kvmo]
+        jmp lx_shmo
 
 ; lx_gdone: GPUDONE: a batch ended (n = 0), did not run (1), or the engine stood still
 ; (2: nothing the chip may still read is freed after that).
@@ -23391,6 +23990,7 @@ lx_uname_f:
         LXF EXE, "/bin/elfs", "build/elfs"      ; a test of program files that lie
         LXF EXE, "/bin/fifo", "build/fifo"      ; a test of named pipes
         LXF EXE, "/bin/clock", "build/clock"      ; a test of the time a program reads
+        LXF EXE, "/bin/kvm", "build/kvm"          ; a test of /dev/kvm
 %endif
 %ifdef DESK
 lx_greet_f: LXF EXE, "/bin/brix-greet", "build/brix-greet"
@@ -23444,6 +24044,7 @@ lx_greet_f: LXF EXE, "/bin/brix-greet", "build/brix-greet"
         LXDEV FT_PROC + HW_CORES * 256, "/dev/cores"
         LXDEV FT_PROC + HW_GPU * 256, "/dev/gpu"
         LXDEV FT_PROC + HW_VMX * 256, "/dev/vmx"
+        LXDEV FT_KVM, "/dev/kvm"
         LXDEV FT_FUSED, "/dev/fuse"
         LXDEV FT_TTY, "/dev/tty"
         LXDEV FT_PTM, "/dev/ptmx"
@@ -23659,6 +24260,13 @@ lx_ib:          resq 1          ; where lx_load put a program's loader
 lx_aslr:        resq 1          ; and the random bits it placed the program by
 lx_nx:          resq 1          ; bit 63 if the CPU can mark memory as holding no code
 lx_pdfree:      resq 1          ; free page-directory pages, a list through their first word
+lx_kvpd:        resq 1          ; the P_PD of the program whose VM it is (/dev/kvm), 0 for none
+lx_kvmo:        resq 1          ; the MO_ entry of the vCPU's kvm_run
+lx_kvslots:     resb KVM_SLOTS * KS_LEN ; the VM's memory slots
+lx_kvrefs:      resd 1          ; the VM's open files: the VM and its vCPU
+lx_kvdead:      resb 1          ; 1: all closed while the guest ran: free it when it stops
+                alignb 64
+lx_kvcpu:       resb KV_SIZE    ; the vCPU (types.inc, KV_), which the vmx brick runs
 lx_passseq:     resd 1          ; the order fds were passed in
                 alignb 8
 lx_pass:        resb LX_PASS * PS_SIZE

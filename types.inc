@@ -94,7 +94,9 @@ GPUDONE equ 33  ; the graphics brick's answer: n = 0 the batch ran, 1 it did not
 SOON    equ 34  ; the timer: a wait under 10 ms that a brick asked for (tick_want) is over, and
                 ; no TICK is due. Types go up to 62; 63 is the base's own
 GUEST   equ 35  ; the linux brick asks the vmx brick (/dev/vmx was written): n = 1 switch the
-                ; CPU's VT-x on, run a small guest once in memory of its own, and say how it went
+                ; CPU's VT-x on, run a small guest once in memory of its own, and say how it went.
+                ; n = 2 (/dev/kvm's KVM_RUN): run the vCPU at a (KV_ below) until it stops
+GUESTED equ 36  ; the vmx brick's answer to GUEST n = 2: the vCPU at a stopped, n = a KX_
 GP_CTXS equ 128 ; the contexts programs' batches run in: one for each queue a program makes
 LINK    equ 30  ; between the linux brick, which has the sockets, and the tcpip brick, which has
                 ; the connections: n = one of the LK_ below, a = which socket, or an address
@@ -199,6 +201,24 @@ DG_PORT  equ 8
 DG_N     equ 12
 DG_DATA  equ 16
 DG_SIZE  equ 2048
+
+; A vCPU of /dev/kvm, as the linux and vmx bricks share it (GUEST n = 2, GUESTED).
+KV_REGS  equ 0                  ; struct kvm_regs: rax rbx rcx rdx rsi rdi rsp rbp r8 to r15,
+                                ; rip, rflags
+KV_SREGS equ 144                ; struct kvm_sregs: cs ds es fs gs ss tr ldt (24 bytes each),
+                                ; gdt idt (16 each), cr0 cr2 cr3 cr4 cr8 efer apic_base, a bitmap
+KV_RUN   equ 456                ; dq: the kvm_run page the program maps, as the bricks reach it
+KV_EPTP  equ 464                ; dq: the guest's page tables (EPT): where they are, | 0x1E
+KV_GPA   equ 472                ; dq: the guest address with no memory yet (KX_EPT)
+KV_IN    equ 480                ; dd: an IN the program answers in kvm_run: its size, 0 for none
+KV_STATE equ 484                ; dd: 0 still, 1 GUEST sent, 2 stopped, 3 wants memory at KV_GPA
+KV_FLUSH equ 488                ; db: 1 when pages left the tables: the CPU forgets what it kept
+KV_FPU   equ 512                ; the guest's x87, SSE and AVX registers, as XSAVE keeps them
+                                ; (64-byte aligned): a new vCPU's has FCW 0x37F, MXCSR 0x1F80
+KV_SIZE  equ 1536               ; the block's start is 64-byte aligned
+KX_DONE  equ 0                  ; it stopped as kvm_run says: the program hears it
+KX_INTR  equ 1                  ; an interrupt for this machine came: run it again
+KX_EPT   equ 2                  ; it touched guest memory with no page yet, at KV_GPA
 
 ; A brick's manifest says which message types it hears and sends, and which interrupt
 ; lines it may open, a bit for each: bit(KEY) | bit(TEXT). The base hands a brick only

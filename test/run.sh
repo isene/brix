@@ -5,7 +5,7 @@ set -u
 cd "$(dirname "$0")/.."
 V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # Brix OS's version, as uname -r says it
 nasm -f bin brix.asm -o brix.efi || exit 1
-make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/inot build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/still build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/fifo build/clock build/aplay build/greet-session build/greet-auth || exit 1
+make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/inot build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/still build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/fifo build/clock build/kvm build/aplay build/greet-session build/greet-auth || exit 1
 OVMF=/usr/share/OVMF
 T=$(mktemp -d /tmp/slopos-test.XXXX)
 # The large disks lie in $D. A file on Brix OS has no holes, so there test/holes.py serves them
@@ -1173,6 +1173,14 @@ VX="vmx: this CPU has no VT-x"
 has "$VX" && type_line "echo VX\"\"ALIVE" && seen "VXALIVE" \
     && ok "a write to /dev/vmx runs a guest in memory of its own on a CPU with VT-x, and stops its read outside" \
     || bad "a write to /dev/vmx runs a guest in memory of its own on a CPU with VT-x, and stops its read outside"
+# /dev/kvm: a program runs a 16-bit guest that writes "4" and the byte the program
+# answers to its IN, and stops; a CPU made in software has no VT-x, so no /dev/kvm
+type_line "kvm"
+KV="kvm: no VT-x"
+{ [ -w /dev/kvm ] && [ -z "${ACCEL:-}" ]; } && KV="kvm right: 4K"
+has "$KV" \
+    && ok "a program runs a guest through /dev/kvm: its ports, its HLT, its memory and its registers" \
+    || bad "a program runs a guest through /dev/kvm: its ports, its HLT, its memory and its registers"
 # a program's own batch: objects, an address space, a queue and a sync object through
 # the calls Mesa makes. With no chip the gpu brick reads the batch itself, through the
 # page tables the linux brick built. 40 runs: what a program made goes back at its end

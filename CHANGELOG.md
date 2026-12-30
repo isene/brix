@@ -6,6 +6,13 @@
   over about 100 files said "Argument list too long". Linux allows 2 MiB.
 - New: `tools/tagdir FOLDER IMAGE` copies a folder into a new tagged image (TFS). Each
   file's tag is the name of its folder. `tagdemo IMAGE` on Brix OS opens it in pointer.
+- New: `/dev/kvm`, the calls a Linux program makes to run a guest machine. One VM with
+  one vCPU, for the program that made it. The vmx brick runs the guest with VT-x until
+  it uses a port, stops (HLT), or touches memory with no page yet. That memory comes
+  from the program's own room, as KVM gives it. A guest's CPUID is answered without
+  VT-x in it. On a CPU with no VT-x, open says ENODEV. Not yet: MMIO, MSRs, an
+  interrupt controller. The test `kvm` runs a 16-bit guest that writes "4" and the byte
+  the program answers to its IN.
 
 ## 0.0.379
 
