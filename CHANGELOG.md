@@ -13,6 +13,12 @@
   VT-x in it. On a CPU with no VT-x, open says ENODEV. Not yet: MMIO, MSRs, an
   interrupt controller. The test `kvm` runs a 16-bit guest that writes "4" and the byte
   the program answers to its IN.
+- Room for 2048 pieces of shared memory and 2048 objects for the graphics chip, all
+  programs together; it was 512 of each. Every buffer Mesa makes takes one of both, so
+  gaze with a few tabs, frame and Mesa took them all, and the page of minecraft.net
+  broke: Mesa got no buffer and read through an empty pointer. The log now says when
+  either is full, and names a GPU call that fails the same way again only once. The
+  test `memfds` keeps 600 memfds at once.
 
 ## 0.0.379
 

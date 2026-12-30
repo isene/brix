@@ -38,7 +38,8 @@ SECF_SIZE equ 16 + LX_SECN * 8  ; a filter: dd its users, dd its length, dq the 
 LX_LSN   equ 8                  ; sockets listening on a name
 LX_DUMBS equ 6                  ; pictures: the greeter keeps 2 while frame draws in 2 or 3
 LX_PASS  equ 64                 ; fds on their way through sockets
-LX_MEMS  equ 512                ; pieces of shared memory (memfd_create)
+LX_MEMS  equ 2048               ; pieces of shared memory (memfd_create), and each object
+                                ; for the chip has one: gaze's tabs and frame filled 512
 LX_DGS   equ 32                 ; datagrams on their way to the tcpip brick, a power of 2
 MO_N     equ 32                 ; 2 MiB pieces in each, so 64 MiB at most
 LX_KEEP  equ 16                 ; 2 MiB pieces a file may not take: room for programs to start
@@ -2847,7 +2848,7 @@ lx_caught:
 
 ; lx_full: ecx = a table that is full: 0 the slots for programs and threads (clone and
 ; fork get EAGAIN), 1 the open files in all (ENFILE), 2 one program's fds (EMFILE), 3
-; the pipes and sockets. Say so once a boot for each, in the name of the program that
+; the pipes and sockets, 4 the pieces of shared memory, 5 the chip's objects. Say so once a boot for each, in the name of the program that
 ; asked. Keeps every register.
 lx_full:
         push rax
@@ -2882,8 +2883,8 @@ lx_full:
         pop rcx
 .r:     pop rax
         ret
-lx_fullts: dq lx_fullt, lx_fullf, lx_fulld, lx_fullc
-lx_fulln:  dd LX_PROCS, LX_FILES, LX_FDS, LX_BIGC
+lx_fullts: dq lx_fullt, lx_fullf, lx_fulld, lx_fullc, lx_fullm, lx_fullg
+lx_fulln:  dd LX_PROCS, LX_FILES, LX_FDS, LX_BIGC, LX_MEMS, LX_GOBJ
 
 ; lx_note: say "linux: NAME TEXT N" (rdi = the program, rsi = the text, 0-ended,
 ; edx = N, or -1 for none).
@@ -11466,6 +11467,8 @@ lx_memfd:                       ; memfd_create(name, flags): memory to share
         add rax, MO_LEN
         dec ecx
         jnz .f
+        mov ecx, 4
+        call lx_full
         jmp lx_enfile
 .got:   mov dword [rax + MO_REFS], 1
         mov qword [rax + MO_SIZE], 0
@@ -11628,13 +11631,15 @@ lx_shfind:
         push rdx
         and rax, -0x200000
         lea rdx, [lx_mems]
-.o:     xor ecx, ecx
+.o:     cmp dword [rdx + MO_REFS], 0    ; a free entry has no pieces (mo_unref)
+        je .nx
+        xor ecx, ecx
 .p:     cmp [rdx + MO_PC + rcx * 8], rax
         je .got
         inc ecx
         cmp ecx, MO_N
         jb .p
-        add rdx, MO_LEN
+.nx:    add rdx, MO_LEN
         lea rcx, [lx_mems + LX_MEMS * MO_LEN]
         cmp rdx, rcx
         jb .o
@@ -21137,6 +21142,12 @@ lx_drm: lea r11, [lx_drmcalls]
         je .fine
         cmp sil, 0x40           ; DEVICE_QUERY
         je .fine
+        cmp esi, [lx_drmlc]     ; the same call failing the same way again: named once
+        jne .new
+        cmp eax, [lx_drmle]
+        je .fine
+.new:   mov [lx_drmlc], esi
+        mov [lx_drmle], eax
         cmp byte [lx_drmn], 16
         jae .fine
         inc byte [lx_drmn]
@@ -21237,7 +21248,7 @@ lx_drmcalls:
 ; here, and at the program's end everything goes back, after its last batch has ended.
 ; Limits for now: an object is never freed before its program ends; an address space
 ; has 511 tables (about 1 GiB named); the end of a batch is seen within 10 ms.
-LX_GOBJ  equ 512                ; objects
+LX_GOBJ  equ 2048               ; objects
 LX_GVMS  equ 32                 ; address spaces
 LX_GSYN  equ 256                ; sync objects
 G_A      equ 0                  ; dq, 0 if free. Object: its MO_ entry. Space: its 2 MiB of
@@ -21305,6 +21316,8 @@ lx_gcreate:                     ; GEM_CREATE: size in; handle out
         add r8, MO_LEN
         dec ecx
         jnz .m
+        mov ecx, 4
+        call lx_full
 .full:  mov rax, -12
         ret
 .mo:    lea rdi, [lx_gobj]
@@ -21313,7 +21326,11 @@ lx_gcreate:                     ; GEM_CREATE: size in; handle out
         call lx_gnew
         pop rcx
         test eax, eax
-        jz .full
+        jnz .made
+        mov ecx, 5
+        call lx_full
+        jmp .full
+.made:
         mov [rdi + G_A], r8
         mov dword [r8 + MO_REFS], 1     ; the object's own hold on its memory
         mov [r8 + MO_SIZE], rcx
@@ -23443,6 +23460,8 @@ lx_dcreate:                     ; CREATE_DUMB: height, width, bpp in; handle, pi
         add r8, MO_LEN
         dec r9d
         jnz .m
+        mov ecx, 4
+        call lx_full
         jmp .nomem
 .mo:    push rdx
         push rcx
@@ -23717,6 +23736,8 @@ lx_fullt:       db " found every slot for programs and threads taken, all ", 0
 lx_fullf:       db " found every open file taken, all ", 0
 lx_fulld:       db " has all the open files one program may have, ", 0
 lx_fullc:       db " found every pipe and socket taken, all ", 0
+lx_fullm:       db " found every piece of shared memory taken, all ", 0
+lx_fullg:       db " found every object for the graphics chip taken, all ", 0
 lx_ended:       db " has ended]", 10, 0
 lx_cpr:         db 27, "[1;1R"
 lx_cpr_len      equ $ - lx_cpr
@@ -23991,6 +24012,7 @@ lx_uname_f:
         LXF EXE, "/bin/fifo", "build/fifo"      ; a test of named pipes
         LXF EXE, "/bin/clock", "build/clock"      ; a test of the time a program reads
         LXF EXE, "/bin/kvm", "build/kvm"          ; a test of /dev/kvm
+        LXF EXE, "/bin/memfds", "build/memfds"    ; a test of 600 memfds at once
 %endif
 %ifdef DESK
 lx_greet_f: LXF EXE, "/bin/brix-greet", "build/brix-greet"
@@ -24286,6 +24308,9 @@ lx_dparts:      resq 8          ; the table of partitions being looked through
 lx_dpart:       resd 1          ; the next one in it
 lx_ddrive:      resd 1          ; the disk in use, 0 for none
 lx_drmn:        resb 1          ; the failed DRM calls named in the log so far
+alignb 4
+lx_drmlc:       resd 1          ; the last one named: its call
+lx_drmle:       resd 1          ; and its result
 lx_dlost:       resd 1          ; the disk in use when its brick broke and was started again
 lx_dlist:       resb 1          ; 1 at start, until all the disks have said so
 lx_fbusy:       resb 1          ; 1 while a save runs
