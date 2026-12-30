@@ -219,10 +219,6 @@ chain(d : Disk, files : Files, clock : Clock, first : Int) : List[Int] !IO {
   out
 }
 
-cluster(d : Disk, files : Files, clock : Clock, c : Int) : Bytes !IO {
-  raw(files, clock, d.path, d.start + d.data + (c - 2) * d.cbytes, d.cbytes)
-}
-
 // trimEnd is text without the spaces at its end.
 trimEnd(s : Str) : Str {
   n = s.length
@@ -376,18 +372,24 @@ find(d : Disk, files : Files, clock : Clock, path : Str) : Entry !IO {
   at
 }
 
-// copy adds the bytes of a file to the end of the file to.
+// copy adds the bytes of a file to the end of the file to. Clusters that lie side by side
+// are read together, up to 64 KiB: a stick takes about as long for one as for all of them.
 copy(d : Disk, files : Files, clock : Clock, e : Entry, to : Str) !IO {
   left = e.size
-  for c in chain(d, files, clock, e.first) {
-    if left > 0 {
-      b = cluster(d, files, clock, c)
-      if left < b.length {
-        b = b.slice(0, left)
-      }
-      files.appendBytes(to, b)
-      left = left - b.length
+  all = chain(d, files, clock, e.first)
+  i = 0
+  while i < all.length && left > 0 {
+    n = 1
+    while i + n < all.length && (n + 1) * d.cbytes <= 65536 && n * d.cbytes < left && all.at(i + n) == all.at(i) + n {
+      n = n + 1
     }
+    b = raw(files, clock, d.path, d.start + d.data + (all.at(i) - 2) * d.cbytes, n * d.cbytes)
+    if left < b.length {
+      b = b.slice(0, left)
+    }
+    files.appendBytes(to, b)
+    left = left - b.length
+    i = i + n
   }
   if left != 0 {
     fail("fat: " + e.name + ": the file is cut short on the disk")

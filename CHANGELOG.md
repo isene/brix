@@ -1,8 +1,8 @@
 # Changelog
 
-## After 0.0.378, not released yet
+## 0.0.379
 
-Made and tested on Brix OS itself, on the Dell.
+Made and tested on Brix OS itself, on the Dell, but for the three tool cures at the end.
 
 - A disk with files that grew had less room than `df` said. A growing file gets up to twice
   its size as room, and kept it for good. When a new file finds no place, each file with
@@ -36,6 +36,9 @@ Made and tested on Brix OS itself, on the Dell.
   fleet had gathered 19 such dead entries in half an hour.
 - The suite allows for a CPU made in software, which is slow and loses timer ticks: longer
   waits for the mmap test, wider limits for the clocks, and one check less.
+- `cp` keeps a file's rights, so a copied program can still be run.
+- `touch` sets the time of a file that is there. It did nothing to such a file before.
+- `fat` reads clusters that lie side by side in one go, up to 64 KiB at a time.
 
 ## 0.0.378
 

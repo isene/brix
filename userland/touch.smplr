@@ -1,11 +1,9 @@
-// touch: make each file named that is not there yet, empty.
+// touch: set each file's time to now, and make it, empty, when it is not there yet.
 reads args
 writes args
 
 main(sys) {
   for f in sys.args {
-    if !sys.files.exists(f) {
-      sys.files.write(f, "")
-    }
+    sys.files.touch(f)
   }
 }

@@ -824,6 +824,9 @@ seen "RMf0" && seen_re "LL-.* 2 .* f" && seen "MVoe/f" && seen "RF0" \
     || bad "cp -r copies a folder, rm -r deletes one, ls -l shows a file's size, mv moves into a folder"
 type_line "dash -c 'mkdir -p /tmp/up/in; cd /tmp/up/in; echo above > ../a; cp ../a here; mv ../a ../b; echo UP\$(cat here)\$(cat ../b)\$(ls ../a 2>/dev/null | wc -l)'"
 seen "UPaboveabove0" && ok "cp and mv take a path with .. in it" || bad "cp and mv take a path with .. in it"
+type_line "dash -c 'cd /tmp; echo x > tx; chmod 755 tx; cp tx ty; test -x ty && echo CX\"\"OK; sleep 1; touch tx tz; test tx -nt ty && test -f tz && echo TN\"\"OK'"
+seen "CXOK" && seen "TNOK" && ok "cp keeps a program's right to run, touch moves an old file's time and makes a new file" \
+    || bad "cp keeps a program's right to run, touch moves an old file's time and makes a new file"
 type_line "dash -c 'printf \"b 2\\na 10\\nc 1\\n\" | sort -k2n | sed -n 1p | sed s/^/SK/; printf \"x\\nx\\ny\\n\" | uniq -d | sed s/^/UQ/; echo GW\$(printf \"cat\\ncatalog\\n\" | grep -cw cat) HC\$(echo hello | head -c 3) DT\$(date -d @0 +%Y) SQ\$(seq -s , 3) TR\$(echo aabbcc | tr -s ab) TL\$(seq 3 | tail -n +2)'"
 seen "SKc 1" && seen "UQx" && seen "GW1 HChel DT1970 SQ1,2,3 TRabcc TL2 3" \
     && ok "sort -k, uniq -d, grep -w, head -c, date +FORMAT, seq -s, tr -s and tail -n +N" \

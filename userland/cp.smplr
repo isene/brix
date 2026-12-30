@@ -1,4 +1,4 @@
-// cp: copy a file, byte for byte. cp a b dir copies into dir; -r copies a folder and
+// cp: copy a file, byte for byte, with its rights (a program stays a program). cp a b dir copies into dir; -r copies a folder and
 // all in it (-a and -R do too).
 reads "/", "./", "../"
 writes "/", "./", "../"
@@ -27,6 +27,7 @@ example last("f") == "f"
 
 one(files : Files, from : Str, to : Str) !IO {
   files.writeBytes(to, files.readBytes(from))
+  files.copyRights(from, to)
 }
 
 // tree copies the folder from and all in it to a new folder to.
