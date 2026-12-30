@@ -56,7 +56,8 @@ DK_SECTORS2 equ (LX_RAM >> 8) + 4096    ; room for the head and two copies: save
   %error "the files reach into the next image's room"
 %endif
 LX_KB    equ 4096               ; typed keys the console keeps, as Linux's does
-LX_ARGS  equ 8192               ; room for the words and settings execve passes on
+LX_ARGS  equ 131072             ; room for the words and settings execve passes on: 128 KiB,
+                                ; so `grep x dir/*` works; the 2 MiB stack keeps room to spare
 DIR      equ 0x41ED             ; file modes: a folder, a program, a text, a device
 EXE      equ 0x81ED
 TXT      equ 0x81A4

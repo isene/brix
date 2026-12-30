@@ -1,5 +1,12 @@
 # Changelog
 
+## After 0.0.379, not released yet
+
+- A program can get 128 KiB of words and settings; it was 8 KiB, so `grep word dir/*`
+  over about 100 files said "Argument list too long". Linux allows 2 MiB.
+- New: `tools/tagdir FOLDER IMAGE` copies a folder into a new tagged image (TFS). Each
+  file's tag is the name of its folder. `tagdemo IMAGE` on Brix OS opens it in pointer.
+
 ## 0.0.379
 
 Made and tested on Brix OS itself, on the Dell, but for the three tool cures at the end.

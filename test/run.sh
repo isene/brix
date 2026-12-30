@@ -789,6 +789,10 @@ type_line "dash -c 'nohup dash -c \"kill -HUP \\\$\\\$; echo SURV\" | sed s/^/NH
 seen "NHSURV" && seen "NICE" && seen "SESSION" \
     && ok "a command under nohup lives through SIGHUP, and nice and setsid run a command" \
     || bad "a command under nohup lives through SIGHUP, and nice and setsid run a command"
+type_line "dash -c 'a=\$(printf %0100000d 0); /bin/echo \$a | wc -c | sed s/^/ARG/'"
+seen "ARG100001" \
+    && ok "a program gets 100 KB of words; it got at most 8 KiB" \
+    || bad "a program gets 100 KB of words; it got at most 8 KiB"
 type_line "dash -c 'cd /tmp; seq 1 5 > sp; split -l 2 sp sq; echo SP\$(cat sqab sqac); truncate -s 3K tr1; echo TS\$(stat -c %s tr1) ST\$(stat -c %F /tmp); echo SH\$(shuf -i 1-5 | sort -n); echo WC\$(seq 1 7 | wc -l)'"
 seen "SP3 4 5" && seen "TS3072 STdirectory" && seen "SH1 2 3 4 5" && seen "WC7" \
     && ok "split cuts a file in pieces, truncate sets a size, stat reads it, shuf mixes numbers, wc -l counts lines" \
