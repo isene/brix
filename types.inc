@@ -1,4 +1,4 @@
-%define VERSION "0.0.380"      ; Brix OS's version: the shell says it, and uname -v
+%define VERSION "0.0.381"      ; Brix OS's version: the shell says it, and uname -v
 
 ; The message types. Each brick hears the types its manifest names (at the end of this file).
 ; A message is 32 bytes: dd type, dd n, then three data words a, b, c.
@@ -213,12 +213,142 @@ KV_GPA   equ 472                ; dq: the guest address with no memory yet (KX_E
 KV_IN    equ 480                ; dd: an IN the program answers in kvm_run: its size, 0 for none
 KV_STATE equ 484                ; dd: 0 still, 1 GUEST sent, 2 stopped, 3 wants memory at KV_GPA
 KV_FLUSH equ 488                ; dd: goes up when pages left the tables: the CPU then forgets what it kept
+KV_APIC  equ 492                ; dd: 1: the CPU's own interrupt chip (the local APIC) is kept here
+KV_APACC equ 496                ; dq: the page that stands for that chip's place in the guest's memory
 KV_FPU   equ 512                ; the guest's x87, SSE and AVX registers, as XSAVE keeps them
                                 ; (64-byte aligned): a new vCPU's has FCW 0x37F, MXCSR 0x1F80
-KV_SIZE  equ 1536               ; the block's start is 64-byte aligned
+KV_XCR0  equ 1536               ; dq: which registers its XSAVE keeps (XCR0)
+KV_MSRS  equ 1544               ; KV_NMSR dq: its registers of KV_MSRLIST's numbers, in that order
+KV_NMSR  equ 10
+KV_MSRT  equ 1624               ; KV_MSRTN times (dd number, dd 1 if in use, dq value): the other
+KV_MSRTN equ 48                 ; registers it has written
+KV_INTR  equ 2392               ; dd: 0x100 | an interrupt that waits to go in, or 0
+KV_NMI   equ 2396               ; dd: 1 an NMI waits to go in
+KV_MP    equ 2400               ; dd: what KVM_SET_MP_STATE gave
+KV_REINJ equ 2404               ; 3 dd: an event the guest was taking when it stopped, as VT-x
+                                ; names it (bit 31 set: there is one), its error code, its length
+KV_ISTATE equ 2416              ; dd: what holds interrupts back just now (after STI, MOV SS)
+KV_ILEN  equ 2420               ; dd: the length of the instruction that stopped it
+KV_QUAL  equ 2424               ; dq: VT-x's own detail on why it stopped
+KV_GLA   equ 2432               ; dq: the address a string port instruction reads or writes
+KV_INFO  equ 2440               ; dd: VT-x's word on that instruction
+KV_WHY   equ 2444               ; dd: the CPU's number for why it stopped (30 a port, 44 the APIC, 48 memory)
+KV_DR    equ 2448               ; 6 dq: DR0 to DR3, DR6, DR7 as the program set them
+KV_PDPTE equ 2496               ; 4 dq: the top of a 32-bit guest's PAE page tables
+KV_BACK  equ 2528               ; up to here the vmx brick's copy comes back at GUESTED
+KV_NCPUID equ 2528              ; dd: entries at KV_CPUID
+KV_CPUID equ 2536               ; 100 times struct kvm_cpuid_entry2: what CPUID says in the guest
+KV_LAPIC equ 6592               ; 1024 bytes: the local APIC's registers, as KVM_GET_LAPIC gives them
+KV_SIZE  equ 7616               ; the block's start is 64-byte aligned
 KX_DONE  equ 0                  ; it stopped as kvm_run says: the program hears it
 KX_INTR  equ 1                  ; an interrupt for this machine came: run it again
 KX_EPT   equ 2                  ; it touched guest memory with no page yet, at KV_GPA
+KX_APICW equ 4                  ; it wrote a register of the local APIC (KV_QUAL): the linux brick's to do
+KX_HLT   equ 5                  ; it waits for an interrupt (HLT), with the local APIC kept here
+KX_EMUL  equ 3                  ; an instruction the linux brick does for it: a string port, device memory
+
+; KV_MSRCODE prefix: the routines both bricks use on a vCPU block's registers (MSRs).
+;   prefix_msrfind: ecx = number, rbx = the block, edx = 1 to make room for a new one.
+;       rax = where its value is, or 0. Changes r8 r9.
+;   prefix_msrget: ecx, rbx. rax = its value. Changes rdx r8 r9.
+;   prefix_msrset: ecx, rax = the value, rbx. Changes rdx r8 r9 r10.
+%macro KV_MSRCODE 1
+%1_msrfind:
+        lea r8, [%1_msrlist]
+        xor eax, eax
+.f:     cmp ecx, [r8 + rax * 4]
+        je .fix
+        inc eax
+        cmp eax, KV_NMSR
+        jb .f
+        lea rax, [rbx + KV_MSRT]
+        mov r9d, KV_MSRTN
+        xor r8d, r8d            ; the first free one
+.t:     cmp dword [rax + 4], 0
+        je .free
+        cmp ecx, [rax]
+        je .hit
+        jmp .nx
+.free:  test r8, r8
+        jnz .nx
+        mov r8, rax
+.nx:    add rax, 16
+        dec r9d
+        jnz .t
+        xor eax, eax
+        test edx, edx
+        jz .r
+        test r8, r8
+        jz .r
+        mov [r8], ecx
+        mov dword [r8 + 4], 1
+        lea rax, [r8 + 8]
+.r:     ret
+.hit:   add rax, 8
+        ret
+.fix:   lea rax, [rbx + KV_MSRS + rax * 8]
+        ret
+%1_msrlist:                     ; SYSENTER's three, STAR, LSTAR, CSTAR, SFMASK, the kernel's
+        dd 0x174, 0x175, 0x176, 0xC0000081, 0xC0000082, 0xC0000083, 0xC0000084     ; GS, PAT, TSC
+        dd 0xC0000102, 0x277, 0x10
+%1_msrget:
+        mov rax, [rbx + KV_SREGS + 264]
+        cmp ecx, 0xC0000080     ; EFER
+        je .r
+        mov rax, [rbx + KV_SREGS + 72]
+        cmp ecx, 0xC0000100     ; where FS points
+        je .r
+        mov rax, [rbx + KV_SREGS + 96]
+        cmp ecx, 0xC0000101     ; and GS
+        je .r
+        mov rax, [rbx + KV_SREGS + 272]
+        cmp ecx, 0x1B           ; the APIC's base
+        je .r
+        xor edx, edx
+        call %1_msrfind
+        test rax, rax
+        jz .dflt
+        mov rax, [rax]
+.r:     ret
+.dflt:  mov eax, 0x508          ; MTRRs: 8, the fixed ones, write combining
+        cmp ecx, 0xFE
+        je .r
+        mov eax, 1              ; fast strings on; VT-x locked off
+        cmp ecx, 0x1A0
+        je .r
+        cmp ecx, 0x3A
+        je .r
+        shl rax, 32             ; the microcode's revision
+        cmp ecx, 0x8B
+        je .r
+        xor eax, eax
+        ret
+%1_msrset:
+        mov r10, rax
+        cmp ecx, 0xC0000080
+        jne .n1
+        and eax, 0xD01          ; SCE, LME, LMA, NXE
+        mov [rbx + KV_SREGS + 264], rax
+        ret
+.n1:    cmp ecx, 0xC0000100
+        jne .n2
+        mov [rbx + KV_SREGS + 72], rax
+        ret
+.n2:    cmp ecx, 0xC0000101
+        jne .n3
+        mov [rbx + KV_SREGS + 96], rax
+        ret
+.n3:    cmp ecx, 0x1B
+        jne .n4
+        mov [rbx + KV_SREGS + 272], rax
+        ret
+.n4:    mov edx, 1
+        call %1_msrfind
+        test rax, rax
+        jz .r
+        mov [rax], r10
+.r:     ret
+%endmacro
 
 ; A brick's manifest says which message types it hears and sends, and which interrupt
 ; lines it may open, a bit for each: bit(KEY) | bit(TEXT). The base hands a brick only

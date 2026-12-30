@@ -2194,7 +2194,7 @@ swap_in() {
     type_line "dd if=/swap/$1 of=/dev/brick bs=256K status=none; dash -c 'echo S$swapn \$?'"
     has "S$swapn 0"
 }
-SR=0x30000                              # room for two linux bricks (0x16000 each since 0.0.380) and sound-c, not three linux bricks
+SR=0x34000                              # room for two linux bricks (0x18000 each since 0.0.381) and sound-c, not three linux bricks
 nasm -f bin -dBARE -dTEST -dSWAP_ROOM=$SR -dSWAPMAP="$T/swap.map" brix.asm -o "$T/swap.efi" \
     && python3 test/swapblobs.py "$T/swap.map" "$T" $SR > "$T/places" \
     && tools/mkfiles "$T/swap.list" "$T/swapfiles.asm" && nasm -f bin "$T/swapfiles.asm" -o "$T/swapfiles" \
@@ -2253,5 +2253,16 @@ echo "mce 0 1 0xb200000000000000 0x5 0 0" >&4       # the last test: Brix OS sto
 has "Brix OS: machine check, bank 0x01, status 0xb200000000000000" \
     && ok "a machine check is caught, and Brix OS says which bank and its status" \
     || bad "a machine check is caught, and Brix OS says which bank and its status"
+# QEMU itself on /dev/kvm: Brix OS boots Brix OS as its guest (test/kvmq.sh) and the guest
+# answers a typed command. Only where this Linux has KVM and QEMU's firmware; 2 minutes.
+if [ -w /dev/kvm ] && [ -z "${ACCEL:-}" ] && [ -f $OVMF/OVMF_CODE_4M.fd ]; then
+    kill $Q 2>/dev/null; wait $Q 2>/dev/null     # never two QEMUs at once
+    test/kvmq.sh 100 'mkdir -p /var/tmp; cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/vars.fd' \
+        'sh -c "(sleep 50; echo dirname /guest-answer/x; sleep 6) | qemu-system-x86_64 -accel kvm -machine pc,kernel-irqchip=split -cpu max -m 296 -net none -display none -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=/tmp/vars.fd -drive if=virtio,format=raw,file=fat:rw:/opt/esp -serial stdio -monitor none >/tmp/q.out 2>/tmp/q.err & sleep 62; kill $!; wait; grep -v answer/x /tmp/q.out | grep -q guest-answer && echo the-guest-answered"' \
+        > "$T/kq.out" 2>&1
+    grep -qx "the-guest-answered" "$T/kq.out" \
+        && ok "QEMU boots Brix OS as a guest through /dev/kvm, and the guest runs a typed command" \
+        || { bad "QEMU boots Brix OS as a guest through /dev/kvm, and the guest runs a typed command"; tail -n 5 "$T/kq.out"; }
+fi
 [ $fails = 0 ] && echo "all passed" || { echo "$fails failed"; tail -c 800 "$T/serial"; }
 exit $fails

@@ -55,6 +55,7 @@ vx_try: push rbx
         xor r10d, r10d
         xor r11d, r11d
         xor r9d, r9d
+        xor r14d, r14d
         call vx_ctls
         jne .lack
         call vx_fixed
@@ -228,13 +229,20 @@ vx_run: push rbx
         cli
         call vx_vmon
         jc .novm
-        mov r10d, 1 << 7 | 1 << 19 | 1 << 20 | 1 << 24  ; HLT, CR8 and every port end it
+        ; HLT, MWAIT, RDPMC, CR8, every port and MONITOR end it
+        mov r10d, 1 << 7 | 1 << 10 | 1 << 11 | 1 << 19 | 1 << 20 | 1 << 24 | 1 << 29
         mov r11d, 1 << 15       ; its EFER is its own
         mov rbx, [vx_blk]
         bt dword [rbx + KV_SREGS + 264], 10
         jnc .e32
         or r11d, 1 << 9         ; EFER.LMA: it is in 64-bit mode
-.e32:   mov r9d, 1 << 20 | 1 << 21      ; keep its EFER, and take ours back
+.e32:   xor r14d, r14d
+        cmp dword [rbx + KV_APIC], 0
+        je .noap
+        and r10d, ~(1 << 19 | 1 << 20)  ; the local APIC is kept here: the CPU does its
+        or r10d, 1 << 21                ; registers, CR8 among them, from a page of ours
+        mov r14d, 0x301
+.noap:  mov r9d, 1 << 20 | 1 << 21      ; keep its EFER, and take ours back
         call vx_ctls
         jne .lack
         call vx_fixed
@@ -249,6 +257,7 @@ vx_run: push rbx
         mov [vx_flseen], eax
         call vx_inv_all
 .nofl:  call vx_gput
+        call vx_gmore
         call vx_host
         mov ecx, 0xC0000080     ; our EFER, to come back to
         rdmsr
@@ -259,13 +268,27 @@ vx_run: push rbx
         lea rbx, [.back]
         VMW 0x6C16, rbx
         VMW 0x6C14, rsp
+        mov rbx, [vx_blk]
+        call vx_apin
+        mov rbx, [vx_blk]
+        call vx_msrin
         lea rdi, [vx_hfpu]      ; our x87, SSE and AVX registers aside, the guest's in
         call vx_fps
         mov rdi, [vx_blk]
         add rdi, KV_FPU
         call vx_fpl
+        mov rbx, [vx_blk]
+        call vx_xin
         mov byte [vx_launched], 0
-.go:    cmp byte [vx_launched], 0
+        mov byte [vx_didrun], 0
+        mov rsi, [rbx + KV_RUN]
+        call vx_event
+        jnc .go
+        mov dword [rsi + 8], 7  ; KVM_EXIT_IRQ_WINDOW_OPEN: it can take one right now
+        xor r12d, r12d
+        jmp .end
+.go:    call vx_lma
+        cmp byte [vx_launched], 0
         mov rbx, [vx_blk]
         mov rax, [rbx]
         mov rcx, [rbx + 16]
@@ -317,6 +340,7 @@ vx_run: push rbx
         lgdt [vx_gdtr]          ; the CPU set both tables' lengths to 64 KiB
         lidt [vx_idtr]
         mov byte [vx_launched], 1
+        mov byte [vx_didrun], 1
         xor r12d, r12d          ; KX_DONE, unless a case below says otherwise
         mov rsi, [rbx + KV_RUN]
         mov eax, 0x4402
@@ -330,8 +354,10 @@ vx_run: push rbx
         lea rcx, [vx_exits]
         jmp [rcx + rax * 8]
 
-.cpuid: mov eax, [rbx]          ; CPUID: the CPU's own answer, less VT-x, plus "a guest"
-        mov ecx, [rbx + 16]
+.cpuid: cmp dword [rbx + KV_NCPUID], 0
+        jne .cpt
+        mov eax, [rbx]          ; CPUID with no list from the program: the CPU's own
+        mov ecx, [rbx + 16]     ; answer, less VT-x, plus "a guest"
         push rbx
         cpuid
         mov r8d, ebx
@@ -346,11 +372,204 @@ vx_run: push rbx
         mov [rbx + 24], rdx
         call vx_skip
         jmp .go
+.cpt:   mov eax, [rbx]          ; the program's list (KVM_SET_CPUID2)
+        mov ecx, [rbx + 16]
+        lea r8, [rbx + KV_CPUID]
+        mov r9d, [rbx + KV_NCPUID]
+        xor r10d, r10d
+        xor r11d, r11d
+        xor r14d, r14d
+        xor r15d, r15d
+.cf:    cmp eax, [r8]
+        jne .cn
+        test byte [r8 + 8], 1   ; does the index count for this one
+        jz .ch
+        cmp ecx, [r8 + 4]
+        je .ch
+.cn:    add r8, 40
+        dec r9d
+        jnz .cf
+        jmp .cs                 ; not in the list: all zero
+.ch:    mov r10d, [r8 + 12]
+        mov r11d, [r8 + 16]
+        mov r14d, [r8 + 20]
+        mov r15d, [r8 + 24]
+        cmp eax, 1
+        jne .cd
+        btr r14d, 27            ; OSXSAVE: as its CR4 has it now
+        mov eax, 0x6804
+        vmread rdx, rax
+        bt edx, 18
+        jnc .cs
+        bts r14d, 27
+        jmp .cs
+.cd:    cmp eax, 0xD
+        jne .cs
+        cmp ecx, 1
+        ja .cs
+        mov r11d, 576           ; XSAVE's size for what its XCR0 has on now
+        test byte [rbx + KV_XCR0], 4
+        jz .cs
+        mov r11d, 832
+.cs:    mov [rbx], r10
+        mov [rbx + 8], r11
+        mov [rbx + 16], r14
+        mov [rbx + 24], r15
+        call vx_skip
+        jmp .go
+
+.rdmsr: mov ecx, [rbx + 16]
+        call vx_rdmsr
+        mov edx, eax
+        mov [rbx], rdx
+        shr rax, 32
+        mov [rbx + 24], rax
+        call vx_skip
+        jmp .go
+.wrmsr: mov ecx, [rbx + 16]
+        mov eax, [rbx + 24]
+        shl rax, 32
+        mov edx, [rbx]
+        or rax, rdx
+        call vx_wrmsr
+        jc .gp
+        call vx_skip
+        jmp .go
+.xset:  cmp dword [rbx + 16], 0 ; XSETBV: only XCR0, only what the guest may have
+        jne .gp
+        cmp dword [rbx + 24], 0
+        jne .gp
+        mov rax, cr4
+        bt eax, 18
+        jnc .ud
+        mov eax, [rbx]
+        mov ecx, [vx_hxcr0]
+        and ecx, 7
+        not ecx
+        test eax, ecx
+        jnz .gp
+        test al, 1
+        jz .gp
+        mov ecx, eax
+        and ecx, 6
+        cmp ecx, 4
+        je .gp
+        mov [rbx + KV_XCR0], rax
+        xor ecx, ecx
+        xor edx, edx
+        xsetbv
+        call vx_skip
+        jmp .go
+.gp:    VMW 0x4016, 0x80000B0D  ; it gets a general protection fault
+        VMW 0x4018, 0
+        jmp .go
+.ud:    VMW 0x4016, 0x80000306  ; it gets "no such instruction"
+        jmp .go
+.vmc:   mov qword [rbx], -1000  ; VMCALL: KVM's "no such call"
+.skgo:  call vx_skip            ; INVD, WBINVD: nothing to do
+        jmp .go
+.win:   mov eax, 0x4002         ; it can take an interrupt now
+        vmread rdx, rax
+        btr edx, 2
+        vmwrite rax, rdx
+        mov eax, [rbx + KV_INTR]
+        test eax, eax
+        jz .wino
+        movzx eax, al
+        bts eax, 31
+        mov rdx, rax
+        mov eax, 0x4016
+        vmwrite rax, rdx
+        mov dword [rbx + KV_INTR], 0
+        jmp .go
+.wino:  mov dword [rsi + 8], 7  ; the program asked to hear of it
+        jmp .end
+
+.cr:    mov eax, 0x6400         ; MOV to or from a control register, CLTS, LMSW
+        vmread rdx, rax
+        mov ecx, edx
+        shr ecx, 8
+        and ecx, 15
+        lea r8, [vx_regi]
+        movzx ecx, byte [r8 + rcx]      ; where that register is in the block
+        mov r10d, edx
+        and r10d, 15
+        mov r11d, edx
+        shr r11d, 4
+        and r11d, 3
+        cmp r11d, 1
+        je .crf
+        ja .crm
+        mov r8, [rbx + rcx]
+        cmp r10d, 8
+        je .cr8
+        cmp r10d, 4
+        je .cr4
+        test r10d, r10d
+        jnz .other
+        mov eax, 0x6004         ; CR0: what it reads back is what it wrote; the CPU's
+        vmwrite rax, r8         ; own keeps our cache bits and the bit VT-x demands
+        mov edx, r8d
+        and edx, ~VX_CR0_OURS
+        or edx, 0x20
+        mov eax, 0x6800
+        vmwrite rax, rdx
+        mov eax, 0x2806         ; long mode is active when paging is on with LME set
+        vmread r9, rax
+        btr r9, 10
+        bt edx, 31
+        jnc .cw
+        bt r9, 8
+        jnc .cw
+        bts r9, 10
+.cw:    vmwrite rax, r9
+        jmp .crd
+.cr4:   mov eax, 0x6006
+        vmwrite rax, r8
+        mov edx, r8d
+        or edx, 0x2000
+        mov eax, 0x6804
+        vmwrite rax, rdx
+        jmp .crd
+.cr8:   and r8d, 15             ; the program keeps the APIC: it hears of the new CR8
+        mov [rbx + KV_SREGS + 256], r8
+        mov dword [rsi + 8], 11 ; KVM_EXIT_SET_TPR
+        jmp .step
+.crf:   cmp r10d, 8
+        jne .other
+        mov rax, [rbx + KV_SREGS + 256]
+        mov [rbx + rcx], rax
+        jmp .crd
+.crm:   cmp r11d, 2
+        jne .lmsw
+        mov eax, 0x6800         ; CLTS
+        vmread r9, rax
+        btr r9, 3
+        vmwrite rax, r9
+        mov eax, 0x6004
+        vmread r9, rax
+        btr r9, 3
+        vmwrite rax, r9
+        jmp .crd
+.lmsw:  shr edx, 16             ; LMSW: PE (which it can only set), MP, EM, TS
+        and edx, 15
+        mov eax, 0x6800
+        vmread r9, rax
+        and r9, ~0xE
+        or r9, rdx
+        vmwrite rax, r9
+        mov eax, 0x6004
+        vmread r9, rax
+        and r9, ~0xE
+        or r9, rdx
+        vmwrite rax, r9
+.crd:   call vx_skip
+        jmp .go
 
 .io:    mov eax, 0x6400         ; a port: which, how wide, and which way
         vmread rdx, rax
-        test edx, 0x10          ; INS or OUTS: not yet
-        jnz .other
+        test edx, 0x10          ; INS or OUTS: the linux brick does it, as it reaches
+        jnz .emul               ; the guest's memory
         mov dword [rsi + 8], 2  ; KVM_EXIT_IO
         mov ecx, edx
         and ecx, 7
@@ -370,13 +589,47 @@ vx_run: push rbx
 .in:    mov byte [rsi + 32], 0  ; in: the program's answer goes into rax at the next run
         mov [rbx + KV_IN], ecx
         jmp .step
-.hlt:   mov dword [rsi + 8], 5  ; KVM_EXIT_HLT
+.hlt:   cmp dword [rbx + KV_APIC], 0
+        je .hltp
+        call vx_skip            ; the local APIC is kept here: the linux brick lets
+        mov r12d, KX_HLT        ; its thread sleep until an interrupt waits
+        jmp .end
+.apacc: mov eax, 0x6400         ; a register of the local APIC the CPU does not do
+        vmread rdx, rax         ; itself: the linux brick does the instruction
+        and edx, 0xFFF
+        or edx, 0xFEE00000
+        mov [rbx + KV_GPA], rdx
+        jmp .emul
+.eoi:   mov eax, 0x6400         ; it ended an interrupt the program's chip wants to
+        vmread rdx, rax         ; hear the end of: KVM_EXIT_IOAPIC_EOI
+        mov dword [rsi + 8], 26
+        mov [rsi + 32], dl
+        jmp .end
+.apw:   mov r12d, KX_APICW      ; it wrote a register of the local APIC
+        jmp .why
+.hltp:  mov dword [rsi + 8], 5  ; KVM_EXIT_HLT
 .step:  call vx_skip
         jmp .end
 .ept:   mov eax, 0x2400         ; guest memory with no page yet: the linux brick finds it
         vmread rdx, rax
         mov [rbx + KV_GPA], rdx
         mov r12d, KX_EPT
+        jmp .why
+.emul:  mov r12d, KX_EMUL
+.why:   movzx eax, r13w
+        mov [rbx + KV_WHY], eax
+        mov eax, 0x6400         ; what the linux brick needs to know of it
+        vmread rdx, rax
+        mov [rbx + KV_QUAL], rdx
+        mov eax, 0x640A
+        vmread rdx, rax
+        mov [rbx + KV_GLA], rdx
+        mov eax, 0x440E
+        vmread rdx, rax
+        mov [rbx + KV_INFO], edx
+        mov eax, 0x440C
+        vmread rdx, rax
+        mov [rbx + KV_ILEN], edx
         jmp .end
 .intr:  mov r12d, KX_INTR       ; an interrupt for us, or an NMI: run it again after
         jmp .end
@@ -390,13 +643,18 @@ vx_run: push rbx
         movzx eax, r13w
         mov [rsi + 32], rax
 
-.end:   mov rdi, [vx_blk]       ; the guest's registers back in the block, ours back in
+.end:   mov rbx, [vx_blk]
+        call vx_xout
+        mov rdi, [vx_blk]       ; the guest's registers back in the block, ours back in
         add rdi, KV_FPU
         call vx_fps
         lea rdi, [vx_hfpu]
         call vx_fpl
         mov rbx, [vx_blk]
         call vx_gget
+        call vx_gless
+        call vx_apout
+        call vx_msrout
         call vx_leave
         popfq
         jmp .send
@@ -422,27 +680,474 @@ vx_run: push rbx
         ret
 
 ; Where vx_run goes for each reason the CPU gives for a guest's end, below VX_EXITS.
-vx_exits:
-%assign r 0
-%rep 49
-  %if r < 2
-        dq vx_run.intr          ; 0 an NMI, 1 an interrupt
-  %elif r == 2
-        dq vx_run.shut
-  %elif r == 10
-        dq vx_run.cpuid
-  %elif r == 12
-        dq vx_run.hlt
-  %elif r == 30
-        dq vx_run.io
-  %elif r == 48
-        dq vx_run.ept
-  %else
+%macro VXE 2
+  %rep %1 - vxe_at
         dq vx_run.other
-  %endif
-%assign r r + 1
-%endrep
+  %endrep
+        dq vx_run.%2
+  %assign vxe_at %1 + 1
+%endmacro
+%assign vxe_at 0
+vx_exits:
+        VXE 0, intr             ; an NMI
+        VXE 1, intr             ; an interrupt
+        VXE 2, shut
+        VXE 7, win
+        VXE 10, cpuid
+        VXE 12, hlt
+        VXE 13, skgo            ; INVD
+        VXE 15, gp              ; RDPMC
+        VXE 18, vmc
+        VXE 19, ud              ; VT-x's own instructions: a guest has no VT-x
+        VXE 20, ud
+        VXE 21, ud
+        VXE 22, ud
+        VXE 23, ud
+        VXE 24, ud
+        VXE 25, ud
+        VXE 26, ud
+        VXE 27, ud
+        VXE 28, cr
+        VXE 30, io
+        VXE 31, rdmsr
+        VXE 32, wrmsr
+        VXE 36, ud              ; MWAIT
+        VXE 39, ud              ; MONITOR
+        VXE 44, apacc
+        VXE 45, eoi
+        VXE 48, ept
+        VXE 50, ud
+        VXE 53, ud
+        VXE 54, skgo            ; WBINVD
+        VXE 55, xset
+        VXE 56, apw
 VX_EXITS equ ($ - vx_exits) / 8
+
+; kvm_regs keeps rax rbx rcx rdx rsi rdi rsp rbp; the CPU counts rax rcx rdx rbx rsp rbp
+; rsi rdi. Each register's place in the block, by the CPU's number:
+vx_regi: db 0, 16, 24, 8, 48, 56, 32, 40, 64, 72, 80, 88, 96, 104, 112, 120
+
+KV_MSRCODE vx
+
+; The registers SYSCALL and SWAPGS use from the CPU itself: the guest's are in them while
+; it runs. Their places in KV_MSRS are 3 to 7.
+vx_smsr: dd 0xC0000081, 0xC0000082, 0xC0000083, 0xC0000084, 0xC0000102
+
+; vx_canon: CF = 1 if rax is no address the CPU takes (bits 63 to 47 not all the same).
+; Changes rdx.
+vx_canon:
+        mov rdx, rax
+        sar rdx, 47
+        inc rdx
+        cmp rdx, 1
+        ja .no
+        clc
+        ret
+.no:    stc
+        ret
+
+; vx_msrin: ours of those five aside, the guest's in (rbx = the block). A value the CPU
+; would fault on, here in ring 0, goes in as 0. Changes rax rcx rdx r8.
+vx_msrin:
+        xor r8d, r8d
+.l:     mov ecx, [vx_smsr + r8 * 4]
+        rdmsr
+        shl rdx, 32
+        or rax, rdx
+        mov [vx_hmsr + r8 * 8], rax
+        mov rax, [rbx + KV_MSRS + 24 + r8 * 8]
+        call vx_msrok
+        mov rdx, rax
+        shr rdx, 32
+        wrmsr
+        inc r8d
+        cmp r8d, 5
+        jb .l
+        ret
+
+; vx_msrok: rax = a value for register r8d of vx_smsr, made one the CPU takes.
+vx_msrok:
+        test r8d, r8d           ; STAR: any
+        jz .r
+        cmp r8d, 3              ; SFMASK: 32 bits
+        jne .a
+        mov eax, eax
+        ret
+.a:     push rdx
+        call vx_canon
+        pop rdx
+        jnc .r
+        xor eax, eax
+.r:     ret
+
+; vx_msrout: the guest's kernel GS back in the block (SWAPGS changes it), ours back in.
+vx_msrout:
+        cmp byte [vx_didrun], 0
+        je .h
+        mov ecx, 0xC0000102
+        rdmsr
+        shl rdx, 32
+        or rax, rdx
+        mov [rbx + KV_MSRS + 56], rax
+.h:     xor r8d, r8d
+.l:     mov ecx, [vx_smsr + r8 * 4]
+        mov eax, [vx_hmsr + r8 * 8]
+        mov edx, [vx_hmsr + r8 * 8 + 4]
+        wrmsr
+        inc r8d
+        cmp r8d, 5
+        jb .l
+        ret
+
+; vx_xin: with XSAVE on, our XCR0 aside and the guest's in; vx_xout: ours back.
+vx_xin: mov rax, cr4
+        bt eax, 18
+        jnc .r
+        xor ecx, ecx
+        xgetbv
+        mov [vx_hxcr0], eax
+        mov [vx_hxcr0 + 4], edx
+        and eax, 7
+        and eax, [rbx + KV_XCR0]
+        or eax, 1
+        mov ecx, eax
+        and ecx, 6
+        cmp ecx, 4              ; AVX without SSE: the CPU would fault
+        jne .w
+        mov eax, 1
+.w:     xor ecx, ecx
+        xor edx, edx
+        xsetbv
+.r:     ret
+vx_xout:
+        mov rax, cr4
+        bt eax, 18
+        jnc .r
+        xor ecx, ecx
+        mov eax, [vx_hxcr0]
+        mov edx, [vx_hxcr0 + 4]
+        xsetbv
+.r:     ret
+
+; vx_rdmsr: ecx = a register the guest reads (RDMSR), rbx = the block. rax = its value.
+vx_rdmsr:
+        cmp ecx, 0x10           ; the clock: the CPU's own
+        jne .n1
+        rdtsc
+        shl rdx, 32
+        or rax, rdx
+        ret
+.n1:    mov eax, 0x2806
+        cmp ecx, 0xC0000080
+        je .vm
+        mov eax, 0x680E
+        cmp ecx, 0xC0000100
+        je .vm
+        mov eax, 0x6810
+        cmp ecx, 0xC0000101
+        je .vm
+        cmp ecx, 0xC0000102
+        jne vx_msrget
+        rdmsr
+        shl rdx, 32
+        or rax, rdx
+        ret
+.vm:    vmread rdx, rax
+        mov rax, rdx
+        ret
+
+; vx_wrmsr: ecx = a register the guest writes (WRMSR), rax = the value, rbx = the block.
+; CF = 1: the CPU would refuse that value. What the CPU itself uses for the guest goes
+; into the CPU or the VMCS as well as into the block.
+vx_wrmsr:
+        cmp ecx, 0x10
+        je .ok
+        cmp ecx, 0xC0000080
+        jne .n1
+        and eax, 0x901          ; EFER: SCE, LME, NXE; LMA stays the CPU's
+        mov r8, rax
+        mov eax, 0x2806
+        vmread rdx, rax
+        and edx, 0x400
+        or rdx, r8
+        vmwrite rax, rdx
+        jmp .ok
+.n1:    mov r9d, 0x680E
+        cmp ecx, 0xC0000100
+        je .base
+        mov r9d, 0x6810
+        cmp ecx, 0xC0000101
+        je .base
+        mov r9d, 0x6824
+        cmp ecx, 0x175
+        je .bslot
+        mov r9d, 0x6826
+        cmp ecx, 0x176
+        je .bslot
+        cmp ecx, 0x174
+        jne .n2
+        mov eax, eax
+        mov r8, rax
+        mov eax, 0x482A
+        vmwrite rax, r8
+        mov rax, r8
+        jmp vx_msrset
+.n2:    xor r8d, r8d            ; one of the five the CPU itself uses?
+.f:     cmp ecx, [vx_smsr + r8 * 4]
+        je .live
+        inc r8d
+        cmp r8d, 5
+        jb .f
+        call vx_msrset
+.ok:    clc
+        ret
+.live:  mov r9, rax
+        call vx_msrok
+        cmp rax, r9
+        je .lv
+        cmp r8d, 3              ; SFMASK's upper half is cut; the others are refused
+        jne .bad
+.lv:    mov [rbx + KV_MSRS + 24 + r8 * 8], rax
+        mov rdx, rax
+        shr rdx, 32
+        wrmsr
+        clc
+        ret
+.bslot: call vx_canon
+        jc .bad
+        mov r8, rax
+        mov eax, r9d
+        vmwrite rax, r8
+        mov rax, r8
+        call vx_msrset
+        clc
+        ret
+.base:  call vx_canon
+        jc .bad
+        mov r8, rax
+        mov eax, r9d
+        vmwrite rax, r8
+        clc
+        ret
+.bad:   stc
+        ret
+
+; vx_lma: the entry setting "a 64-bit guest" as the guest's EFER says (LMA): the guest
+; may have gone into or out of long mode since. Changes rax rcx rdx.
+vx_lma: mov eax, 0x2806
+        vmread rdx, rax
+        mov eax, 0x4012
+        vmread rcx, rax
+        btr ecx, 9
+        bt edx, 10
+        jnc .w
+        bts ecx, 9
+.w:     vmwrite rax, rcx
+        ret
+
+; vx_apin: the local APIC's registers from the block at rbx into the page the CPU keeps
+; them in while the guest runs, when they are kept here (KV_APIC). The CPU then takes
+; the guest's reads and most of its writes itself, and hands it the interrupts that wait
+; there. An interrupt marked "level" ends the guest at its end (EOI), for the program's
+; chip. Changes rax rcx rdx rsi rdi r8.
+vx_apin:
+        cmp dword [rbx + KV_APIC], 0
+        je .r
+        lea rsi, [rbx + KV_LAPIC]
+        lea rdi, [vx_vapic]
+        mov ecx, 128
+        rep movsq
+        lea rax, [vx_vapic]
+        call phys
+        mov rdx, rax
+        mov eax, 0x2012
+        vmwrite rax, rdx
+        mov rbx, [vx_blk]
+        mov rdx, [rbx + KV_APACC]
+        mov eax, 0x2014
+        vmwrite rax, rdx
+        xor edx, edx
+        mov eax, 0x401C
+        vmwrite rax, rdx
+        lea rsi, [vx_vapic + 0x200]     ; the highest that waits, and the highest in work
+        call vx_top
+        mov r8d, eax
+        lea rsi, [vx_vapic + 0x100]
+        call vx_top
+        shl eax, 8
+        or r8d, eax
+        mov eax, 0x810
+        vmwrite rax, r8
+        lea rsi, [vx_vapic + 0x180]     ; "level" for each of the 256
+        xor ecx, ecx
+.e:     mov edx, [rsi + 16]
+        shl rdx, 32
+        mov eax, [rsi]
+        or rdx, rax
+        lea eax, [0x201C + rcx * 2]
+        vmwrite rax, rdx
+        add rsi, 32
+        inc ecx
+        cmp ecx, 4
+        jb .e
+.r:     ret
+
+; vx_top: eax = the highest of the 256 bits at rsi, 32 in each 16 bytes, 0 for none.
+; Changes rcx.
+vx_top: mov ecx, 7
+.l:     mov eax, ecx
+        shl eax, 4
+        mov eax, [rsi + rax]
+        test eax, eax
+        jnz .hit
+        dec ecx
+        jns .l
+        xor eax, eax
+        ret
+.hit:   bsr eax, eax
+        shl ecx, 5
+        add eax, ecx
+        ret
+
+; vx_apout: after a guest ran: the local APIC's registers back into the block at rbx.
+; Changes rcx rsi rdi.
+vx_apout:
+        cmp dword [rbx + KV_APIC], 0
+        je .r
+        cmp byte [vx_didrun], 0
+        je .r
+        lea rsi, [vx_vapic]
+        lea rdi, [rbx + KV_LAPIC]
+        mov ecx, 128
+        rep movsq
+.r:     ret
+
+; vx_gmore: the rest of the guest's state from the block at rbx into the VMCS: SYSENTER's
+; three, what holds interrupts back, DR7, and a 32-bit guest's top page table entries.
+; Changes rax rcx rdx.
+vx_gmore:
+        mov edx, [rbx + KV_MSRS]
+        mov eax, 0x482A
+        vmwrite rax, rdx
+        mov rdx, [rbx + KV_MSRS + 8]
+        mov eax, 0x6824
+        vmwrite rax, rdx
+        mov rdx, [rbx + KV_MSRS + 16]
+        mov eax, 0x6826
+        vmwrite rax, rdx
+        mov edx, [rbx + KV_ISTATE]
+        and edx, 0xF
+        mov eax, 0x4824
+        vmwrite rax, rdx
+        mov edx, [rbx + KV_DR + 40]
+        and edx, 0xFFFF23FF
+        or edx, 0x400
+        mov eax, 0x681A
+        vmwrite rax, rdx
+        xor ecx, ecx
+.p:     mov rdx, [rbx + KV_PDPTE + rcx * 8]
+        lea eax, [0x280A + rcx * 2]
+        vmwrite rax, rdx
+        inc ecx
+        cmp ecx, 4
+        jb .p
+        ret
+
+; vx_gless: after a guest ran: what vx_gmore put in comes back, with an event the guest
+; was in the middle of taking; then kvm_run's words on interrupts. Changes rax rcx rdx rsi.
+vx_gless:
+        cmp byte [vx_didrun], 0
+        je .sync
+        mov eax, 0x4824
+        vmread rdx, rax
+        mov [rbx + KV_ISTATE], edx
+        xor ecx, ecx
+.p:     lea eax, [0x280A + rcx * 2]
+        vmread rdx, rax
+        mov [rbx + KV_PDPTE + rcx * 8], rdx
+        inc ecx
+        cmp ecx, 4
+        jb .p
+        mov eax, 0x4408
+        vmread rdx, rax
+        test edx, edx
+        jns .sync
+        btr edx, 12
+        mov [rbx + KV_REINJ], edx
+        mov eax, 0x440A
+        vmread rdx, rax
+        mov [rbx + KV_REINJ + 4], edx
+        mov eax, 0x440C
+        vmread rdx, rax
+        mov [rbx + KV_REINJ + 8], edx
+.sync:  mov rsi, [rbx + KV_RUN]
+        mov word [rsi + 12], 0
+        mov word [rsi + 14], 0
+        mov rax, [rbx + KV_SREGS + 256]
+        mov [rsi + 16], rax
+        mov rax, [rbx + KV_SREGS + 272]
+        mov [rsi + 24], rax
+        test byte [rbx + 137], 2        ; interrupts on?
+        jz .r
+        mov byte [rsi + 13], 1
+        test dword [rbx + KV_ISTATE], 3
+        jnz .r
+        cmp dword [rbx + KV_INTR], 0
+        jne .r
+        cmp dword [rbx + KV_REINJ], 0
+        jl .r
+        mov byte [rsi + 12], 1          ; and it can take one right now
+.r:     ret
+
+; vx_event: before the guest goes in (rbx = the block, rsi = kvm_run): an event that
+; waits goes in with it: first one it was taking when it stopped, then an NMI, then the
+; program's interrupt, if the guest takes interrupts now. If not, or if the program asked
+; to hear of it, the guest stops as soon as it does. CF = 1: nothing goes in, the guest
+; takes interrupts now and the program asked to hear: no need to run. Changes rax rcx rdx.
+vx_event:
+        mov ecx, [rbx + KV_REINJ]
+        test ecx, ecx
+        jns .nmi
+        and ecx, 0x80000FFF
+        VMW 0x4016, rcx
+        mov ecx, [rbx + KV_REINJ + 4]
+        VMW 0x4018, rcx
+        mov ecx, [rbx + KV_REINJ + 8]
+        VMW 0x401A, rcx
+        mov dword [rbx + KV_REINJ], 0
+        jmp .wait
+.nmi:   cmp dword [rbx + KV_NMI], 0
+        je .int
+        test dword [rbx + KV_ISTATE], 0xB
+        jnz .int
+        VMW 0x4016, 0x80000202
+        mov dword [rbx + KV_NMI], 0
+        jmp .wait
+.int:   test byte [rbx + 137], 2
+        jz .wait
+        test dword [rbx + KV_ISTATE], 3
+        jnz .wait
+        mov ecx, [rbx + KV_INTR]
+        test ecx, ecx
+        jz .open
+        movzx ecx, cl
+        bts ecx, 31
+        VMW 0x4016, rcx
+        mov dword [rbx + KV_INTR], 0
+.wait:  cmp dword [rbx + KV_INTR], 0
+        jne .w
+        cmp byte [rsi], 0
+        je .go
+.w:     mov eax, 0x4002         ; stop when it takes interrupts
+        vmread rdx, rax
+        bts edx, 2
+        vmwrite rax, rdx
+.go:    clc
+        ret
+.open:  cmp byte [rsi], 0
+        je .go
+        stc
+        ret
 
 ; vx_check: does this CPU have VT-x, and has the firmware left it on? CF = 1 if not, with
 ; rsi, edx = the line that says so. Changes rax rbx rcx rdx.
@@ -530,6 +1235,11 @@ vx_ctls:
         and ecx, 0x82           ; EPT, and the unrestricted guest
         cmp ecx, 0x82
         jne .r
+        mov ecx, r14d           ; and what the caller asks for in r14d
+        and ecx, edx
+        cmp ecx, r14d
+        jne .r
+        or eax, r14d
         or eax, 0x82
         and eax, edx
         VMW 0x401E, rax
@@ -1081,8 +1791,12 @@ section .bss
 vx_onp:         resb 4096       ; the page VMXON wants
 vx_csp:         resb 4096       ; the guest's control block (VMCS)
 vx_ept:         resb 4 * 4096   ; the guest's page tables (EPT), four deep
+vx_vapic:       resb 4096       ; a vCPU's local APIC while it runs: the CPU reads and writes it
 vx_gmem:        resb VX_PAGES * 4096    ; the guest's memory
 vx_hfpu:        resb 1024       ; our x87, SSE and AVX registers while a vCPU runs (XSAVE)
+vx_hmsr:        resq 5          ; our registers of vx_smsr while a guest's are in
+vx_hxcr0:       resq 1          ; our XCR0 while a guest's is in
+vx_didrun:      resb 1          ; 1: the guest has run in this vx_run
 vx_blk:         resq 1          ; the vCPU vx_run runs (types.inc, KV_): vx_cpu, or 0
 vx_flseen:      resd 1          ; the block's KV_FLUSH at the last flush
                 alignb 64

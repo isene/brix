@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.0.381
+
+- QEMU runs on `/dev/kvm`: Brix OS boots as a guest of Brix OS, from QEMU's own firmware
+  (OVMF) and a virtio disk, to a prompt that runs typed commands. Start QEMU with
+  `-accel kvm -machine pc,kernel-irqchip=split`. One vCPU; `-smp` above 1 is not there yet.
+- `/dev/kvm` keeps the guest's local APIC and its timer (the split interrupt chip). The
+  CPU's own APIC virtualization does the common reads and writes with no stop of the guest.
+  The board's chips stay QEMU's, which sends each interrupt as a message.
+- `/dev/kvm` does a guest's instruction on a device's memory (MMIO) and its string port
+  instructions, and hands them to the program. Known: the plain moves. An unknown one
+  goes in the log as "kvm! " and its bytes.
+- New calls: `KVM_IOEVENTFD` and `KVM_IRQFD`, so a virtio device hears a guest's write and
+  sends its interrupt through event files; the MSRs, debug registers, XSAVE state and
+  events QEMU saves and restores.
+- A guest stop cost 1.8 ms where Linux is the host: one locked write lay across two cache
+  lines, and Linux halts a thread for each such write. 20000 stops took 37 s, now under 8.
+- The suite boots Brix OS under QEMU on `/dev/kvm`, where Linux gives it VT-x (2 minutes
+  more). `test/kvmq.sh` is the rig for it. No such check can run without VT-x.
+- Idle cost: none. All of it runs only while a program has `/dev/kvm` open.
+
 ## 0.0.380
 
 Made on Brix OS itself, on the Dell; the last item was found and cured on Linux.
