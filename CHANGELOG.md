@@ -19,6 +19,8 @@ Made and tested on Brix OS itself, on the Dell.
   there to take the tag off. `mkdir` under `tag/` makes a tag. Its folders have a date now.
 - A folder can be renamed in place while a FUSE program runs. Before, each folder rename
   outside its folder failed too, and `cargo` could not make its build folder.
+- A text file opened in pointer comes up in scribe. No editor was named at the login, so
+  pointer tried vim, which is not here.
 - The test suite no longer waits for ever when a QEMU ends at once.
 - A program that asks which CPUs it may use (`sched_getaffinity`) hears one, as `nproc` says.
   It got "no such call", and QEMU's libraries warned at every start.

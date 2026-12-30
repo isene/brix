@@ -567,6 +567,9 @@ grep -aq 'PATH=/bin:/usr/bin:/home/brix/bin' build/greet-session && grep -aq 'PA
 grep -aq 'WEBKIT_DISABLE_COMPOSITING_MODE=1' build/greet-session && grep -aq 'WEBKIT_DISABLE_COMPOSITING_MODE=1' "$T/desk.efi" \
     && ok "WebKit paints a page straight to its window, with no GL on one core, so it draws fast" \
     || bad "WebKit paints a page straight to its window, with no GL on one core, so it draws fast"
+grep -aq 'EDITOR=scribe' build/greet-session && grep -aq 'EDITOR=scribe' "$T/desk.efi" \
+    && ok "a text opens in scribe: EDITOR is set at the login" \
+    || bad "a text opens in scribe: EDITOR is set at the login"
 grep -aq 'GAZE_FULL_RATE=1' build/greet-session && grep -aq 'GAZE_FULL_RATE=1' "$T/desk.efi" \
     && ok "with the chip, gaze is told to draw pages at the screen's rate" \
     || bad "with the chip, gaze is told to draw pages at the screen's rate"

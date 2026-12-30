@@ -143,11 +143,12 @@ e16: db "GSK_RENDERER=gl", 0     ; with the chip: GTK and WebKit draw through Me
 e17: db "MESA_LOADER_DRIVER_OVERRIDE=iris", 0
 e18: db "GAZE_FULL_RATE=1", 0    ; gaze: a page draws at the screen's rate, 120 a second, not near 60
 e19: db "SIMPLER_KEEP_MAX=1048576", 0   ; rm, mv and cp keep no undo copy of a file over 1 MB
+e20: db "EDITOR=scribe", 0      ; what pointer and git open a text in; without it, vim, which is not here
 align 8
 argv_frame: dq a_frame, a_display, 0
 argv_tile:  dq a_tile, 0
-envp:       dq e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, e19, 0
-envp_chip:  dq e0, e1, e2, e3, e4, e5, e16, e7, e8, e9, e10, e11, e13, e15, e17, e18, e19, 0
+envp:       dq e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, e19, e20, 0
+envp_chip:  dq e0, e1, e2, e3, e4, e5, e16, e7, e8, e9, e10, e11, e13, e15, e17, e18, e19, e20, 0
 ignore:     dq 1, 0, 0, 0                   ; SIG_IGN, no flags, no mask
 
 section .bss
