@@ -20,6 +20,16 @@ Made and tested on Brix OS itself, on the Dell.
   It got "no such call", and QEMU's libraries warned at every start.
 - `tools/nextput` refuses an image and a map from two different builds.
 - Idle cost: none. The files are walked only when a new file finds no place.
+- New: `setsid` (the `nohup` program under a third name). fleet starts each session's
+  window through it, so on Brix OS Enter on a session said "No such file or directory".
+- A socket bound or connected inside the machine now says its address is 127.0.0.1. It
+  gave the network card's address before.
+- The file for the CPU's heat says "no such device" where the CPU has no such counter. It
+  showed a made-up number.
+- New call: `waitid`. glibc uses it to clear away a program that could not be started.
+  fleet had gathered 19 such dead entries in half an hour.
+- The suite allows for a CPU made in software, which is slow and loses timer ticks: longer
+  waits for the mmap test, wider limits for the clocks, and one check less.
 
 ## 0.0.378
 

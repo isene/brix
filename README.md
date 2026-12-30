@@ -260,7 +260,7 @@ The everyday tools are there too: `ls`, `cat`, `echo`, `head`, `tail`,
 [Simpler](https://github.com/isene/simpler) (`userland/`) and use the
 glibc that `\files` brings along; `make userland` builds them again.
 `mkdir`, `kill`, `env`, `ping`, `uname` (and `hostname`), `xargs`, `yes`, `dd`, `timeout`, `mktemp`, `realpath`
-(and `readlink`), `nohup` (and `nice`), `stat`,
+(and `readlink`), `nohup` (and `nice` and `setsid`), `stat`,
 `truncate`, `shuf`, `stty`, `tty`, `chmod`,
 `clear`, `welcome`, `df`, `sync`, `reboot` and `poweroff` are small asm programs, since
 Simpler has no call for their jobs. `ps` reads `/proc/ps`, a line per

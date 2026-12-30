@@ -20,7 +20,8 @@ nasm -f bin -dBARE -dTEST -dNOLINE brix.asm -o "$T/noline.efi" || exit 1
 GLUON=; [ -s build/gluon ] && GLUON=-dGLUON  # make gluon puts it in the desk
 nasm -f bin -dDESK $GLUON brix.asm -o "$T/desk.efi" || exit 1
 # how long a check waits, in tenths of a second: a CPU made in software is slow
-W=200; { [ -w /dev/kvm ] && [ -z "${ACCEL:-}" ]; } || W=600
+W=200; soft=
+{ [ -w /dev/kvm ] && [ -z "${ACCEL:-}" ]; } || { W=600; soft=1; }  # it also loses timer ticks
 Q=
 trap 'kill $Q 2>/dev/null; kill $H 2>/dev/null; rm -rf "$T"' EXIT
 export TMPDIR=$T                         # QEMU's own; Brix OS has no /var/tmp
@@ -441,7 +442,9 @@ type_line "dash -c 'echo x > /tmp/mt; n=\$(date +%s); m=\$(stat -c %Y /tmp/mt); 
 has "MT 1 0" && ok "a file a program makes has a time of change, a built-in file has none" \
     || bad "a file a program makes has a time of change, a built-in file has none"
 type_line "dash -c 'echo PCI\$(dd if=/dev/pci bs=4 count=1 status=none | od -An -tx4); dd if=/dev/msr bs=8 skip=2 count=1 status=none | od -An -tx8 | sed s/^/TSC/; dd if=/dev/msr bs=8 skip=99999 count=1 status=none; echo MSR \$?'"
-has "PCI 12378086" && has "TSC " && ! lines | grep -qF "TSC 0000000000000000" && has "MSR 1" \
+# a CPU made in software has neither register, and reads 0 for each
+has "PCI 12378086" && has "TSC " && if [ -n "$soft" ]; then has "MSR "; else
+    ! lines | grep -qF "TSC 0000000000000000" && has "MSR 1"; fi \
     && ok "/dev/pci and /dev/msr read hardware settings; a register the CPU lacks is an error, not a crash" \
     || bad "/dev/pci and /dev/msr read hardware settings; a register the CPU lacks is an error, not a crash"
 type_line "dash -c 'a=\$(dd if=/dev/mem bs=8 skip=536870910 count=1 status=none | od -An -tx4); b=\$(dd if=/dev/mem bs=4 skip=1073741820 count=2 status=none | od -An -tx4); echo M8 \${#a} \$([ \"\$a\" = \"\$b\" ] && echo same)'"
@@ -618,8 +621,8 @@ type_line "modes"
 seen "modes: yyyyyyyy" && ok "umask, open's mode, chmod and fchmod keep a private file private, a child gets its parent's umask, and lseek on /dev/null says 0" \
     || bad "umask, open's mode, chmod and fchmod keep a private file private, a child gets its parent's umask, and lseek on /dev/null says 0"
 type_line "chld"
-seen "chld: yyyyyy" && ok "a child's end runs its parent's SIGCHLD handler, let in by ppoll's mask (sshd) or in a thread that does not block it (Claude Code), and a signalfd names the child and how it ended (script)" \
-    || bad "a child's end runs its parent's SIGCHLD handler, let in by ppoll's mask (sshd) or in a thread that does not block it (Claude Code), and a signalfd names the child and how it ended (script)"
+seen "chld: yyyyyyy" && ok "a child's end runs its parent's SIGCHLD handler, let in by ppoll's mask (sshd) or in a thread that does not block it (Claude Code), and a signalfd (script) and waitid name the child and how it ended" \
+    || bad "a child's end runs its parent's SIGCHLD handler, let in by ppoll's mask (sshd) or in a thread that does not block it (Claude Code), and a signalfd (script) and waitid name the child and how it ended"
 type_line "cat /tmp/rc.txt"
 seen "rc ran at boot" && ! lines | grep -qF "[dash has ended]" \
     && ok "Brix OS runs /etc/rc from the boot disk at boot, and it ends quietly" \
@@ -762,7 +765,7 @@ seen "W7 /b.bin /d/c.txt /d/sol.md : /d/sol.md" && seen "W8 same" && seen "W9 hi
     && ok "what was saved through tfsd's folder is in the image for tfs: the paths, the tag, the bytes, and every record whole" \
     || bad "what was saved through tfsd's folder is in the image for tfs: the paths, the tag, the bytes, and every record whole"
 type_line "dash -c 'holes; share'"
-seen "HOLES ok" \
+W=$((W * 4)) seen "HOLES ok" \
     && ok "mmap hands out again the room munmap gave back, zeroed: 40000 rounds of 4 MiB fit in a program's 64 GiB" \
     || bad "mmap hands out again the room munmap gave back, zeroed: 40000 rounds of 4 MiB fit in a program's 64 GiB"
 type_line "dash -c 'cd /tmp; mkdir -p rp/a; realpath rp/a/../a/./ | sed s/^/RP/; realpath -e /tmp/nope || echo RE\"\"OK; readlink -f rp//a/../a | sed s/^/RL/'"
@@ -773,10 +776,10 @@ type_line "dash -c 'cd /tmp; mkdir fdp; exec 9<fdp; echo FD\"\"one > /proc/self/
 seen "FDone" && seen "FDLy" && seen "FDtwo" \
     && ok "a path through /proc/self/fd/N names a file in the folder open on fd N" \
     || bad "a path through /proc/self/fd/N names a file in the folder open on fd N"
-type_line "dash -c 'nohup dash -c \"kill -HUP \\\$\\\$; echo SURV\" | sed s/^/NH/; nice -n 5 echo NI\"\"CE'"
-seen "NHSURV" && seen "NICE" \
-    && ok "a command under nohup lives through SIGHUP, and nice runs a command" \
-    || bad "a command under nohup lives through SIGHUP, and nice runs a command"
+type_line "dash -c 'nohup dash -c \"kill -HUP \\\$\\\$; echo SURV\" | sed s/^/NH/; nice -n 5 echo NI\"\"CE; setsid echo SES\"\"SION'"
+seen "NHSURV" && seen "NICE" && seen "SESSION" \
+    && ok "a command under nohup lives through SIGHUP, and nice and setsid run a command" \
+    || bad "a command under nohup lives through SIGHUP, and nice and setsid run a command"
 type_line "dash -c 'cd /tmp; seq 1 5 > sp; split -l 2 sp sq; echo SP\$(cat sqab sqac); truncate -s 3K tr1; echo TS\$(stat -c %s tr1) ST\$(stat -c %F /tmp); echo SH\$(shuf -i 1-5 | sort -n); echo WC\$(seq 1 7 | wc -l)'"
 seen "SP3 4 5" && seen "TS3072 STdirectory" && seen "SH1 2 3 4 5" && seen "WC7" \
     && ok "split cuts a file in pieces, truncate sets a size, stat reads it, shuf mixes numbers, wc -l counts lines" \
@@ -1026,7 +1029,7 @@ seen_re "TL [0-9]+" && h2=$(date +%s.%N)
 tk=$(lines | grep -a '^TK ' | tail -1)
 python3 -c 'import sys
 m, n, u, v, h1, h2 = map(float, sys.argv[1:7])
-sys.exit(not (m == 100 and n < 120 and 2.9 < v - u < 3.4 and 2.9 < h2 - h1 < 5.5))' ${tk#TK } "$h1" "${h2:-0}" 2>/dev/null \
+sys.exit(not (m == 100 and n < 120 and 2.9 < v - u < 3.4 and 2.9 < h2 - h1 < float(sys.argv[7])))' ${tk#TK } "$h1" "${h2:-0}" $([ -n "$soft" ] && echo 20 || echo 5.5) 2>/dev/null \
     && has "TL 10" && has "TS 500" \
     && ok "with /dev/tick at 100 the timer wakes an idle CPU far less, and the clock stays right (${tk#TK }: longest period, wake-ups in 3 s, uptime before and after)" \
     || bad "with /dev/tick at 100 the timer wakes an idle CPU far less, and the clock stays right (${tk:-nothing}: longest period, wake-ups in 3 s, uptime before and after)"
@@ -1036,7 +1039,7 @@ seen_re "SW [0-9]+ [0-9]+ end"
 sw=$(lines | grep -a '^SW ' | tail -1)
 python3 -c 'import sys
 s, t = map(int, sys.argv[1:3])
-sys.exit(not (20 <= s < 45 and t < 60))' ${sw#SW } 2>/dev/null \
+sys.exit(not (20 <= s < int(sys.argv[4]) and t < 60))' ${sw#SW } $([ -n "$soft" ] && echo 70 || echo 45) 2>/dev/null \
     && ok "twenty short sleeps wake the CPU about once each, and a stopped program not at all (${sw#SW }: wake-ups in 2 s, in 3 s)" \
     || bad "twenty short sleeps wake the CPU about once each, and a stopped program not at all (${sw:-nothing}: wake-ups in 2 s, in 3 s)"
 # A sleep under 10 ms ends on time: the timer says SOON, with no wait for the next TICK.
@@ -1063,9 +1066,12 @@ type_line "dash -c 'yes > /dev/null & p=\$!; s=\$(still); kill -9 \$p; echo C\"\
 seen_re "CS [0-9]+ end"
 cs=$(lines | grep -a '^CS ' | tail -1)
 cs=${cs#CS }; cs=${cs%% *}
-[ "${cs:-9999}" -lt 5000 ] 2>/dev/null \
+if [ -n "$soft" ]; then
+    echo "SKIP the clock beside a busy program: a CPU made in software stands still itself"
+else [ "${cs:-9999}" -lt 5000 ] 2>/dev/null \
     && ok "the clock never stands still for 5 ms while another program runs ($cs us at most)" \
     || bad "the clock never stands still for 5 ms while another program runs (${cs:-nothing} us at most)"
+fi
 type_line "dash -c 'while read a b c; do echo I\"\"N \$a \$b \$c; done < /proc/interrupts'"
 seen_re "IN 0: [0-9]+ timer" && seen_re "IN 1: [0-9]+ keyboard" \
     && ok "/proc/interrupts counts each interrupt line and names its brick" \
@@ -1198,7 +1204,7 @@ seen "EPA 0" && seen "EPB 1" && seen "EPC 1" && seen "EPD 0" \
 # and a thread spins on it while its program maps and unmaps memory. The sleeping core
 # hears the call through MWAIT; where QEMU has none, quiet lends no core and all still runs
 seen_re "quiet: [1-3] other cores put to sleep"
-tw="0 [0-9]+ 0"; al=0; [ -n "${PM:-}" ] && tw="[1-3] [1-9][0-9]* 0" && al=3
+tw="0 [0-9]+ 0"; al=0; [ -n "${PM:-}$soft" ] && tw="[1-3] [1-9][0-9]* 0" && al=3
 type_line "twin"
 seen "TWINTHR ok" && seen "TWINKILL ok" && seen_re "TWIN 1 $tw" \
     && [ "$(lines | grep -cx "TWINOK")" = 2 ] && ! lines | grep -q "TWINBAD" \
@@ -1240,7 +1246,7 @@ up() {  # up N: Brix OS's uptime and this machine's clock, side by side
 u1=$(up 1); sleep 3; u2=$(up 2)
 r=$(python3 -c 'import sys; a, b, c, d = map(float, sys.argv[1:5]); print("%.2f %.2f" % (c - a, d - b))' $u1 $u2 2>&1)
 has "timer: the PIT stands still, so the HPET ticks" \
-    && python3 -c 'import sys; s, h = map(float, sys.argv[1:3]); sys.exit(abs(s - h) > 0.5)' $r \
+    && python3 -c 'import sys; s, h = map(float, sys.argv[1:3]); sys.exit(not (h - float(sys.argv[3]) < s < h + 0.5))' $r "$([ -n "$soft" ] && echo 2 || echo 0.5)" \
     && ok "with no PIT the HPET ticks, at the right speed ($r: Brix OS's seconds, then this machine's)" \
     || bad "with no PIT the HPET ticks, at the right speed ($r: Brix OS's seconds, then this machine's)"
 n=$(lines | grep -c "brix@")

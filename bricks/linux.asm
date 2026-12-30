@@ -3425,6 +3425,7 @@ lx_calls:                       ; the Linux system calls answered here
         LXSYS 59, lx_execve, 7
         LXSYS 60, lx_exit
         LXSYS 61, lx_wait4, 10
+        LXSYS 247, lx_waitid, 4
         LXSYS 62, lx_skill
         LXSYS 200, lx_tkill    ; tkill(tid, signal)
         LXSYS 234, lx_tgkill
@@ -6101,6 +6102,92 @@ lx_wait4:                       ; wait4(pid, status, options)
         jmp .out
 .none:  mov rax, -10            ; ECHILD
 .out:   pop r13
+        pop r12
+        pop rbx
+        ret
+
+lx_waitid:                      ; waitid(idtype, id, info, options): info may be 0. glibc's
+        push rbx                ; posix_spawn collects a child that could not start this way
+        push r12
+        push r13
+        push r14
+        mov ebx, esi
+        mov r12, rdx
+        mov r13d, r10d
+        mov r14d, edi           ; 0 any, 1 one program, 2 a group; 3, a pidfd, is not here
+        cmp edi, 2
+        ja .bad
+        test r13d, 4            ; WEXITED: programs here only end, they never stop
+        jz .bad
+        cmp edi, 2
+        jne .look
+        test ebx, ebx
+        jnz .look
+        mov rax, [lx_cur]
+        mov ebx, [rax + P_PGID] ; group 0: the caller's
+.look:  mov rdx, [lx_cur]
+        mov edx, [rdx + P_TGID]
+        lea rax, [lx_procs]
+        mov rcx, [lx_pend]
+        xor r8d, r8d            ; r8 = it has such children
+.p:     cmp dword [rax + P_STATE], 0
+        je .n
+        cmp [rax + P_PPID], edx
+        jne .n
+        cmp r14d, 1
+        jb .any
+        mov r9d, [rax + P_PID]
+        je .id
+        mov r9d, [rax + P_PGID]
+.id:    cmp r9d, ebx
+        jne .n
+.any:   inc r8d
+        cmp dword [rax + P_STATE], ENDED
+        je .got
+.n:     add rax, P_SIZE
+        cmp rax, rcx
+        jb .p
+        test r8d, r8d
+        mov eax, -10            ; ECHILD
+        jz .err
+        test r13d, 1            ; WNOHANG: none has ended, so signal and pid read 0
+        jnz .hang
+        call lx_sleep
+        jmp .look
+.hang:  xor eax, eax
+        test r12, r12
+        jz .out
+        mov [r12], eax
+        mov [r12 + 16], rax
+        jmp .out
+.got:   test r12, r12
+        jz .free
+        mov qword [r12], 17     ; SIGCHLD, no error
+        mov edx, [rax + P_STATUS]
+        mov ecx, 1              ; CLD_EXITED, with its code
+        mov r8d, edx
+        shr r8d, 8
+        and r8d, 0xFF
+        test dl, 0x7F
+        jz .st
+        mov ecx, 2              ; CLD_KILLED, with the signal
+        mov r8d, edx
+        and r8d, 0x7F
+.st:    mov [r12 + 8], rcx
+        mov ecx, [rax + P_PID]
+        mov [r12 + 16], ecx
+        mov ecx, [rax + P_UID]
+        mov [r12 + 20], ecx
+        mov [r12 + 24], r8
+.free:  test r13d, 1 << 24      ; WNOWAIT: it stays to be collected
+        jnz .ok
+        mov dword [rax + P_STATE], 0
+.ok:    xor eax, eax
+        jmp .out
+.bad:   mov eax, -22
+.err:   cdqe
+.out:   pop r14
+        pop r13
         pop r12
         pop rbx
         ret
@@ -13873,6 +13960,8 @@ lx_hwio:
         rdmsr
         shr eax, 16
         movzx r11d, al
+        test al, al             ; no such most: a CPU made in software (QEMU's) reads 0
+        jz .tno
         mov ecx, 0x1B1
         rdmsr
         mov qword [lx_msrfix], 0
@@ -13883,7 +13972,8 @@ lx_hwio:
         lea rdi, [lx_swtxt]
         call lx_dec
         jmp .v4
-.tno:   pop rdx                 ; a CPU without them (QEMU's): no such device
+.tno:   mov qword [lx_msrfix], 0
+        pop rdx                 ; a CPU without them (QEMU's): no such device
         pop rsi
         jmp .nodev
 .gpu:   test r9d, r9d           ; /dev/gpu: a write asks the gpu brick to try the chip,
@@ -17661,7 +17751,14 @@ lx_names:
         mov cx, [rax + SK_LPORT]
         mov edi, [lx_ti + TI_ME]
         test r8d, r8d
-        jz .in
+        jnz .peer
+        test dword [rax + SK_FLAGS], SO_LOCAL   ; bound or connected inside this machine
+        jnz .lo
+        cmp byte [rax + SK_RIP], 127
+        jne .in
+.lo:    mov edi, 0x0100007F     ; 127.0.0.1
+        jmp .in
+.peer:
         mov cx, [rax + SK_RPORT]
         mov edi, [rax + SK_RIP]
 .in:    mov [rsi + 2], cx
@@ -23193,6 +23290,7 @@ lx_uname_f:
         LXF EXE, "/bin/readlink", "build/realpath"      ; the same program, by its name
         LXF EXE, "/bin/nohup", "build/nohup"
         LXF EXE, "/bin/nice", "build/nohup"             ; the same program, by its name
+        LXF EXE, "/bin/setsid", "build/nohup"           ; and by this one
         LXF EXE, "/bin/stat", "build/stat"
         LXF EXE, "/bin/truncate", "build/truncate"
         LXF EXE, "/bin/shuf", "build/shuf"

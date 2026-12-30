@@ -2,12 +2,14 @@
 ; is blocked, with a handler set, and a child ends; ppoll lets SIGCHLD in with the mask
 ; it is given. ppoll must end with EINTR, the handler must have run, SIGCHLD must be
 ; blocked again after, and wait4 must give the child's exit code. It prints "chld: "
-; and one letter a check, y when right and n when not; the right answer is "chld: yyyyyy".
+; and one letter a check, y when right and n when not; the right answer is "chld: yyyyyyy".
 ; The fifth letter: with SIGCHLD still blocked here, a second thread lets it in, and a
 ; second child ends. The handler must run in that thread, as Bun (Claude Code) needs
 ; to learn that a command has ended.
 ; The sixth letter: a signalfd's read names a third child, says that it ended by
 ; itself and with what, as util-linux's script needs before it ends.
+; The seventh letter: waitid says the same of that child and collects it, so a second
+; waitid finds no such child. glibc's posix_spawn needs it for a program it cannot start.
 ; Build: nasm -f elf64 chld.asm -o chld.o && ld chld.o -o chld
 default rel
 section .text
@@ -141,6 +143,30 @@ _start:
         jne .n6
         cmp dword [info + 40], 5
 .n6:    call put
+        mov eax, 247                    ; waitid(P_PID, child, info, WEXITED)
+        mov edi, 1
+        mov esi, ebx
+        lea rdx, [info]
+        mov r10d, 4
+        xor r8d, r8d
+        syscall
+        test eax, eax
+        jnz .n7
+        cmp dword [info + 8], 1
+        jne .n7
+        cmp [info + 16], ebx
+        jne .n7
+        cmp dword [info + 24], 5
+        jne .n7
+        mov eax, 247                    ; collected, so it is gone now
+        mov edi, 1
+        mov esi, ebx
+        xor edx, edx
+        mov r10d, 5
+        xor r8d, r8d
+        syscall
+        cmp eax, -10
+.n7:    call put
         mov byte [r15], 10
         lea rdx, [r15 + 1]
         lea rsi, [msg]
@@ -184,7 +210,7 @@ put:    mov cl, 'y'                     ; the next letter: y when ZF is set
         ret
 
 section .data
-msg:    db "chld: nnnnnn", 10
+msg:    db "chld: nnnnnnn", 10
 act:    dq handler, 0x04000000, restorer, 0     ; SA_RESTORER, no signal blocked
 chld:   dq 1 << 16                      ; SIGCHLD
 none:   dq 0

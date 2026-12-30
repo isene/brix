@@ -1,7 +1,8 @@
 ; nohup: runs a command that goes on when its terminal hangs up, as Linux's nohup: SIGHUP is
 ; ignored, and output meant for the terminal goes to nohup.out. Called nice, the same
 ; program runs the command as it is: Brix OS gives every program the same share of the CPU,
-; so -n N changes nothing, and nice alone prints 0.
+; so -n N changes nothing, and nice alone prints 0. Called setsid, it runs the command in a
+; session of its own, so the command outlives the terminal it came from.
 ; Build: nasm -f elf64 nohup.asm -o nohup.o && ld nohup.o -o nohup
 default rel
 section .text
@@ -19,6 +20,8 @@ _start:
 .nend:  lea r12, [rbp + 8]              ; r12 = the command's argv
         cmp rcx, 4
         jb nohup
+        cmp dword [rsi + rcx - 4], 'tsid'
+        je setsid
         cmp dword [rsi + rcx - 4], 'nice'
         jne nohup
 
@@ -41,6 +44,20 @@ nice:   mov rsi, [r12]                  ; drop -n N, -nN and -N
         lea rsi, [zero]
         mov edx, 2
         syscall
+        xor edi, edi
+        jmp exit
+
+setsid: cmp qword [r12], 0
+        je usage
+        mov eax, 112                    ; setsid
+        syscall
+        test eax, eax
+        jns run
+        mov eax, 57                     ; a group's leader may not: its child does it
+        syscall
+        test eax, eax
+        jz setsid
+        js run                          ; no room for a child: run it as it is
         xor edi, edi
         jmp exit
 
@@ -220,7 +237,7 @@ m_open: db "nohup: cannot open nohup.out", 10
 m_open_n equ $ - m_open
 m_run:  db "nohup: cannot run "
 m_run_n equ $ - m_run
-m_use:  db "usage: nohup COMMAND [ARG]...  or  nice [-n N] COMMAND [ARG]...", 10
+m_use:  db "usage: nohup COMMAND [ARG]...  or  nice [-n N] COMMAND [ARG]...  or  setsid COMMAND [ARG]...", 10
 m_use_n equ $ - m_use
 nl:     db 10
 

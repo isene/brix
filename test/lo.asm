@@ -5,7 +5,7 @@
 ; a socket on 127.0.0.1 and comes with that address; recvfrom and recvmsg with
 ; MSG_DONTWAIT on that empty socket say EAGAIN at once and leave it without
 ; O_NONBLOCK; 8 UDP sockets bound to port 0 get ports from 32768 up, not one after
-; another, so nobody can guess the next. 9: a connection its program closed while its
+; another, so nobody can guess the next, and getsockname says 127.0.0.1. 9: a connection its program closed while its
 ; bytes wait for room keeps its channels until it goes, so a new connection gets
 ; none of them; one once did, and read an end of file when the old one went.
 ; 10: shutdown(SHUT_WR) ends one way only: the other end reads to its end, then
@@ -248,6 +248,8 @@ _start:
         syscall
         test eax, eax
         jnz .n8
+        cmp dword [peer + 4], 0x0100007F        ; and 127.0.0.1, not the card's address
+        jne .n8
         movzx eax, word [peer + 2]
         xchg al, ah
         cmp eax, 32768
