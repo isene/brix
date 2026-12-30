@@ -99,6 +99,8 @@ def main() -> None:
         if image[:2] != b"MZ" or len(image) > ROOM - DATA:
             sys.exit(f"nextput: {a[0]} is no image of Brix OS, or too big")
         new = stamp_of(a[1] if len(a) == 2 else "build/desk.map")
+        if struct.pack("<Q", new) not in image:
+            sys.exit("nextput: the image and the map are of two builds; make both again")
         write_head(fd, 0, 0, 0, 0)  # a cut from here on leaves no image, never half of one
         io(fd, DATA, image + bytes(-len(image) % 512))
         crc = zlib.crc32(image)

@@ -3493,6 +3493,7 @@ lx_calls:                       ; the Linux system calls answered here
         LXSYS 201, lx_time, 1
         LXSYS 186, lx_gettid
         LXSYS 202, lx_futex, 1
+        LXSYS 204, lx_getaff, 4 ; sched_getaffinity
         LXSYS 213, lx_epcreate ; epoll_create
         LXSYS 217, lx_getdents, 2
         LXSYS 218, lx_gettid   ; set_tid_address
@@ -5505,6 +5506,17 @@ lx_rusage:                      ; getrusage(who, usage): the CPU time of the pro
         div r8
         mov [rsi], rax
         mov [rsi + 8], rdx
+        ret
+
+lx_getaff:                      ; sched_getaffinity(pid, len, mask): one CPU, as nproc says
+        lea eax, [rsi - 1]      ; len: 8 bytes or more, in whole eights
+        and eax, 7
+        cmp eax, 7
+        jne lx_einval
+        test esi, esi
+        jz lx_einval
+        mov qword [rdx], 1
+        mov eax, 8              ; the bytes written
         ret
 
 lx_sysinfo:                     ; sysinfo(info): time since boot, memory in bytes

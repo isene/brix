@@ -4,7 +4,7 @@
 ; First a vfork child (clone with CLONE_VM and CLONE_VFORK, as posix_spawn does) must
 ; have run before its parent goes on, an fd a thread opens must be its program's, a
 ; thread that spins must let another run, and a SOCK_SEQPACKET socket must keep each
-; packet apart. sysinfo must tell the memory,
+; packet apart. sysinfo must tell the memory, sched_getaffinity one CPU,
 ; /proc/self/maps must open, a timerfd must fire once, and pwrite must leave the
 ; file position alone. A shared map of that file that may run code gets EPERM.
 ; A terminal from /dev/ptmx must keep a typed line until Enter,
@@ -117,6 +117,20 @@ _start:
         cmp qword [sbuf + 32], 0        ; totalram
         je fail
         cmp dword [sbuf + 104], 1       ; mem_unit
+        jne fail
+        mov eax, 204                    ; sched_getaffinity: 8 bytes written, CPU 0 alone
+        xor edi, edi
+        mov esi, 128
+        lea rdx, [sbuf]
+        syscall
+        cmp rax, 8
+        jne fail
+        cmp qword [sbuf], 1
+        jne fail
+        mov eax, 204                    ; room for less than 8 bytes: EINVAL
+        mov esi, 4
+        syscall
+        cmp rax, -22
         jne fail
         mov r15b, 'r'
         mov eax, 2                      ; open /proc/self/maps: glibc finds its stack there

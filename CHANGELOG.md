@@ -16,6 +16,9 @@ Made and tested on Brix OS itself, on the Dell.
 - The CPU boost at the start of a scroll (0.0.373) is out: nobody could feel a
   difference, and it cost about 4 W while it was on.
 - The test suite no longer waits for ever when a QEMU ends at once.
+- A program that asks which CPUs it may use (`sched_getaffinity`) hears one, as `nproc` says.
+  It got "no such call", and QEMU's libraries warned at every start.
+- `tools/nextput` refuses an image and a map from two different builds.
 - Idle cost: none. The files are walked only when a new file finds no place.
 
 ## 0.0.378
