@@ -610,8 +610,18 @@ is an ordinary program, so it runs outside the base, behind the wall:
 
 Under `files/` programs make, change, rename and remove files as in any folder.
 A file's new bytes stay in memory while it is open; its close adds them to the
-image as one record and a commit. A renamed file keeps its tags. `tag/`,
-`type/` and a snapshot are read only.
+image as one record and a commit. A renamed file keeps its tags. `type/` and
+a snapshot are read only.
+
+Under `tag/` only the tags change, never a file or its path:
+
+    mkdir /mnt/tag/food                            a new tag
+    mv /mnt/files/notes/sun.md /mnt/tag/food/      the file gets the tag
+    mv /mnt/tag/food/notes/sun.md /mnt/tag/sky/    it loses `food` and gets `sky`
+    rm /mnt/tag/sky/notes/sun.md                   it loses `sky`
+
+A tag the file only has through a narrower one is taken away there, so `rm`
+under the wider tag is refused. A file manager can tag files in this way too.
 
 Limits of this version: a file is one record (1 GiB at most, eight open for
 writing at once), nothing is ever freed, a folder is not renamed, an empty

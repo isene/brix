@@ -764,6 +764,12 @@ seen "W1 hi new.txt notes/" && seen "W2 hi more" && seen "W3 same" && seen "W4 b
 seen "W7 /b.bin /d/c.txt /d/sol.md : /d/sol.md" && seen "W8 same" && seen "W9 hi more 0 bytes that count for nothing" \
     && ok "what was saved through tfsd's folder is in the image for tfs: the paths, the tag, the bytes, and every record whole" \
     || bad "what was saved through tfsd's folder is in the image for tfs: the paths, the tag, the bytes, and every record whole"
+type_line "dash -c 'cd /tmp; echo sun > s.md; tfs new ti; tfs put ti /n/sun.md s.md; tfs put ti /n/moon.md s.md; tfs kin ti star astronomy; tfs tag ti /n/sun.md star; tfsd ti /mnt/a & p=\$!; sleep 1; T=/mnt/a/tag; F=/mnt/a/files/n; mkdir \$T/food; mv \$F/moon.md \$T/food/; mv \$F/moon.md \$T/star/; echo G\"\"1 \$(ls \$F) : \$(ls \$T/food/n) : \$(ls \$T/astronomy/n); rm \$T/food/n/moon.md; echo G\"\"2 \$(ls \$F) : \$(ls \$T/food); rm \$T/astronomy/n/sun.md || echo G\"\"3 refused; mv \$F/sun.md \$T/food/x.md || echo G\"\"4 refused; mv \$T/star/n/sun.md \$T/food/; echo G\"\"5 \$(ls \$T/star/n) : \$(ls \$T/food/n); mkdir q; echo z > q/f; i=\$(stat -c %i q/f); mv q r; [ \$i = \$(stat -c %i r/f) ] && echo G\"\"6 same; kill \$p; sleep 1; echo G\"\"7 \$(tfs ls ti tag/star) : \$(tfs ls ti tag/food) : \$(tfs check ti | cut -d, -f4); rm -r r; rm ti s.md'"
+seen "G1 moon.md sun.md : moon.md : moon.md sun.md" && seen "G2 moon.md sun.md :" && seen "G3 refused" && seen "G4 refused" && seen "G5 moon.md : sun.md" && seen "G7 /n/moon.md : /n/sun.md : 0 bytes that count for nothing" \
+    && ok "tfsd's tag folders change tags: a file moved in gets the tag, one removed or moved on loses it, and the file itself stays" \
+    || bad "tfsd's tag folders change tags: a file moved in gets the tag, one removed or moved on loses it, and the file itself stays"
+seen "G6 same" && ok "a folder outside a FUSE program's folder is renamed in place while that program runs" \
+    || bad "a folder outside a FUSE program's folder is renamed in place while that program runs"
 type_line "dash -c 'holes; share'"
 W=$((W * 4)) seen "HOLES ok" \
     && ok "mmap hands out again the room munmap gave back, zeroed: 40000 rounds of 4 MiB fit in a program's 64 GiB" \

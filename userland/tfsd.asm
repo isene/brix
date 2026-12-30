@@ -12,8 +12,11 @@
 ; Under files/ a program can make, change, rename and remove files. A file's new
 ; bytes are kept in memory while it is open; when it is closed they go to the
 ; image's end as one record, and then one commit: old bytes are never written over.
-; A snapshot, tag/ and type/ are read only. A folder made with mkdir is kept in
-; memory until a file is saved in it.
+; A snapshot and type/ are read only. A folder made with mkdir is kept in memory
+; until a file is saved in it.
+; Under tag/ the files stay where they are and only their tags change: a folder made
+; there is a new tag, a file moved into tag/NAME gets that tag (moved there from
+; another tag, it loses that one), and a file removed from tag/NAME loses the tag.
 ; It sleeps in one read() of /dev/fuse, so it costs nothing while nobody asks.
 ; Build: nasm -f elf64 tfsd.asm -o tfsd.o && ld tfsd.o -o tfsd
 default rel
@@ -87,7 +90,8 @@ _start:
         mov [wfd], eax
         jmp .w
 .ro:    mov byte [ro], 1
-.w:     mov dword [nodes], K_ROOT               ; node 1: the folder itself
+.w:     call now
+        mov dword [nodes], K_ROOT               ; node 1: the folder itself
         mov dword [nodes + NSZ], K_ALL          ; 2: files
         mov dword [nodes + 2 * NSZ], K_TAGS     ; 3: tag
         mov dword [nodes + 3 * NSZ], K_TYPES    ; 4: type
@@ -1109,6 +1113,10 @@ attr:
         je .file
         mov dword [rdi + 60], 0x416D    ; a folder all may read and enter
         mov dword [rdi + 64], 2
+        mov rdx, [last_t]       ; its times: the last change here, or tfsd's start
+        mov [rdi + 24], rdx
+        mov [rdi + 32], rdx
+        mov [rdi + 40], rdx
         cmp byte [ro], 0
         jne .r
         mov dword [rdi + 60], 0x41ED    ; and its owner may change
@@ -1139,13 +1147,15 @@ attr:
 
 ; ---- saves ----
 
-now:                            ; rax = the clock, in seconds. Changes rcx rsi rdi r11.
+now:                            ; rax = the clock, in seconds, kept in last_t. Changes
+                                ; rcx rsi rdi r11.
         sub rsp, 16
         mov eax, 228
         xor edi, edi
         mov rsi, rsp
         syscall
         mov rax, [rsp]
+        mov [last_t], rax
         add rsp, 16
         ret
 
@@ -1348,11 +1358,12 @@ file_idx:                       ; rax = a file. eax = which it is. Changes rcx r
 
 ; mkpath: r12 = a folder's node, rsi = a name with its 0. cand = the path of that name
 ; in the folder, cand_n = its length, rax = 0. Below 0: the folder is not under files/,
-; or the name cannot be a file's.
+; or the name cannot be a file's. mkpath_any: the same in any folder.
 mkpath:
         mov rax, -30
         cmp dword [r12], K_ALL
-        jne .r
+        jne mkpath_any.r
+mkpath_any:
         mov rdi, rsi
         call strlen
         mov rdx, rax
@@ -1388,6 +1399,132 @@ mkpath:
 .r:     ret
 .inv:   mov rax, -22
         ret
+
+; retag: r13 = a file, r14 = the entry of a tag it gets, or 0, r15 = the entry of one it
+; loses, or 0. Its new tags go to the image with a commit. rax = 0, or below 0: -1 when
+; it has the tag to lose only through a narrower one.
+retag:
+        push rbx
+        push rbp
+        push r12
+        xor ebp, ebp            ; 1: the tag to lose was among them, 2: the new one too
+        lea rdi, [chunk]
+        mov rsi, [r13]
+        mov ecx, [r13 + 8]
+        rep movsb
+        mov al, 10
+        stosb
+        mov r12, rdi            ; r12: where the tags start
+        mov rbx, [r13 + 40]
+        test rbx, rbx
+        jnz .w
+        lea rbx, [empty]
+.w:     cmp byte [rbx], ' '     ; each tag it has: keep it, or leave it out
+        jne .w1
+        inc rbx
+        jmp .w
+.w1:    cmp byte [rbx], 0
+        je .add
+        mov rsi, rbx
+        xor ecx, ecx
+.wl:    mov al, [rbx]
+        test al, al
+        jz .wd
+        cmp al, ' '
+        je .wd
+        inc rbx
+        inc ecx
+        jmp .wl
+.wd:    mov r8, r15
+        call .same
+        jne .new
+        or ebp, 1
+        jmp .w
+.new:   mov r8, r14
+        call .same
+        jne .keep
+        or ebp, 2
+.keep:  call .put
+        jc .big
+        jmp .w
+.add:   test r15, r15
+        jz .add1
+        mov rax, -1
+        test ebp, 1
+        jz .o
+.add1:  test r14, r14
+        jz .rec
+        test ebp, 2
+        jnz .rec
+        push rdi
+        mov rdi, [r14]
+        call strlen
+        mov ecx, eax
+        mov rsi, rdi
+        pop rdi
+        call .put
+        jc .big
+.rec:   mov byte [rdi], 0
+        mov rcx, rdi
+        sub rcx, r12
+        mov rsi, r12
+        push rdi
+        call heap_add           ; the tags as they stay in memory
+        pop rdi
+        test rax, rax
+        jz .big
+        mov rbx, rax
+        mov dword [rb_len], 0
+        lea rsi, [chunk]
+        mov rcx, rdi
+        sub rcx, rsi
+        mov al, 3
+        call rec_small
+        test rax, rax
+        js .o
+        call rec_commit
+        test rax, rax
+        js .o
+        call rb_flush
+        test rax, rax
+        js .o
+        inc qword [seq]
+        mov [r13 + 40], rbx
+        xor eax, eax
+.o:     pop r12
+        pop rbp
+        pop rbx
+        ret
+.big:   mov rax, -28
+        jmp .o
+.same:                          ; ZF set if the tag at rsi, ecx long, is the entry r8's
+        test r8, r8
+        jz .sno
+        mov rdx, [r8]
+        xor r9d, r9d
+.sl:    cmp r9d, ecx
+        je .se
+        mov al, [rdx + r9]
+        cmp al, [rsi + r9]
+        jne .sr
+        inc r9d
+        jmp .sl
+.se:    cmp byte [rdx + r9], 0
+.sr:    ret
+.sno:   or eax, 1               ; ZF clear
+        ret
+.put:                           ; the tag at rsi, ecx long, joins the others at rdi.
+        lea rdx, [chunk + 60000]        ; CF set when there is no room
+        lea r9, [rdi + rcx + 1]
+        cmp rdx, r9
+        jb .pr
+        cmp rdi, r12
+        je .p1
+        mov al, ' '
+        stosb
+.p1:    rep movsb
+        clc
+.pr:    ret
 
 slot_find:                      ; eax = which file. rdx = the slot it is open for writing
         lea rdx, [slots]        ; in, or 0. Changes rcx.
@@ -1993,6 +2130,8 @@ serve:
         cmp byte [ro], 0
         jne .erofs
         lea rsi, [ibuf + 40]
+        cmp dword [r12], K_TAG
+        je .untag
         call mkpath
         test rax, rax
         js .fail
@@ -2016,9 +2155,86 @@ serve:
         inc qword [seq]
         mov dword [r13 + 12], 0
         jmp .zero0
+.untag: call mkpath_any         ; in a tag's view: the file stays, without that tag
+        test rax, rax
+        js .fail
+        lea rdi, [cand]
+        mov ecx, [cand_n]
+        call file_find
+        test rax, rax
+        jz .enoent
+        mov r13, rax
+        xor r14d, r14d
+        mov r15d, [r12 + 4]
+        shl r15, 4
+        lea rax, [kin]
+        add r15, rax
+.tagged:
+        call retag
+        test rax, rax
+        js .fail
+        jmp .zero0
+.newtag:                        ; mkdir in tag/: a tag with no wider one
+        mov rdi, rsi
+        call strlen
+        mov ebp, eax            ; ebp: its length
+        test eax, eax
+        jz .einval
+        cmp eax, 200
+        ja .einval
+        xor ecx, ecx
+.nt:    cmp byte [rsi + rcx], ' '       ; a file's tags are kept with spaces between
+        jbe .einval
+        inc ecx
+        cmp ecx, ebp
+        jb .nt
+        call kin_find
+        test rax, rax
+        jnz .eexist
+        cmp dword [kin_n], MAXK
+        jae .nospc
+        mov ecx, ebp
+        call heap_add
+        test rax, rax
+        jz .nospc
+        mov r13, rax            ; r13: its name, kept
+        mov rsi, rax
+        lea rdi, [chunk]
+        mov ecx, ebp
+        rep movsb
+        mov byte [rdi], 10
+        mov dword [rb_len], 0
+        lea rsi, [chunk]
+        lea ecx, [rbp + 1]
+        mov al, 4
+        call rec_small
+        call rec_commit
+        test rax, rax
+        js .fail
+        call rb_flush
+        test rax, rax
+        js .fail
+        inc qword [seq]
+        mov esi, [kin_n]
+        inc dword [kin_n]
+        mov eax, esi
+        shl rax, 4
+        lea rdx, [kin]
+        mov [rdx + rax], r13
+        lea rcx, [empty]
+        mov [rdx + rax + 8], rcx
+        mov edi, K_TAG
+        xor edx, edx
+        xor r8d, r8d
+        call node_get
+        test eax, eax
+        jz .nospc
+        jmp .entry
 .mkdir: cmp byte [ro], 0
         jne .erofs
         lea rsi, [ibuf + 48]
+        cmp dword [r12], K_TAGS
+        je .newtag
         call mkpath
         test rax, rax
         js .fail
@@ -2094,9 +2310,53 @@ serve:
         jz .zero0               ; it was there only through its files, and has none now
         mov dword [r13 + 12], 0
         jmp .zero0
+.rn_tag:                        ; r13: the folder it goes to, a tag's. The file stays; it
+        mov eax, [r12]          ; gets that tag, and loses the one it was moved from
+        cmp eax, K_ALL
+        je .rt_ok
+        cmp eax, K_TAG
+        jne .erofs
+.rt_ok: lea rsi, [ibuf + 48]
+        call mkpath_any
+        test rax, rax
+        js .fail
+        lea rdi, [ibuf + 48]    ; under the same name: a new one is given in files/
+        call strlen
+        lea ecx, [rax + 1]
+        lea rsi, [rdi + rcx]
+        call memeq
+        jne .einval
+        lea rdi, [cand]
+        mov ecx, [cand_n]
+        call file_find
+        test rax, rax
+        jz .einval              ; a folder has no tags
+        mov r14d, [r13 + 4]
+        shl r14, 4
+        lea rdx, [kin]
+        add r14, rdx
+        xor r15d, r15d
+        cmp dword [r12], K_TAG
+        jne .rt_go
+        mov r15d, [r12 + 4]
+        shl r15, 4
+        add r15, rdx
+        cmp r15, r14            ; within one tag: nothing to change
+        je .zero0
+.rt_go: mov r13, rax
+        jmp .tagged
 .rename:
         cmp byte [ro], 0
         jne .erofs
+        mov rdx, [ibuf + 40]    ; the folder it goes to
+        dec rdx
+        mov ecx, [node_n]
+        cmp rdx, rcx
+        jae .enoent
+        shl rdx, 5
+        lea r13, [nodes + rdx]
+        cmp dword [r13], K_TAG
+        je .rn_tag
         lea rsi, [ibuf + 48]
         call mkpath
         test rax, rax
@@ -2309,6 +2569,7 @@ wfd:       resd 1               ; the image, open for adding to its end
 rb_len:    resd 1
 cand_n:    resd 1
 cand2_n:   resd 1
+last_t:    resq 1               ; when this folder last changed
 ro:        resb 1               ; 1: nothing may change (a snapshot)
 serving:   resb 1
 numb:      resb 24

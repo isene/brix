@@ -8737,8 +8737,8 @@ lx_rename:                      ; rename(old, new)
 
 ; lx_rndir: rename a folder, for lx_rename: rax = its entry, rdi = the new path. Each
 ; name under it changes, and so does the folder of each program in it; the bytes stay. A
-; folder with built-in files under it, and any folder while a FUSE program serves one,
-; answers EXDEV, so mv copies it.
+; folder with built-in files under it, and one that a FUSE program serves, has such a
+; folder in it or goes into one, answers EXDEV, so mv copies it.
 RD_NEW   equ 0                  ; its frame, at rbp: the new path,
 RD_OLD   equ 256                ; the old one,
 RD_TMP   equ 512                ; and a name being made
@@ -8757,10 +8757,14 @@ lx_rndir:
         shr rax, 32
         cmp eax, LX_RAMHI
         jne .xdev               ; built in
-        cmp dword [lx_fusen], 0
-        jne .xdev
         call lx_find            ; lx_pbuf = the new path, r14 = what has that name now
         mov r14, rax
+        cmp dword [lx_fusen], 0
+        je .own
+        call fuse_under
+        test rax, rax
+        jnz .xdev               ; into a FUSE program's folder
+.own:
         mov rax, -36            ; ENAMETOOLONG
         cmp byte [lx_toolong], 0
         jne .out
@@ -8774,6 +8778,21 @@ lx_rndir:
         lea rdi, [rbp + RD_OLD]
         call .copy
         mov r12d, ecx           ; r12d = the old path's length
+        cmp dword [lx_fusen], 0
+        je .nof
+        lea rdx, [lx_fuses]
+        mov r8d, LX_FUSES
+.fw:    mov eax, [rdx + FC_STATE]
+        sub eax, 2
+        cmp eax, 1
+        ja .fn
+        lea rsi, [rdx + FC_PATH]
+        call .under
+        je .xdev                ; a FUSE program serves it, or a folder in it
+.fn:    add rdx, FC_SIZE
+        dec r8d
+        jnz .fw
+.nof:
         lea rsi, [lx_pbuf]
         lea rdi, [rbp + RD_NEW]
         call .copy

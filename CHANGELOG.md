@@ -15,6 +15,10 @@ Made and tested on Brix OS itself, on the Dell.
   screen).
 - The CPU boost at the start of a scroll (0.0.373) is out: nobody could feel a
   difference, and it cost about 4 W while it was on.
+- Tags can be changed in tfsd's folder: move a file into `tag/NAME` to tag it, remove it
+  there to take the tag off. `mkdir` under `tag/` makes a tag. Its folders have a date now.
+- A folder can be renamed in place while a FUSE program runs. Before, each folder rename
+  outside its folder failed too, and `cargo` could not make its build folder.
 - The test suite no longer waits for ever when a QEMU ends at once.
 - A program that asks which CPUs it may use (`sched_getaffinity`) hears one, as `nproc` says.
   It got "no such call", and QEMU's libraries warned at every start.
