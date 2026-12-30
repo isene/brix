@@ -1,4 +1,4 @@
-%define VERSION "0.0.379"      ; Brix OS's version: the shell says it, and uname -v
+%define VERSION "0.0.380"      ; Brix OS's version: the shell says it, and uname -v
 
 ; The message types. Each brick hears the types its manifest names (at the end of this file).
 ; A message is 32 bytes: dd type, dd n, then three data words a, b, c.
@@ -212,7 +212,7 @@ KV_EPTP  equ 464                ; dq: the guest's page tables (EPT): where they 
 KV_GPA   equ 472                ; dq: the guest address with no memory yet (KX_EPT)
 KV_IN    equ 480                ; dd: an IN the program answers in kvm_run: its size, 0 for none
 KV_STATE equ 484                ; dd: 0 still, 1 GUEST sent, 2 stopped, 3 wants memory at KV_GPA
-KV_FLUSH equ 488                ; db: 1 when pages left the tables: the CPU forgets what it kept
+KV_FLUSH equ 488                ; dd: goes up when pages left the tables: the CPU then forgets what it kept
 KV_FPU   equ 512                ; the guest's x87, SSE and AVX registers, as XSAVE keeps them
                                 ; (64-byte aligned): a new vCPU's has FCW 0x37F, MXCSR 0x1F80
 KV_SIZE  equ 1536               ; the block's start is 64-byte aligned

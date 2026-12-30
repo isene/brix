@@ -195,12 +195,18 @@ vx_run: push rbx
         push r14
         push r15
         mov rbx, [rdi + 8]
-        mov [vx_blk], rbx
+        mov qword [vx_blk], 0   ; no block of ours yet: GUESTED then carries none
         xor r12d, r12d          ; KX_DONE
         cmp qword [rbx + KV_RUN], 0     ; the vCPU went while its run waited: no run
         je .send
         cmp qword [rbx + KV_EPTP], 0
         je .send
+        mov rsi, rbx            ; the linux brick's block is read-only here (the wall):
+        lea rdi, [vx_cpu]       ; the guest runs from a copy in our own memory, and the
+        mov ecx, KV_SIZE / 8    ; linux brick takes the result from it at GUESTED
+        rep movsq
+        lea rbx, [vx_cpu]
+        mov [vx_blk], rbx
         call vx_check
         jc .nox
         mov rbx, [vx_blk]
@@ -237,9 +243,10 @@ vx_run: push rbx
         mov rdx, [rbx + KV_EPTP]
         mov eax, 0x201A
         vmwrite rax, rdx
-        cmp byte [rbx + KV_FLUSH], 0
+        mov eax, [rbx + KV_FLUSH]       ; pages left the tables since the last run
+        cmp eax, [vx_flseen]
         je .nofl
-        mov byte [rbx + KV_FLUSH], 0
+        mov [vx_flseen], eax
         call vx_inv_all
 .nofl:  call vx_gput
         call vx_host
@@ -1076,7 +1083,10 @@ vx_csp:         resb 4096       ; the guest's control block (VMCS)
 vx_ept:         resb 4 * 4096   ; the guest's page tables (EPT), four deep
 vx_gmem:        resb VX_PAGES * 4096    ; the guest's memory
 vx_hfpu:        resb 1024       ; our x87, SSE and AVX registers while a vCPU runs (XSAVE)
-vx_blk:         resq 1          ; the vCPU vx_run runs (types.inc, KV_)
+vx_blk:         resq 1          ; the vCPU vx_run runs (types.inc, KV_): vx_cpu, or 0
+vx_flseen:      resd 1          ; the block's KV_FLUSH at the last flush
+                alignb 64
+vx_cpu:         resb KV_SIZE    ; our copy of the linux brick's vCPU block
 vx_inv:         resq 2          ; what INVEPT reads
 vx_pa:          resq 1          ; a page's place in memory, for the instruction that takes it
 vx_cr0:         resq 1          ; the control registers as they were

@@ -2194,7 +2194,7 @@ swap_in() {
     type_line "dd if=/swap/$1 of=/dev/brick bs=256K status=none; dash -c 'echo S$swapn \$?'"
     has "S$swapn 0"
 }
-SR=0x2C000                              # room for two linux bricks (0x14000 each since 0.0.372) and sound-c, not three linux bricks
+SR=0x30000                              # room for two linux bricks (0x16000 each since 0.0.380) and sound-c, not three linux bricks
 nasm -f bin -dBARE -dTEST -dSWAP_ROOM=$SR -dSWAPMAP="$T/swap.map" brix.asm -o "$T/swap.efi" \
     && python3 test/swapblobs.py "$T/swap.map" "$T" $SR > "$T/places" \
     && tools/mkfiles "$T/swap.list" "$T/swapfiles.asm" && nasm -f bin "$T/swapfiles.asm" -o "$T/swapfiles" \

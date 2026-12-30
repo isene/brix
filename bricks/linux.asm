@@ -22086,7 +22086,9 @@ lx_kvreset:
         mov qword [lx_kvcpu + 24], 0x600        ; rdx: which CPU this is
         mov word [lx_kvcpu + KV_FPU], 0x37F     ; x87 and SSE as FNINIT leaves them
         mov dword [lx_kvcpu + KV_FPU + 24], 0x1F80
-        mov byte [lx_kvcpu + KV_FLUSH], 1
+        inc dword [lx_kvgen]
+        mov eax, [lx_kvgen]
+        mov [lx_kvcpu + KV_FLUSH], eax
         ret
 
 lx_kvcpu_ctl:                   ; ioctl on the vCPU
@@ -22191,6 +22193,25 @@ lx_kvgo:
 lx_kvdone:
         cmp byte [lx_kvdead], 0
         jne .free
+        mov rsi, [rdi + 8]      ; the vmx brick's copy of the block, 0 if it never ran:
+        test rsi, rsi           ; the guest's registers come back from it. KV_RUN,
+        jz .nc                  ; KV_EPTP, KV_STATE and KV_FLUSH stay ours.
+        push rdi
+        push rsi
+        lea rdi, [lx_kvcpu]
+        mov ecx, KV_RUN / 8
+        rep movsq
+        pop rsi
+        mov rax, [rsi + KV_GPA]
+        mov [lx_kvcpu + KV_GPA], rax
+        mov eax, [rsi + KV_IN]
+        mov [lx_kvcpu + KV_IN], eax
+        add rsi, KV_FPU
+        lea rdi, [lx_kvcpu + KV_FPU]
+        mov ecx, (KV_SIZE - KV_FPU) / 8
+        rep movsq
+        pop rdi
+.nc:
         mov eax, [rdi + 4]
         cmp eax, KX_INTR
         jne .st
@@ -22272,7 +22293,9 @@ lx_kvforget:
         add rdi, rax
         mov ecx, 3
         call lx_kvfree
-        mov byte [lx_kvcpu + KV_FLUSH], 1       ; and the CPU forgets what it kept
+        inc dword [lx_kvgen]    ; and the CPU forgets what it kept
+        mov eax, [lx_kvgen]
+        mov [lx_kvcpu + KV_FLUSH], eax
         pop rdi
         pop rdx
         pop rcx
@@ -24286,6 +24309,7 @@ lx_kvpd:        resq 1          ; the P_PD of the program whose VM it is (/dev/k
 lx_kvmo:        resq 1          ; the MO_ entry of the vCPU's kvm_run
 lx_kvslots:     resb KVM_SLOTS * KS_LEN ; the VM's memory slots
 lx_kvrefs:      resd 1          ; the VM's open files: the VM and its vCPU
+lx_kvgen:       resd 1          ; counts each time pages left the guest's tables
 lx_kvdead:      resb 1          ; 1: all closed while the guest ran: free it when it stops
                 alignb 64
 lx_kvcpu:       resb KV_SIZE    ; the vCPU (types.inc, KV_), which the vmx brick runs

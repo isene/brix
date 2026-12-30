@@ -198,6 +198,7 @@ when it ends. `reboot` and `poweroff` wait the same way, then call the base's
 | Waiting on many files | `poll` and `epoll` | 20181 |
 | Device settings | `ioctl` for terminals, the screen and input | 20788 |
 | `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 21080 |
+| `/dev/kvm` | one guest machine for a program, run by the vmx brick; its memory comes from the program's own room | 21870 |
 
 ## Memory
 

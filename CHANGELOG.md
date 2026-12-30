@@ -1,6 +1,8 @@
 # Changelog
 
-## After 0.0.379, not released yet
+## 0.0.380
+
+Made on Brix OS itself, on the Dell; the last item was found and cured on Linux.
 
 - A program can get 128 KiB of words and settings; it was 8 KiB, so `grep word dir/*`
   over about 100 files said "Argument list too long". Linux allows 2 MiB.
@@ -10,7 +12,7 @@
   one vCPU, for the program that made it. The vmx brick runs the guest with VT-x until
   it uses a port, stops (HLT), or touches memory with no page yet. That memory comes
   from the program's own room, as KVM gives it. A guest's CPUID is answered without
-  VT-x in it. On a CPU with no VT-x, open says ENODEV. Not yet: MMIO, MSRs, an
+  VT-x in it. On a CPU with no VT-x, open says ENODEV. Still missing: MMIO, MSRs, an
   interrupt controller. The test `kvm` runs a 16-bit guest that writes "4" and the byte
   the program answers to its IN.
 - Room for 2048 pieces of shared memory and 2048 objects for the graphics chip, all
@@ -19,6 +21,9 @@
   broke: Mesa got no buffer and read through an empty pointer. The log now says when
   either is full, and names a GPU call that fails the same way again only once. The
   test `memfds` keeps 600 memfds at once.
+- `/dev/kvm` broke on a CPU with VT-x: the vmx brick wrote the guest's registers into
+  the linux brick's memory, which the wall forbids. It now runs the guest from a copy
+  in its own memory, and the linux brick takes the registers back when the guest stops.
 
 ## 0.0.379
 
