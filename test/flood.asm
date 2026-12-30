@@ -7,11 +7,12 @@
 ; 2: port 10 has "good" and nothing more.
 ; 3: flood.py connected to port 12 and sent "world" before "hello"; both must wait
 ;    there, in the right order, though nobody sends "world" a second time.
+; 4: a datagram of 1514 bytes to 127.0.0.1 arrives whole.
 ; It also listens on TCP port 11 and never accepts: flood.py makes 34 connections there.
 ; Beside them a child connects 4 times to 192.0.2.1 port 7, past the gateway, once
 ; DHCP gave an address; flood.py reads the 4 SYNs' first numbers.
 ; The child keeps them open 6 s, as flood.py answers one and sends it 112,000 bytes.
-; It prints "flood: " and a letter a check, y when right and n when not: "flood: yyy"
+; It prints "flood: " and a letter a check, y when right and n when not: "flood: yyyy"
 ; is right. An alarm ends it after 10 s, should anything hang.
 ; Build: nasm -f elf64 flood.asm -o flood.o && ld flood.o -o flood
 default rel
@@ -219,6 +220,55 @@ _start:
         cmp word [buf + 8], 'ld'
         jne .no
         mov byte [msg + 9], 'y'
+        mov eax, 41                     ; 4: 1514 bytes to port 10 at 127.0.0.1
+        mov edi, 2
+        mov esi, 2
+        xor edx, edx
+        syscall
+        test eax, eax
+        js .no
+        lea rdi, [big]                  ; bytes that differ, so a cut or a shift shows
+        mov r12d, eax
+        xor ecx, ecx
+.f4:    mov eax, ecx
+        imul eax, eax, 7
+        mov [rdi + rcx], al
+        inc ecx
+        cmp ecx, 1514
+        jb .f4
+        mov eax, 44                     ; sendto
+        mov edi, r12d
+        lea rsi, [big]
+        mov edx, 1514
+        xor r10d, r10d
+        lea r8, [lo10]
+        mov r9d, 16
+        syscall
+        cmp eax, 1514
+        jne .no
+        mov eax, [ufd]
+        mov [pfd], eax
+        mov word [pfd + 4], 1           ; POLLIN
+        mov eax, 7
+        lea rdi, [pfd]
+        mov esi, 1
+        mov edx, 1000
+        syscall
+        cmp eax, 1
+        jne .no
+        xor eax, eax
+        mov edi, [ufd]
+        lea rsi, [big + 4096]
+        mov edx, 4096
+        syscall
+        cmp eax, 1514
+        jne .no
+        lea rsi, [big]
+        lea rdi, [big + 4096]
+        mov ecx, 1514
+        repe cmpsb
+        jne .no
+        mov byte [msg + 10], 'y'
         jmp .no
 .out4:  xor ebx, ebx                    ; ebx = connections on their way
         mov r14d, -1                    ; the first of them
@@ -293,7 +343,7 @@ _start:
 section .data
 ready:  db "flood: listening", 10
 readylen equ $ - ready
-msg:    db "flood: nnn", 10
+msg:    db "flood: nnnn", 10
 msglen  equ $ - msg
 zed:    db "z"
 any:    dw 2, 9 << 8
@@ -307,6 +357,9 @@ any11:  dw 2, 11 << 8
         dq 0
 any12:  dw 2, 12 << 8
         dd 0
+        dq 0
+lo10:   dw 2, 10 << 8
+        db 127, 0, 0, 1
         dq 0
 lo:     dw 2, 9 << 8
         db 127, 0, 0, 1

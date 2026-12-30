@@ -1308,11 +1308,8 @@ lx_dimchk:
         mov byte [lx_dimset], 1
 .go:    cmp byte [lx_eppman], 0 ; the CPU's energy setting follows the charger: 192 on
         jne .lit                ; battery, 128 with a charger in or with no battery.
-        mov rax, [lx_now]       ; Scrolling in gaze drew 0.7 W less at 192, at 60 pictures
-        cmp rax, [lx_bend]      ; a second both ways (0.0.344 on the Dell).
-        jb .lit                 ; lx_boost has it now
-        mov qword [lx_bend], 0
-        call lx_eppwant
+        call lx_eppwant         ; Scrolling in gaze drew 0.7 W less at 192, at 60 pictures
+                                ; a second both ways (0.0.344 on the Dell).
 .ep:    mov eax, [lx_epp]
         test eax, eax
         jnz .ep2
@@ -9008,13 +9005,21 @@ lx_move:
         cmp rax, rdi
         jbe .end
         inc r14d                ; no place has room for it twice over: half of that spare,
-        cmp r14d, 3             ; a quarter, none. A 93 MB file once got ENOSPC with 594
-        ja .full                ; MiB free
-        xor edx, edx
-        cmp r14d, 3
-        je .none
-        mov rdx, r13
-        mov ecx, r14d
+        mov ecx, r14d           ; a quarter, none. A 93 MB file once got ENOSPC with 594
+        and ecx, 0x7F           ; MiB free
+        cmp ecx, 3
+        ja .full
+        jb .less
+        test r14d, 0x80         ; but before none, once: the other files' spare room
+        jnz .bare
+        mov r14d, 0x80
+        call .take
+        lea rdx, [r13 * 2]
+        jnz .try                ; some gave: from twice over again
+        mov r14d, 0x83
+.bare:  xor edx, edx
+        jmp .none
+.less:  mov rdx, r13
         shr rdx, cl
 .none:  lea rdx, [rdx + r13 + 7]
         and rdx, -8
@@ -9031,6 +9036,41 @@ lx_move:
         jc .full
         call .split
         jmp .fill
+
+; .take: each file with over 2 MiB to spare keeps 1 MiB of it, and the rest is a free
+; place. ZF = 0 when one gave some. Without it a log of 291 MB kept 290 MB more to
+; itself, and new files got ENOSPC while df showed 388 MB. Changes rax rcx rdx r8 r9.
+.take:  push rdi
+        push rsi
+        push r12
+        push r13
+        xor r12d, r12d
+        mov rdi, lx_ram
+.tk:    mov rsi, [rdi]
+        test rsi, rsi
+        jz .tkd
+        cmp byte [rdi + 24], 0
+        je .tkn
+        mov r13, [rdi + 8]
+        lea rdx, [r13 + 0x100000 + 7]
+        and rdx, -8
+        lea rax, [rdx + RAM_HDR + 0x100000]
+        cmp rsi, rax
+        jbe .tkn
+        call .split
+        cmp rsi, [rdi]
+        je .tkn                 ; no memory for the free place's header
+        inc r12d
+.tkn:   add rdi, [rdi]
+        jmp .tk
+.tkd:   test r12d, r12d
+        jz .tkr
+        inc qword [lx_fmoved]   ; never 0 again: ZF = 0
+.tkr:   pop r13
+        pop r12
+        pop rsi
+        pop rdi
+        ret
 
 ; .split: the place at rdi gets room for rdx bytes. What is left of it stays a free
 ; place of its own: an empty folder once took 82 MiB. Changes rax rcx rdx r8 r9.
@@ -14093,7 +14133,7 @@ lx_hwmap:
 ; and \files. Else, with the files' place on the laptop's own disk, the next image's
 ; room there. Whole sectors only, LX_BOOTB bytes at most. r9d = 0 to read, 1 to write;
 ; rsi = the program's buffer, rdx = bytes, r8 = the place in the part. The call waits
-; for the disk: rax = the bytes, EAGAIN while a save has the disk.
+; for the disk, and for a save that has it: rax = the bytes.
 lx_bootio:
         test rdx, rdx
         jz lx_zero
@@ -14105,14 +14145,14 @@ lx_bootio:
         ja lx_einval
         cmp dword [lx_ddrive], 0
         je .eio
-        cmp qword [lx_dnext], 0
+.again: cmp qword [lx_dnext], 0
         je .eio                 ; the disk went
         cmp byte [lx_fbusy], 0
-        jne lx_eagain
+        jne .busy
         cmp byte [lx_vbusy], 0
-        jne lx_eagain
+        jne .busy
         cmp qword [lx_dwhen], 0
-        jne lx_eagain
+        jne .busy
         push r12
         push r13
         push r14
@@ -14194,11 +14234,30 @@ lx_bootio:
         jmp .out
 .eio:   mov rax, -5
         ret
+.busy:  call lx_bnap
+        jmp .again
+
+; lx_bnap: a save has the disk: wait 5 ms, with the call's rsi, rdx, r8 and r9 kept.
+; /dev/boot and /dev/nvme said EAGAIN here, and a dd just after a command that saved
+; something ended with a read error.
+lx_bnap:
+        push rsi
+        push rdx
+        push r8
+        push r9
+        mov rax, [lx_now]
+        add rax, 5
+        call lx_nap
+        pop r9
+        pop r8
+        pop rdx
+        pop rsi
+        ret
 
 ; lx_nvio: /dev/nvme, the laptop's own disk through the nvme brick. Whole sectors only,
 ; LX_BOOTB bytes at most. rsi = the program's buffer, rdx = bytes, r8 = the place on
-; the disk. The call waits for the disk: rax = the bytes, EAGAIN while a save or
-; /dev/boot has lx_bbk.
+; the disk. The call waits for the disk, and while a save or /dev/boot has lx_bbk:
+; rax = the bytes.
 lx_nvio:
         test rdx, rdx
         jz lx_zero
@@ -14208,8 +14267,8 @@ lx_nvio:
         jnz lx_einval
         cmp rdx, LX_BOOTB
         ja lx_einval
-        cmp byte [lx_fbusy], 0
-        jne lx_eagain
+.again: cmp byte [lx_fbusy], 0
+        jne .busy
         push r12
         push r13
         mov r12, rsi
@@ -14246,6 +14305,8 @@ lx_nvio:
         ret
 .fail:  mov rax, -5             ; EIO
         jmp .out
+.busy:  call lx_bnap
+        jmp .again
 
 ; lx_stio: /dev/store, the store on the laptop's own disk through the nvme brick, which
 ; lets no sector outside the store's own file be written. Any place and length, as on a
@@ -19811,8 +19872,12 @@ udp_send:
         add r11, [r12 + rax + 8]
         inc rcx
         jmp .sum
-.sized: mov rax, -90            ; EMSGSIZE: more than one frame takes
-        cmp r11, 1472
+.sized: mov rax, -90            ; EMSGSIZE: more than one frame takes. Inside this machine
+        mov ecx, 1472           ; that is the loop's buffer (2048 with 42 bytes of headers):
+        cmp r14b, 127           ; QEMU sends a guest's whole frames, 1514 bytes, that way
+        jne .most
+        mov ecx, 2006
+.most:  cmp r11, rcx
         ja .out
         test dword [rbx + SK_FLAGS], SO_ICMP
         jz .fits
@@ -22127,7 +22192,6 @@ lx_dflip:
         mov [lx_flc], ecx
         push rdx
         call lx_fresh
-        call lx_boost
         pop rdx
         add rax, 18             ; a panel leaving self refresh does not count: enough then
         mov [lx_flt], rax
@@ -22149,58 +22213,6 @@ lx_dflip:
         jmp lx_shown
 .show:  mov edi, [rdx + 4]
         jmp lx_show
-
-; lx_boost: rax = the time now, at each picture. Motion that starts (LX_BPICS pictures
-; within LX_BNEAR ms of each other, after a rest of LX_BREST ms) gets a quicker CPU for LX_BMS ms: at the battery's setting
-; the CPU speeds up too late and the first second loses pictures. Typing and the status
-; bar draw one picture at a time and get none. When the pictures stop before that,
-; lx_dimchk ends it. Not with a setting made by hand. Keeps rax.
-LX_BREST equ 150
-LX_BNEAR equ 40
-LX_BPICS equ 2
-LX_BMS  equ 2000
-LX_BEPP equ 32
-lx_boost:
-        mov rcx, rax
-        sub rcx, [lx_blast]
-        mov [lx_blast], rax
-        cmp rcx, LX_BREST
-        jbe .on
-        mov dword [lx_bn], 0
-        jmp .n
-.on:    cmp dword [lx_bn], LX_BPICS
-        jae .end
-        cmp rcx, LX_BNEAR
-        ja .r
-.n:     inc dword [lx_bn]
-        cmp dword [lx_bn], LX_BPICS
-        jne .r
-        cmp byte [lx_eppman], 0
-        jne .r
-        lea rcx, [rax + LX_BMS]
-        mov [lx_bend], rcx
-        mov ecx, LX_BEPP + 1
-        jmp .set
-.end:   cmp qword [lx_bend], 0
-        je .r
-        cmp rax, [lx_bend]
-        jb .r
-        mov qword [lx_bend], 0
-        cmp byte [lx_eppman], 0
-        jne .r
-        push rax
-        call lx_eppwant
-        pop rax
-.set:   cmp [lx_epp], ecx
-        je .r
-        mov [lx_epp], ecx       ; the other cores see it when they next take a thread
-        push rax
-        push r8
-        lea eax, [rcx - 1]
-        call lx_eppset
-        pop r8
-        pop rax
-.r:     ret
 
 ; lx_eppwant: ecx = the energy setting + 1 for the charger as it is. Changes rax.
 lx_eppwant:
@@ -23349,12 +23361,12 @@ lx_pself:
         LXF DIR, "/sys/dev/char/226:0"          ; the same card under its other node:
         LXF DIR, "/sys/dev/char/226:0/device"   ; WebKit looks for the screen there
         LXF DIR, "/sys/dev/char/226:0/device/drm"
-        LXDEV FT_PROC + 45 * 256, "/sys/dev/char/226:0/device/uevent"
-        LXDEV FT_PROC + 46 * 256, "/sys/dev/char/226:0/device/vendor"
-        LXDEV FT_PROC + 47 * 256, "/sys/dev/char/226:0/device/device"
-        LXDEV FT_PROC + 48 * 256, "/sys/dev/char/226:0/device/revision"
-        LXDEV FT_PROC + 49 * 256, "/sys/dev/char/226:0/device/subsystem_vendor"
-        LXDEV FT_PROC + 50 * 256, "/sys/dev/char/226:0/device/subsystem_device"
+        LXDEV FT_PROC + 46 * 256, "/sys/dev/char/226:0/device/uevent"
+        LXDEV FT_PROC + 47 * 256, "/sys/dev/char/226:0/device/vendor"
+        LXDEV FT_PROC + 48 * 256, "/sys/dev/char/226:0/device/device"
+        LXDEV FT_PROC + 49 * 256, "/sys/dev/char/226:0/device/revision"
+        LXDEV FT_PROC + 50 * 256, "/sys/dev/char/226:0/device/subsystem_vendor"
+        LXDEV FT_PROC + 51 * 256, "/sys/dev/char/226:0/device/subsystem_device"
         LXF DIR, "/sys/class/power_supply"      ; a laptop's battery, as Linux shows it
         LXF DIR, "/sys/class/power_supply/BAT0"
         LXDEV FT_PROC + 16 * 256, "/sys/class/power_supply/BAT0/capacity"
@@ -23764,9 +23776,6 @@ lx_f2nx:        resd 1          ; the slot to name anew next
 lx_f2ph:        resq LX_FFN     ; the picture in each slot (physical), 0 none
 lx_f2u:         resb LX_FFN * LX_FULEN  ; each slot's kept piece: dd used, x, y, w, h, dots at 32
 lx_f2ok:        resd 1          ; pictures shown without a copy: 0 not looked, 1 yes, 2 no
-lx_bn:          resd 1          ; lx_boost: pictures since the last rest, LX_BPICS at most
-lx_blast:       resq 1          ; when the last one came
-lx_bend:        resq 1          ; when the quicker CPU ends, 0 for not now
                 alignb 8
 lx_fifos:       resb FI_N * FI_SIZE     ; the named pipes
 lx_fifon:       resd 1          ; how many there are

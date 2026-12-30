@@ -1,5 +1,23 @@
 # Changelog
 
+## After 0.0.378, not released yet
+
+Made and tested on Brix OS itself, on the Dell.
+
+- A disk with files that grew had less room than `df` said. A growing file gets up to twice
+  its size as room, and kept it for good. When a new file finds no place, each file with
+  over 2 MiB to spare now keeps 1 MiB and gives the rest back.
+- A program can send up to 2006 bytes in one datagram to its own machine; it was 1472.
+  QEMU's cable between two guests is such datagrams, and lost every full frame, so a new
+  connection in the `flood` test sent 0 bytes.
+- Both names of the graphics card, `card0` and `renderD128`, say which PCI card they are.
+  One was wrong, so gaze could not match the screen: 61 pictures a second, now 119 (test
+  screen).
+- The CPU boost at the start of a scroll (0.0.373) is out: nobody could feel a
+  difference, and it cost about 4 W while it was on.
+- The test suite no longer waits for ever when a QEMU ends at once.
+- Idle cost: none. The files are walked only when a new file finds no place.
+
 ## 0.0.378
 
 The KVM brick's second step: the guest has memory of its own.

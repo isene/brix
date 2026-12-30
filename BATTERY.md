@@ -39,6 +39,7 @@ Each line is one step, with the version that brought it.
 | 0.0.335 | The timer sleeps up to 500 ms again; the stale screen was a fault in bare, cured in bare 0.2.63 | 2.58 W lit at 60%, 5 wake-ups a second |
 | 0.0.372 | The panel's power is cut while the screen is dark | dark 1.05 W, was 1.50 to 1.59 W |
 | 0.0.372 | The touch row goes dark when the screen dims | about 0.07 W (1.77 against 1.84 W) |
+| after 0.0.378 | No CPU boost at the start of a scroll (0.0.373 had one) | 12.5 to 13 W while scrolling, 17 W with the boost |
 | 0.0.192 | The screen asks for the memory speed it needs | 5.9 W became 5.3 W |
 | 0.0.194 | The panel shows a still picture itself (self refresh) | 5.6 W became 4.6 W |
 | 0.0.222 | The wifi radio sleeps between a network's beacons | 3.20 W became 2.90 W |
@@ -405,6 +406,9 @@ until the deep sleep worked. Geir asked for them on 2026-12-20.
   The chip then stays in package C2 and draws 4.8 W.
 - **Before 0.0.193, reading 8 bytes of a device's registers through `/dev/mem`
   gave the low 4 bytes twice.** The brick now reads 4 at a time.
+- The CPU's energy setting while a page scrolls (2026-12-30, tested with 128, 192, 96, 64 and 32).
+  It is a step: 128 and 192 cost 1.4 W in the cores, 96 and lower 4.7 to 5.8 W. The low
+  settings lose fewer pictures, but nobody could feel it, so 0.0.373's one-second boost is out.
 
 ## Tried, with no gain
 

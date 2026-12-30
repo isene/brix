@@ -59,7 +59,8 @@ boot() {
     Q=$!
     tee "$T/serial" < "$T/s.out" > /dev/null &
     tee "$T/monitor" < "$T/m.out" > /dev/null &
-    exec 3>"$T/s.in" 4>"$T/m.in"
+    # <>, not >: with > this waits for ever when QEMU has ended at once
+    exec 3<>"$T/s.in" 4<>"$T/m.in"
 }
 boot "$T/test.efi"
 
@@ -1069,6 +1070,12 @@ type_line "dash -c 'while read a b c; do echo I\"\"N \$a \$b \$c; done < /proc/i
 seen_re "IN 0: [0-9]+ timer" && seen_re "IN 1: [0-9]+ keyboard" \
     && ok "/proc/interrupts counts each interrupt line and names its brick" \
     || bad "/proc/interrupts counts each interrupt line and names its brick"
+# The graphics card has two names under /sys. WebKit looks for the screen under 226:0; with its
+# files one number off it found none, and drew 60 pictures a second in place of 120.
+type_line "dash -c 'd=/sys/dev/char/226; read a < \$d:0/device/uevent; read b < \$d:128/device/uevent; echo G\"\"C \$a \$b end'"
+seen "GC PCI_SLOT_NAME=0000:00:02.0 PCI_SLOT_NAME=0000:00:02.0 end" \
+    && ok "both names of the graphics card say which PCI card it is" \
+    || bad "both names of the graphics card say which PCI card it is"
 # /dev/probe: while on, the base times each brick's messages; off, the counts stay as they were
 type_line "dash -c 'cat /dev/probe; echo on > /dev/probe; sleep 1; echo off > /dev/probe; cat /dev/probe > /pr1; sleep 1; cat /dev/probe > /pr2; cmp /pr1 /pr2 > /dev/null && echo P\"\"R same; while read l; do echo P\"\"B \$l; done < /pr1; echo bad > /dev/probe || echo P\"\"R end'"
 seen "PR end" && seen "PR same" && seen_re "PB probe: off, (the clock at [0-9]+ MHz|times in the clock's ticks)" \
@@ -1683,6 +1690,9 @@ grep -qx "flood: only the SYN with right checksums and IP version got an answer"
 has "flood: yyy" \
     && ok "bytes that arrive before the ones in front of them are kept: nobody has to send them twice" \
     || bad "bytes that arrive before the ones in front of them are kept: nobody has to send them twice"
+has "flood: yyyy" \
+    && ok "a datagram of 1514 bytes goes whole from this machine to itself, where 1472 was the most" \
+    || bad "a datagram of 1514 bytes goes whole from this machine to itself, where 1472 was the most"
 grep -qx "flood: our SYN says window scale 5, and 112000 bytes nobody read were taken" "$T/flood" \
     && ok "a connection Brix OS opens scales its window: 112,000 bytes wait unread, where 64 KiB was the most" \
     || bad "a connection Brix OS opens scales its window: 112,000 bytes wait unread, where 64 KiB was the most ($(grep 'our SYN' "$T/flood"))"

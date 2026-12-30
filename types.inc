@@ -198,7 +198,7 @@ DG_IP    equ 4                  ; port, dd the bytes, then those
 DG_PORT  equ 8
 DG_N     equ 12
 DG_DATA  equ 16
-DG_SIZE  equ 1536
+DG_SIZE  equ 2048
 
 ; A brick's manifest says which message types it hears and sends, and which interrupt
 ; lines it may open, a bit for each: bit(KEY) | bit(TEXT). The base hands a brick only
