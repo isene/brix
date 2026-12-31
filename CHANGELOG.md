@@ -1,5 +1,14 @@
 # Changelog
 
+## After 0.0.383, not released yet
+
+- `/dev/nvme` reads at any place and any length, as `/dev/store` does. A read had to be
+  whole sectors of at most 64 KiB, and fuse2fs reads a partition's table of block groups
+  in one call of several hundred KiB, so it could not open the laptop's Linux disk. Now
+  `fuse2fs -o ro,fakeroot,offset=BYTES -f -s /dev/nvme /mnt` can, with BYTES the
+  partition's first sector times 512. The suite reads 7 bytes at an odd place and
+  200000 bytes at once.
+
 ## 0.0.383
 
 - A guest on `/dev/kvm` has up to four CPUs (`-smp 4`). They take turns on one core of

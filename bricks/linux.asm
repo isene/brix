@@ -14408,59 +14408,14 @@ lx_bnap:
         pop rsi
         ret
 
-; lx_nvio: /dev/nvme, the laptop's own disk through the nvme brick. Whole sectors only,
-; LX_BOOTB bytes at most. rsi = the program's buffer, rdx = bytes, r8 = the place on
-; the disk. The call waits for the disk, and while a save or /dev/boot has lx_bbk:
-; rax = the bytes.
+; lx_nvio: /dev/nvme, the laptop's own disk through the nvme brick, for reading only.
+; Any place and length, as on a Linux disk: fuse2fs reads a partition's table of block
+; groups in one call of several hundred KiB. rsi = the program's buffer, rdx = bytes,
+; r8 = the place on the disk: rax = the bytes. A read past the disk's end is EIO.
 lx_nvio:
-        test rdx, rdx
-        jz lx_zero
-        mov rax, rdx
-        or rax, r8
-        test eax, 511
-        jnz lx_einval
-        cmp rdx, LX_BOOTB
-        ja lx_einval
-.again: cmp byte [lx_fbusy], 0
-        jne .busy
-        push r12
-        push r13
-        mov r12, rsi
-        mov r13, rdx
-        call lx_fbset           ; no save starts meanwhile
-        lea rax, [lx_bbk]
-        call phys
-        mov rcx, rax            ; b = the memory, the disk's until DONE
-        mov rdx, r8
-        shr rdx, 9              ; a = the first sector
-        mov r8, r13
-        mov byte [lx_bgot], 0
-        mov esi, DK_NVME * 2
-        mov edi, DISK
-        call send
-        test eax, eax
-        jnz .fail
-        mov byte [lx_bout], 1   ; the disk works on lx_bbk until its DONE
-.w:     cmp byte [lx_bgot], 0
-        jne .got
-        call lx_sleep
-        jmp .w
-.got:   cmp dword [lx_bst], 0
-        jne .fail
-        lea rsi, [lx_bbk]
-        mov rdi, r12
-        mov rcx, r13
-        cld
-        rep movsb
-        mov rax, r13
-.out:   mov byte [lx_fbusy], 0
-        pop r13
-        pop r12
-        ret
-.fail:  mov rax, -5             ; EIO
-        jmp .out
-.busy:  call lx_bnap
-        jmp .again
+        mov rcx, 1 << 40        ; the disk's sectors are not known here: the disk says EIO
+        mov r9d, DK_NVME << 8   ; read
+        jmp lx_dkio
 
 ; lx_stio: /dev/store, the store on the laptop's own disk through the nvme brick, which
 ; lets no sector outside the store's own file be written. Any place and length, as on a
