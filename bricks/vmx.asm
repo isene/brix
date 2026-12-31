@@ -420,6 +420,7 @@ vx_run: push rbx
 
 .rdmsr: mov ecx, [rbx + 16]
         call vx_rdmsr
+        jc .gp                  ; a register the guest's CPU lacks
         mov edx, eax
         mov [rbx], rdx
         shr rax, 32

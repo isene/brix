@@ -837,6 +837,10 @@ type_line "dash -c 'printf \"b 2\\na 10\\nc 1\\n\" | sort -k2n | sed -n 1p | sed
 seen "SKc 1" && seen "UQx" && seen "GW1 HChel DT1970 SQ1,2,3 TRabcc TL2 3" \
     && ok "sort -k, uniq -d, grep -w, head -c, date +FORMAT, seq -s, tr -s and tail -n +N" \
     || bad "sort -k, uniq -d, grep -w, head -c, date +FORMAT, seq -s, tr -s and tail -n +N"
+type_line "dash -c 'read x; echo LL\${#x}'"; sleep 1
+type_line "$(printf 'a%.0s' $(seq 600))"
+seen "LL600" && ok "a typed line of 600 bytes reaches a program whole in line mode" \
+    || bad "a typed line of 600 bytes reaches a program whole in line mode"
 type_line "dash -c 'yes > /dev/null & top; read a b c d e f g h i j k l m u s r < /proc/\$!/stat; echo TICKS \$((u + s)); kill \$!'"
 seen_re " +[0-9]+ +([4-9][0-9]|100) +[0-9]+ +[0-9]+:[0-9][0-9] yes" && seen_re "TICKS ([5-9][0-9]|[1-9][0-9][0-9]+)" \
     && ok "top finds yes taking most of the CPU, and /proc/N/stat counts its ticks" \
@@ -2261,14 +2265,17 @@ if [ -w /dev/kvm ] && [ -z "${ACCEL:-}" ] && [ -f $OVMF/OVMF_CODE_4M.fd ]; then
     kill $Q 2>/dev/null; wait $Q 2>/dev/null     # never two QEMUs at once
     test/kvmq.sh 100 'mkdir -p /var/tmp; cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/vars.fd' \
         'qemu-system-x86_64 -accel kvm -machine pc,kernel-irqchip=split -cpu max -m 64 -net none -display none -bios /opt/tiny.bin -device isa-debug-exit,iobase=0x501 -serial stdio -monitor none < /dev/null; true' \
-        'sh -c "(sleep 50; echo dirname /guest-answer/x; sleep 6) | qemu-system-x86_64 -accel kvm -machine pc,kernel-irqchip=split -cpu max -smp 4 -m 296 -net none -display none -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=/tmp/vars.fd -drive if=virtio,format=raw,file=fat:rw:/opt/esp -serial stdio -monitor none >/tmp/q.out 2>/tmp/q.err & sleep 62; kill $!; wait; grep -q 3.other.cores /tmp/q.out && grep -v answer/x /tmp/q.out | grep -q guest-answer && echo the-guest-answered"' \
+        'sh -c "(sleep 50; echo dirname /guest-answer/x; sleep 3; echo dd if=/dev/msr bs=8 skip=99999 count=1 status=none \|\| echo msr-is-none; sleep 4) | qemu-system-x86_64 -accel kvm -machine pc,kernel-irqchip=split -cpu max -smp 4 -m 296 -net none -display none -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=/tmp/vars.fd -drive if=virtio,format=raw,file=fat:rw:/opt/esp -serial stdio -monitor none >/tmp/q.out 2>/tmp/q.err & sleep 62; kill $!; wait; grep -q 3.other.cores /tmp/q.out && grep -v answer/x /tmp/q.out | grep -q guest-answer && echo the-guest-answered; grep -v echo.msr /tmp/q.out | grep -q msr-is-none && echo the-guest-lacks-it"' \
         > "$T/kq.out" 2>&1
     grep -qx "KVM1T" "$T/kq.out" \
-        && ok "a guest's TEST and CMP on a device's memory set the right flags" \
-        || { bad "a guest's TEST and CMP on a device's memory set the right flags"; tail -n 5 "$T/kq.out"; }
+        && ok "a guest's TEST, CMP, AND, OR and other sums on a device's memory come out right" \
+        || { bad "a guest's TEST, CMP, AND, OR and other sums on a device's memory come out right"; tail -n 5 "$T/kq.out"; }
     grep -qx "the-guest-answered" "$T/kq.out" \
         && ok "QEMU boots Brix OS as a guest with four cores through /dev/kvm, and the guest runs a typed command" \
         || { bad "QEMU boots Brix OS as a guest with four cores through /dev/kvm, and the guest runs a typed command"; tail -n 5 "$T/kq.out"; }
+    grep -qx "the-guest-lacks-it" "$T/kq.out" \
+        && ok "a guest's read of a register its CPU lacks is an error in the guest" \
+        || { bad "a guest's read of a register its CPU lacks is an error in the guest"; tail -n 5 "$T/kq.out"; }
 fi
 [ $fails = 0 ] && echo "all passed" || { echo "$fails failed"; tail -c 800 "$T/serial"; }
 exit $fails

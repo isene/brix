@@ -1,7 +1,8 @@
 ; A firmware of 64 KiB for test/kvmq.sh: QEMU's `-bios`. It says "KVM1" on the serial
-; port, proves a write to its own memory and a read back, says "T" when TEST and CMP on a
-; device's memory give the right flags ("F" if not), and ends QEMU through the
-; isa-debug-exit card (port 0x501). The CPU starts at the last 16 bytes, in 16-bit mode.
+; port, proves a write to its own memory and a read back, says "T" when TEST, CMP and the
+; sums (AND, OR, XOR, ADD, SUB) on a device's memory come out right ("F" if not), and
+; ends QEMU through the isa-debug-exit card (port 0x501). The CPU starts at the last 16
+; bytes, in 16-bit mode.
         bits 16
         org 0
 start:  mov dx, 0x3F8
@@ -52,6 +53,28 @@ pm:     mov ax, 16
         mov eax, 0x11
         cmp eax, [ebx]
         jbe .say
+        or dword [ebx], 3       ; sums that change that memory in place: a read, then a
+        jz .say                 ; write of the new value
+        and dword [ebx], ~1     ; 0x12
+        jz .say
+        xor byte [ebx], 2       ; 0x10
+        add dword [ebx], 0x20   ; 0x30
+        mov eax, 0x10
+        sub [ebx], eax          ; 0x20
+        jbe .say
+        mov eax, 0x0F
+        or eax, [ebx]           ; and sums into a register
+        cmp eax, 0x2F
+        jne .say
+        and eax, [ebx]
+        cmp eax, 0x20
+        jne .say
+        cmp dword [ebx], 0x20
+        jne .say
+        and dword [ebx], 0
+        jnz .say
+        cmp byte [ebx], 0
+        jne .say
         mov cl, 'T'
 .say:   mov dx, 0x3F8
         mov al, cl

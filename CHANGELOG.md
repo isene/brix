@@ -1,7 +1,23 @@
 # Changelog
 
-## After 0.0.385, not released yet
+## 0.0.386
 
+- A guest on `/dev/kvm` may AND, OR, XOR, ADD, ADC, SUB and SBB a device's memory. The
+  third suite run on the Dell's own `/dev/kvm` went to the end, and its log named
+  `and dword [r13], ~1` (the USB chip's stop) seven times and an AND on the HPET twice.
+  The memory is read, the sum is made with the guest's flags, and the new value is
+  written: two stops at QEMU for one instruction. A sum into a register reads once.
+- A guest's read of an MSR its CPU lacks is a fault in the guest, as on Linux's KVM.
+  Before, every unknown one read as 0, so a guest's `/dev/msr` gave no error for
+  register 99999 and its `/proc/power` showed sleep counters that are not there. The
+  ranges Linux's KVM answers still read as 0.
+- A typed line may be 4095 bytes long before Enter, as on Linux; it was 255. A line the
+  suite typed before the shell was ready was cut there, so `kill -STOP` became
+  `kill -S` and the checks after it failed. In a guest on the Dell's `/dev/kvm`, where
+  the shell is slower, every long line was cut. Cost: 34 KiB more memory.
+- The tiny guest of the suite does those sums on the IOAPIC's first register, and the
+  guest Brix OS reads register 99999 and must get an error: two checks more (353).
+  Cost: none at rest; the code runs only while a guest does.
 - `netwait` also waits until the name server answers, once a second, up to the same
   60 s. On the Dell the tab gaze showed first at login stayed black, and a tab loaded
   later worked. That first load went out 33.6 s after the start; ferry's name lookup had

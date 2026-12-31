@@ -1,4 +1,4 @@
-%define VERSION "0.0.385"      ; Brix OS's version: the shell says it, and uname -v
+%define VERSION "0.0.386"      ; Brix OS's version: the shell says it, and uname -v
 
 ; The message types. Each brick hears the types its manifest names (at the end of this file).
 ; A message is 32 bytes: dd type, dd n, then three data words a, b, c.
@@ -250,7 +250,8 @@ KX_EMUL  equ 3                  ; an instruction the linux brick does for it: a 
 ; KV_MSRCODE prefix: the routines both bricks use on a vCPU block's registers (MSRs).
 ;   prefix_msrfind: ecx = number, rbx = the block, edx = 1 to make room for a new one.
 ;       rax = where its value is, or 0. Changes r8 r9.
-;   prefix_msrget: ecx, rbx. rax = its value. Changes rdx r8 r9.
+;   prefix_msrget: ecx, rbx. rax = its value; CF = 1 (and 0): the guest's CPU has no
+;       such register. Changes rdx r8 r9.
 ;   prefix_msrset: ecx, rax = the value, rbx. Changes rdx r8 r9 r10.
 %macro KV_MSRCODE 1
 %1_msrfind:
@@ -321,7 +322,34 @@ KX_EMUL  equ 3                  ; an instruction the linux brick does for it: a 
         shl rax, 32             ; the microcode's revision
         cmp ecx, 0x8B
         je .r
-        xor eax, eax
+        xor eax, eax            ; the rest read as 0 where Linux's KVM answers too: the
+        cmp ecx, 0x300          ; plain ones, the machine check banks, the timer's
+        jb .ok                  ; deadline, the APIC's, the system call ones, KVM's own,
+        mov edx, ecx            ; AMD's. Any other the guest's CPU lacks.
+        sub edx, 0x400
+        cmp edx, 0x80
+        jb .ok
+        mov edx, ecx
+        sub edx, 0x800
+        cmp edx, 0x100
+        jb .ok
+        cmp ecx, 0x6E0
+        je .r
+        mov edx, ecx
+        sub edx, 0xC0000080
+        cmp edx, 0x84
+        jb .ok
+        mov edx, ecx
+        sub edx, 0x4B564D00
+        cmp edx, 0x100
+        jb .ok
+        mov edx, ecx
+        sub edx, 0xC0010000
+        cmp edx, 0x2000
+        jb .ok
+        stc
+        ret
+.ok:    clc
         ret
 %1_msrset:
         mov r10, rax
