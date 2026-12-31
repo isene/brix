@@ -21,8 +21,8 @@ window manager) and glass (the terminal), and Fe2O3 programs written in
 Rust: scribe (the editor), pointer (the file manager), tock (the
 calendar), astro and the CHasm configurators. Debian's own shell, dash,
 runs too, with its shared C library, and so do WebKit's test browser,
-gaze, Syncthing (a Go program) and the ssh client, put on the boot disk
-through `files.list`. OpenSSH's server runs too, when the boot disk brings
+gaze, ferry (which keeps folders in step) and the ssh client, put on the
+boot disk through `files.list`. OpenSSH's server runs too, when the boot disk brings
 it: a key login gets bare on a terminal of its own. When the boot disk
 brings `/etc/rc`, `/bin/sh` runs it at boot, so a stick can start sshd.
 

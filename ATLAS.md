@@ -337,7 +337,7 @@ Files come from three places, searched in this order:
 | Written in Simpler | 66 tools in `/bin`: ls, cat, cp, mv, rm, sort, find, diff, ps, grep, awk ..., and the readers of FAT sticks and Linux disks, `fat` and `ext4` (`userland/*.smplr`) |
 | Written in Rust, our own | The Fe2O3 programs (scribe, pointer, astro, tock, launch, the configurators), gaze and deck |
 | Taken unchanged from Debian or Ubuntu | dash, zenity, ssh, e2fsck and fuse2fs, glibc and its loader, and what gaze needs: WebKit, GTK, Mesa and GStreamer. They are copied from the builder's Linux at build time and are not in the repo |
-| Taken unchanged from elsewhere | Claude Code and Syncthing (their makers' Linux builds), Intel's firmware for wifi, screen and sound, the DejaVu fonts, Mozilla's list of trusted roots |
+| Taken unchanged from elsewhere | Claude Code (its maker's Linux build), Intel's firmware for wifi, screen and sound, the DejaVu fonts, Mozilla's list of trusted roots |
 | From the Linux kernel | No code. Brix OS answers the same system calls, and its drivers use facts read from Linux's drivers and Intel's papers: register numbers and the order of steps |
 
 ## Four images from one source
