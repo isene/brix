@@ -114,14 +114,14 @@ again after the login, for that same build only.
 | cavs | 1,558 | Intel's Arrow Lake sound chip and its four amplifiers: loads their firmware, then plays what `SOUND` lends; asleep when nothing plays |
 | crypt | 829 | a ciphered files' place: asks for the passphrase, makes the keys (PBKDF2, HMAC-SHA1), then AES-256-XTS between linux's `VAULT` and the disk's `DISK` |
 | shell | 230 | a tiny shell: `help bricks mem echo clear reboot off` |
-| linux | 26,930 | Linux programs (below) |
+| linux | 26,988 | Linux programs (below) |
 | tcpip | 2,856 | TCP, UDP and ping over IPv4, with ARP and DHCP: the connections behind linux's sockets, which `LINK` names; `FRAME` in, `WIRE` out |
 | net | 330 | QEMU's virtio network card: `FRAME` brings frames in, `WIRE` lends one out, `SENT` gives it back |
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 | hostile | 77 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
 
-The base and the bricks come to 54,387 lines of assembly. The linux brick is
+The base and the bricks come to 54,445 lines of assembly. The linux brick is
 50% of them.
 
 ### A key press, step by step
@@ -188,17 +188,17 @@ when it ends. `reboot` and `poweroff` wait the same way, then call the base's
 | eventfd and shared memory | `eventfd`, `memfd_create`, `/proc` files written at each read | 11312 |
 | FUSE | `/dev/fuse`, `mount` and `umount2`: a folder whose files a program serves, for reading and writing | 11709 |
 | Hardware files | `/dev/mem`, `/dev/msr`, `/dev/port`, `/dev/pci`, `/dev/boot` (the boot partition, so Brix OS installs itself) | 13455 |
-| Channels | 64 KiB rings of bytes under pipes, sockets and terminals | 16168 |
-| Named pipes | `mknod` and `mkfifo`: a pipe with a name, an empty file on disk and a ring in memory | 16690 |
-| Terminals and line mode | `/dev/ptmx`, `/dev/pts/N`, Enter and Backspace | 16887 |
-| Sockets | Unix sockets, and TCP and UDP when there is a network card | 17251 |
-| The files on disk | loads them at start, saves each changed 2 MiB piece, through `DISK` | 17906 |
-| Sound | `/dev/dsp`: full buffers go to the sound brick by `SOUND` | 19189 |
-| The network | the sockets behind TCP and UDP: their rings, ports and what `LINK` says; the tcpip brick has the connections | 19425 |
-| Waiting on many files | `poll` and `epoll` | 20214 |
-| Device settings | `ioctl` for terminals, the screen and input | 20821 |
-| `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 21115 |
-| `/dev/kvm` | one guest machine with up to four CPUs for a program such as QEMU, run by the vmx brick; its memory comes from the program's own room. It keeps the guest's local APIC and its timer, does the guest's instructions on device memory, and takes event files for a device's ports and interrupts | 21884 |
+| Channels | 64 KiB rings of bytes under pipes, sockets and terminals | 16123 |
+| Named pipes | `mknod` and `mkfifo`: a pipe with a name, an empty file on disk and a ring in memory | 16645 |
+| Terminals and line mode | `/dev/ptmx`, `/dev/pts/N`, Enter and Backspace | 16842 |
+| Sockets | Unix sockets, and TCP and UDP when there is a network card | 17206 |
+| The files on disk | loads them at start, saves each changed 2 MiB piece, through `DISK` | 17861 |
+| Sound | `/dev/dsp`: full buffers go to the sound brick by `SOUND` | 19144 |
+| The network | the sockets behind TCP and UDP: their rings, ports and what `LINK` says; the tcpip brick has the connections | 19380 |
+| Waiting on many files | `poll` and `epoll` | 20169 |
+| Device settings | `ioctl` for terminals, the screen and input | 20776 |
+| `/dev/dri/card0` | one screen, one mode; pictures go to the screen brick by `PICTURE` | 21070 |
+| `/dev/kvm` | one guest machine with up to four CPUs for a program such as QEMU, run by the vmx brick; its memory comes from the program's own room. It keeps the guest's local APIC and its timer, does the guest's instructions on device memory, and takes event files for a device's ports and interrupts | 21839 |
 
 ## Memory
 
