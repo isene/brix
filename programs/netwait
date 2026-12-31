@@ -1,0 +1,43 @@
+#!/usr/bin/python3 -I
+"""netwait CMD [ARG...]: run CMD once the network has a name server, or after 60 s.
+
+It waits on netlink's news of a new route, as Linux sends it, so it takes no turn on
+the CPU meanwhile. gaze starts this way at login: started before the network, it
+showed blank pages.
+"""
+
+import os
+import signal
+import socket
+import sys
+
+
+def up() -> bool:
+    """True once DHCP has given a name server (/etc/resolv.conf says 0.0.0.0 before)."""
+    try:
+        with open("/etc/resolv.conf") as f:
+            return any(w[:1] == ["nameserver"] and w[1:2] != ["0.0.0.0"] for w in map(str.split, f))
+    except OSError:
+        return False
+
+
+class Late(Exception):
+    pass
+
+
+def late(*_: object) -> None:
+    raise Late
+
+
+signal.signal(signal.SIGALRM, late)
+s = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE)
+s.bind((0, 0x40))  # RTMGRP_IPV4_ROUTE, bound before the first look so no news is missed
+signal.alarm(60)
+try:
+    while not up():
+        s.recv(65536)
+except Late:
+    pass
+signal.alarm(0)
+s.close()
+os.execvp(sys.argv[1], sys.argv[1:])

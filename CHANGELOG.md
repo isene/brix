@@ -8,6 +8,10 @@
   `fuse2fs -o ro,fakeroot,offset=BYTES -f -s /dev/nvme /mnt` can, with BYTES the
   partition's first sector times 512. The suite reads 7 bytes at an odd place and
   200000 bytes at once.
+- New: `netwait CMD`, a Python script, runs CMD once DHCP has given a name server, or
+  after 60 s. It waits on netlink's news of a new route, so it takes no CPU meanwhile.
+  `tools/mkhome` starts gaze through it at login: gaze started before the network and
+  showed blank pages at every start.
 
 ## 0.0.383
 

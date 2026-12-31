@@ -26204,6 +26204,7 @@ lx_uname_f:
         LXF EXE, "/bin/bits-ping", "programs/bits-ping"         ; the same for the status bar
         LXF EXE, "/bin/watts", "programs/watts" ; a dash script: where the power goes
         LXF EXE, "/bin/wifi", "programs/wifi"   ; a dash script: which network, and join another
+        LXF EXE, "/bin/netwait", "programs/netwait" ; Python: a command waits for the network (gaze)
         LXF EXE, "/usr/bin/env", "build/env"   ; where scripts look for it: #!/usr/bin/env
         LXF EXE, "/bin/clear", "build/clear"
         LXF EXE, "/bin/welcome", "build/welcome" ; the first glass says the version, then bare

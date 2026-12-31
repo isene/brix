@@ -159,7 +159,10 @@ if [[ -f ~/.tilerc ]]; then       # your binds and colours
       echo "assign Start 9"             # the opening terminal has workspace 9, and fleet
       echo "startup_workspace = 9"      # is alone on 10 (the Copilot key goes there)
       while IFS= read -r l; do      # and yours for a program that a key needs
-        [[ $l =~ ^exec\ +"$HOME/bin/"([^ ]+) && ${taken[${BASH_REMATCH[1]}]+x} ]] && printf '%s\n' "${l%% # *}"
+        [[ $l =~ ^exec\ +"$HOME/bin/"([^ ]+) && ${taken[${BASH_REMATCH[1]}]+x} ]] || continue
+        l=${l%% # *}            # gaze waits for the network, or its pages come up blank
+        [[ ${BASH_REMATCH[1]} == gaze ]] && l="exec /bin/netwait ${l#exec }"
+        printf '%s\n' "$l"
       done < ~/.tilerc
       merge "$t" programs/tilerc; } > "$t.rc"
     put "$t.rc" .tilerc
