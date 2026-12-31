@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.382
+
+- A guest on `/dev/kvm` gives the core to QEMU's other threads. Before, on one core, the
+  guest ran until the next timer tick while QEMU waited with a disk's answer: a guest with
+  an NVMe disk got 10 disk commands a second, and its firmware never finished.
+- Tried in a test machine: a guest with the suite's four cards (e1000e, bochs-display,
+  nvme, ES1370) reaches its prompt and runs typed commands.
+
 ## 0.0.381
 
 - QEMU runs on `/dev/kvm`: Brix OS boots as a guest of Brix OS, from QEMU's own firmware

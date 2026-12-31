@@ -24019,7 +24019,16 @@ lx_kvrun:
         call lx_nap
         jmp .w
 .unh:   mov dword [lx_kvcpu + KV_MP], 0
-.run:   mov rsi, [lx_kvcpu + KV_RUN]
+.run:   cmp byte [lx_kvyld], 0  ; another thread can run (the program's own, with a
+        jne .go1                ; disk's answer for this guest, say): it goes first,
+        mov rdx, [lx_cur]       ; once. On one core the guest else kept it from the
+        call lx_kvothers        ; CPU until the next tick, 10 ms for each answer.
+        jz .go1
+        mov byte [lx_kvyld], 1
+        call lx_yield
+        jmp .w
+.go1:   mov byte [lx_kvyld], 0
+        mov rsi, [lx_kvcpu + KV_RUN]
         movzx eax, byte [rsi + 16]      ; the program keeps the APIC: its CR8 comes in
         and eax, 15
         mov [lx_kvcpu + KV_SREGS + 256], rax
@@ -24057,6 +24066,24 @@ lx_kvrun:
         jz .w
         jmp lx_zero
 .r:     ret
+
+; lx_kvothers: ZF = 0 if a thread other than rdx (0: any) can run now. Changes rcx.
+lx_kvothers:
+        lea rcx, [lx_procs]
+.l:     cmp rcx, [lx_pend]
+        jae .no
+        cmp dword [rcx + P_STATE], RUN
+        jne .n
+        cmp rcx, rdx
+        je .n
+        test byte [rcx + P_FLAGS], 32 | LX_AWAY
+        jz .yes
+.n:     add rcx, P_SIZE
+        jmp .l
+.yes:   or ecx, 1               ; ZF = 0
+        ret
+.no:    xor ecx, ecx
+        ret
 
 ; lx_kvgo: send the vmx brick the vCPU to run. eax = 0, or -1 if the queue was full.
 lx_kvgo:
@@ -24121,7 +24148,12 @@ lx_kvdone:
         jne .back
         cmp byte [lx_kvhalt], 0
         jne .back
-        call lx_kvgo
+        xor edx, edx
+        call lx_kvothers        ; a thread can run: the vCPU's thread wakes and gives
+        jz .og                  ; way (lx_kvrun), then the guest goes on
+        xor ecx, ecx
+        jmp .set
+.og:    call lx_kvgo
         test eax, eax
         jz .r
         mov rsi, [lx_kvcpu + KV_RUN]
@@ -26296,6 +26328,7 @@ lx_kvs_asz:     resd 1
 lx_kvs_qual:    resd 1
 lx_kvs_gla:     resq 1
 lx_kvhalt:      resb 1          ; 1: a signal waits for the vCPU's thread: stop the guest
+lx_kvyld:       resb 1          ; the vCPU's thread gave way once before this run
 lx_kvtmp:       resb 16 * 40    ; a CPUID list in the making
 lx_kvdead:      resb 1          ; 1: all closed while the guest ran: free it when it stops
                 alignb 64
