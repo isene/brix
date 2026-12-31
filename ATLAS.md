@@ -107,21 +107,21 @@ again after the login, for that same build only.
 | dell | 631 | a Dell's embedded controller: the battery (`LOOK` asks, `BATTERY` answers), the lid, and the backlight while it is closed |
 | ish | 524 | Intel's sensor hub: greets it as Linux does, so the Dell's touch row follows the light; answers "is the system awake?" |
 | gpu | 1,200 | Intel's graphics chip in the Dell: asleep until `/dev/gpu` is written, then one ring and one batch on the render engine, and a log line on how it went. Since 0.0.289 it also runs a program's own batch, on the render engine or (0.0.293) the copy engine, asked for by the linux brick |
-| vmx | 1,818 | the CPU's own way to run a guest machine (Intel VT-x): asleep, with VT-x off, until `/dev/vmx` is written; then one small guest in four pages of its own (EPT), whose read outside them the CPU stops, and a log line on how it went |
+| vmx | 1,819 | the CPU's own way to run a guest machine (Intel VT-x): asleep, with VT-x off, until `/dev/vmx` is written; then one small guest in four pages of its own (EPT), whose read outside them the CPU stops, and a log line on how it went |
 | wifi | 3,652 | Intel wifi cards (iwlwifi): loads the firmware, scans, joins a WPA2 network (`wpa.asm` has the key math); then a network card to tcpip, as net is |
 | disk | 219 | QEMU's virtio disk: `DISK` asks, `DONE` answers |
 | sound | 191 | the AC97 sound card: `SOUND` lends samples, `ROOM` gives them back, `VOLUME` says how loud |
 | cavs | 1,558 | Intel's Arrow Lake sound chip and its four amplifiers: loads their firmware, then plays what `SOUND` lends; asleep when nothing plays |
 | crypt | 829 | a ciphered files' place: asks for the passphrase, makes the keys (PBKDF2, HMAC-SHA1), then AES-256-XTS between linux's `VAULT` and the disk's `DISK` |
 | shell | 230 | a tiny shell: `help bricks mem echo clear reboot off` |
-| linux | 26,988 | Linux programs (below) |
+| linux | 27,044 | Linux programs (below) |
 | tcpip | 2,856 | TCP, UDP and ping over IPv4, with ARP and DHCP: the connections behind linux's sockets, which `LINK` names; `FRAME` in, `WIRE` out |
 | net | 330 | QEMU's virtio network card: `FRAME` brings frames in, `WIRE` lends one out, `SENT` gives it back |
 | crash | 25 | breaks on purpose, so `make test` can watch the base unplug it |
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 | hostile | 77 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
 
-The base and the bricks come to 54,448 lines of assembly. The linux brick is
+The base and the bricks come to 54,505 lines of assembly. The linux brick is
 50% of them.
 
 ### A key press, step by step
