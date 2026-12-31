@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.0.385
+
+- The clock no longer jumps 49 days ahead. The second suite run on the Dell's own
+  `/dev/kvm` lost 25 of 28 checks after the guest's clock went forward by 2^32 ms. When
+  the timer's period ended in the moment `tick_set` gave it a new length, the base took
+  the new period's ms off `tick_due`, which then stood below 0 until the interrupt came.
+  A brick that asked for the time with interrupts off read that as about 4295000 s, and
+  the clock never goes back. Now the waiting interrupt is told to add nothing
+  (`tick_skip`), and `tick_due` stays at 0 or above. On a real CPU the moment is a few
+  instructions long; under `/dev/kvm` it is up to 10 ms, since the guest's chip hears of
+  its timer only at the next stop. No test reaches it: it needs that moment.
+  Cost: one byte read in each timer interrupt.
+- `test/run.sh` run on Brix OS itself asks QEMU for the split interrupt chip, which is
+  the one its `/dev/kvm` has. Before, every boot there ended at once unless ACCEL was set.
+
 ## 0.0.384
 
 - A guest on `/dev/kvm` may TEST and CMP a device's memory. The first suite run on the

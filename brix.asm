@@ -2592,11 +2592,10 @@ b_tick_set:
         call tick_cnts
         mov ecx, 0x380
         call apic_wr
-        call .due               ; it ended in the moment between: its interrupt will add
-        jz .r                   ; the new period's ms, which have not passed
-        mov eax, [tick_step]
-        sub [tick_due], eax
-.r:     ret
+        call .due               ; it ended in the moment between: its interrupt would add
+        jz .r                   ; the new period's ms, which have not passed, so that one
+        mov byte [tick_skip], 1 ; adds nothing. tick_due itself never goes below 0: a
+.r:     ret                     ; reader with interrupts off took that for 49 days
 .due:   mov ecx, 0x210          ; the interrupts that wait, from 32 on: 32 is the timer
         call apic_rd
         test al, 1
@@ -2630,7 +2629,10 @@ irq:    push rax
         xor eax, eax            ; 8259: tell the APIC we heard it. Its brick asks for a
         call apic_wr            ; tick itself if it wants one
         jmp .t
-.tm:    mov eax, [tick_step]    ; the timer: this many ms have passed
+.tm:    xor eax, eax            ; the timer: this many ms have passed, or none if
+        xchg al, [tick_skip]    ; tick_set counted them already
+        dec eax
+        and eax, [tick_step]
         add [tick_due], eax
         inc dword [tick_irqs]
         cmp byte [tick_apic], 0
@@ -3254,6 +3256,7 @@ cpu_user:       resq 1          ; and those that found it in a program
 apic_at:        resq 1          ; the local APIC: 0 none, 1 by MSR (x2APIC), else its address
 tick_apic:      resb 1          ; 1 once the timer brick lets the APIC's own timer tick
 tick_oth:       resb 1          ; 1: a brick other than linux asked since the last timer interrupt
+tick_skip:      resb 1          ; 1: the timer interrupt that waits adds no ms (see tick_set)
                 alignb 4
 tick_step:      resd 1          ; the timer's period now, in ms: 10, or more while all is quiet
 tick_wr:        resd 1          ; ms of short periods that no 10 ms tick has counted yet

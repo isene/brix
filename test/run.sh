@@ -24,6 +24,8 @@ W=200; soft=
 { [ -w /dev/kvm ] && [ -z "${ACCEL:-}" ]; } || { W=600; soft=1; }  # it also loses timer ticks
 Q=
 trap 'kill $Q 2>/dev/null; kill $H 2>/dev/null; rm -rf "$T"' EXIT
+# On Brix OS itself (it has /dev/vmx): its /dev/kvm keeps only the CPU's own interrupt chip
+[ -z "${ACCEL:-}" ] && [ -e /dev/vmx ] && ACCEL="-accel kvm -machine pc,kernel-irqchip=split"
 export TMPDIR=$T                         # QEMU's own; Brix OS has no /var/tmp
 # boot IMAGE [MiB]: start QEMU on it, with its serial port on fd 3 and its monitor on fd 4
 boot() {
