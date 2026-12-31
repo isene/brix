@@ -121,7 +121,7 @@ again after the login, for that same build only.
 | spin | 22 | hangs on purpose, so `make test` can watch the watchdog unplug it |
 | hostile | 77 | attacks from ring 3 on purpose, so `make test` can watch the walls stop it |
 
-The base and the bricks come to 54,445 lines of assembly. The linux brick is
+The base and the bricks come to 54,448 lines of assembly. The linux brick is
 50% of them.
 
 ### A key press, step by step
