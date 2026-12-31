@@ -2258,11 +2258,15 @@ has "Brix OS: machine check, bank 0x01, status 0xb200000000000000" \
 if [ -w /dev/kvm ] && [ -z "${ACCEL:-}" ] && [ -f $OVMF/OVMF_CODE_4M.fd ]; then
     kill $Q 2>/dev/null; wait $Q 2>/dev/null     # never two QEMUs at once
     test/kvmq.sh 100 'mkdir -p /var/tmp; cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/vars.fd' \
+        'qemu-system-x86_64 -accel kvm -machine pc,kernel-irqchip=split -cpu max -m 64 -net none -display none -bios /opt/tiny.bin -device isa-debug-exit,iobase=0x501 -serial stdio -monitor none < /dev/null; true' \
         'sh -c "(sleep 50; echo dirname /guest-answer/x; sleep 6) | qemu-system-x86_64 -accel kvm -machine pc,kernel-irqchip=split -cpu max -smp 4 -m 296 -net none -display none -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=/tmp/vars.fd -drive if=virtio,format=raw,file=fat:rw:/opt/esp -serial stdio -monitor none >/tmp/q.out 2>/tmp/q.err & sleep 62; kill $!; wait; grep -q 3.other.cores /tmp/q.out && grep -v answer/x /tmp/q.out | grep -q guest-answer && echo the-guest-answered"' \
         > "$T/kq.out" 2>&1
+    grep -qx "KVM1T" "$T/kq.out" \
+        && ok "a guest's TEST and CMP on a device's memory set the right flags" \
+        || { bad "a guest's TEST and CMP on a device's memory set the right flags"; tail -n 5 "$T/kq.out"; }
     grep -qx "the-guest-answered" "$T/kq.out" \
         && ok "QEMU boots Brix OS as a guest with four cores through /dev/kvm, and the guest runs a typed command" \
-        || { bad "QEMU boots Brix OS as a guest through /dev/kvm, and the guest runs a typed command"; tail -n 5 "$T/kq.out"; }
+        || { bad "QEMU boots Brix OS as a guest with four cores through /dev/kvm, and the guest runs a typed command"; tail -n 5 "$T/kq.out"; }
 fi
 [ $fails = 0 ] && echo "all passed" || { echo "$fails failed"; tail -c 800 "$T/serial"; }
 exit $fails

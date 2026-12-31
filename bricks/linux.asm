@@ -23034,10 +23034,13 @@ lx_kvgcopy:
 lx_kvregi: db 0, 16, 24, 8, 48, 56, 32, 40, 64, 72, 80, 88, 96, 104, 112, 120
 
 ; lx_kvdec: read the instruction at the guest's rip: one that moves a value between a
-; register or a number and memory (MOV, MOVZX, MOVSX). Fills lx_kvd_: _op (1 register to
-; memory, 2 number to memory, 3 memory to register), _size (bytes in memory), _dsize (of
-; the register), _ext (1 fill with 0, 2 with the sign), _reg (the register's place in the
-; block), _imm, _len. Where the memory is, the CPU has said already. CF = 1 for any other.
+; register or a number and memory (MOV, MOVZX, MOVSX), or one that only compares memory
+; (TEST, CMP). Fills lx_kvd_: _op (1 register to memory, 2 number to memory, 3 memory to
+; register, 4 memory compared, flags only), _size (bytes in memory), _dsize (of the
+; register), _ext (1 fill with 0, 2 with the sign; for _op 4: bit 0 CMP, else TEST, bit 1
+; with _imm, else with the register, bit 2 the register minus memory), _reg (the
+; register's place in the block), _imm, _len. Where the memory is, the CPU has said
+; already. CF = 1 for any other.
 lx_kvdec:
         push rbx
         push r12
@@ -23165,6 +23168,35 @@ lx_kvdec:
         je .m1
         cmp eax, 0xC6
         je .b
+        mov edx, 4              ; TEST and CMP: memory is only read
+        cmp eax, 0x85
+        je .m1
+        cmp eax, 0x84
+        je .b
+        mov r9d, 1
+        cmp eax, 0x39
+        je .m1
+        cmp eax, 0x38
+        je .b
+        mov r9d, 5
+        cmp eax, 0x3B
+        je .m1
+        cmp eax, 0x3A
+        je .b
+        mov r9d, 0x12           ; with a number; 0x10: the ModRM digit must be 0 or 1
+        cmp eax, 0xF7
+        je .m1
+        cmp eax, 0xF6
+        je .b
+        mov r9d, 0x23           ; 0x20: the digit must be 7
+        cmp eax, 0x81
+        je .m1
+        cmp eax, 0x80
+        je .b
+        mov r9d, 0x2B           ; 8: the number is one byte with a sign
+        cmp eax, 0x83
+        je .m1
+        xor r9d, r9d
         cmp eax, 0x0F
         je .two
         sub eax, 0xA0           ; A0 to A3: AL or eAX and memory at a plain address
@@ -23273,9 +23305,29 @@ lx_kvdec:
         movzx eax, byte [rcx + rdx - 4] ; AH, CH, DH, BH
         inc eax
 .rs:    mov [lx_kvd_reg], eax
-        cmp dword [lx_kvd_op], 2
+        cmp dword [lx_kvd_op], 4
+        jne .rs2
+        mov eax, [lx_kvd_ext]
+        test eax, 0x10
+        jz .dg7
+        test edx, 6
+        jnz .no
+.dg7:   test eax, 0x20
+        jz .dgo
+        mov ecx, edx
+        and ecx, 7
+        cmp ecx, 7
+        jne .no
+.dgo:   test eax, 2
+        jz .len
+        test eax, 8
+        jz .imr
+        lodsb
+        movsx rax, al
+        jmp .im
+.rs2:   cmp dword [lx_kvd_op], 2
         jne .len
-        mov ecx, [lx_kvd_size]
+.imr:   mov ecx, [lx_kvd_size]
         cmp ecx, 1
         jne .i2
         lodsb
@@ -23341,6 +23393,56 @@ lx_kvmfin:
 .w8:    mov [rdx], r8
         ret
 
+; lx_kvrfin: rax = what the memory held: lx_kvmfin's work, or for TEST and CMP only the
+; guest's flags. Changes rax rcx rdx r8.
+lx_kvrfin:
+        cmp dword [lx_kvd_op], 4
+        jne lx_kvmfin
+        mov edx, [lx_kvd_ext]
+        mov r8, [lx_kvd_imm]
+        test edx, 2
+        jnz .h
+        mov ecx, [lx_kvd_reg]
+        lea r8, [lx_kvcpu]
+        mov r8, [r8 + rcx]
+.h:     test edx, 4
+        jz .f
+        xchg rax, r8
+.f:     mov ecx, [lx_kvd_size]
+        test edx, 1
+        jnz .c
+        cmp ecx, 2
+        jb .t1
+        je .t2
+        cmp ecx, 4
+        je .t4
+        test rax, r8
+        jmp .fl
+.t4:    test eax, r8d
+        jmp .fl
+.t2:    test ax, r8w
+        jmp .fl
+.t1:    test al, r8b
+        jmp .fl
+.c:     cmp ecx, 2
+        jb .c1
+        je .c2
+        cmp ecx, 4
+        je .c4
+        cmp rax, r8
+        jmp .fl
+.c4:    cmp eax, r8d
+        jmp .fl
+.c2:    cmp ax, r8w
+        jmp .fl
+.c1:    cmp al, r8b
+.fl:    pushfq
+        pop rax
+        and eax, 0x8D5          ; carry, parity, half carry, zero, sign, overflow
+        and qword [lx_kvcpu + 136], -0x8D6
+        or [lx_kvcpu + 136], rax
+        ret
+
 ; lx_kvfin: at KVM_RUN: what the program answered to the guest's read goes into the guest.
 lx_kvfin:
         xor eax, eax
@@ -23349,7 +23451,7 @@ lx_kvfin:
         je lx_kvsfin
         mov rsi, [lx_kvcpu + KV_RUN]
         mov rax, [rsi + 40]
-        jmp lx_kvmfin
+        jmp lx_kvrfin
 
 ; lx_kvsfin: the bytes the program read from a port for the guest's INS go into the
 ; guest's memory.
@@ -23444,7 +23546,7 @@ lx_kvemul:
         mov r12, [lx_kvcpu + KV_GPA]
         mov r13d, [lx_kvd_size]
         cmp dword [lx_kvd_op], 3
-        je .rd
+        jae .rd
         mov rdx, [lx_kvd_imm]
         cmp dword [lx_kvd_op], 2
         je .wv
@@ -23484,7 +23586,7 @@ lx_kvemul:
         jmp .rf
 .rp:    lea rcx, [lx_kvcpu + KV_LAPIC]
         mov eax, [rcx + rax]
-.rf:    call lx_kvmfin
+.rf:    call lx_kvrfin
         jmp .done
 .rm:    mov rsi, [lx_kvcpu + KV_RUN]
         mov byte [rsi + 52], 0

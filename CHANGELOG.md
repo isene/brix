@@ -1,7 +1,13 @@
 # Changelog
 
-## After 0.0.383, not released yet
+## 0.0.384
 
+- A guest on `/dev/kvm` may TEST and CMP a device's memory. The first suite run on the
+  Dell's own `/dev/kvm` stopped at the guest's NVMe disk: its driver asks
+  `test byte [r12 + 4], 0x0f` of the controller, and the linux brick knew only moves, so
+  the guest stood still there. The memory is read and only the guest's flags change.
+  The suite's small guest does eight such compares on the IOAPIC's first register.
+  No cost at rest: the code runs only when a guest stops on such an instruction.
 - `/dev/nvme` reads at any place and any length, as `/dev/store` does. A read had to be
   whole sectors of at most 64 KiB, and fuse2fs reads a partition's table of block groups
   in one call of several hundred KiB, so it could not open the laptop's Linux disk. Now
