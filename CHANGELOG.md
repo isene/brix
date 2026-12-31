@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.383
+
+- A guest on `/dev/kvm` has up to four CPUs (`-smp 4`). They take turns on one core of
+  the machine: a CPU of the guest that runs gives way at the next tick at the latest, and
+  one that waits in HLT takes no turn.
+- One CPU of the guest starts another (INIT and a start address), and sends it interrupts;
+  the program's chip names the CPU an interrupt is for.
+
 ## 0.0.382
 
 - A guest on `/dev/kvm` gives the core to QEMU's other threads. Before, on one core, the

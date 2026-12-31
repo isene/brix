@@ -24,10 +24,11 @@ cmp -s "$T/bare.efi" build/kvmq-guest.efi || cp "$T/bare.efi" build/kvmq-guest.e
     echo "build/kvmq-guest.efi => /opt/esp/EFI/BOOT/BOOTX64.EFI"
     echo "build/testfiles => /opt/esp/files"
     [ -f build/kvmq-guest.img ] && echo "build/kvmq-guest.img => /opt/guest.img"
+    [ -f build/kvmq-run.sh ] && echo "build/kvmq-run.sh => /opt/run.sh"       # a longer script than one typed line
 } > "$T/list"
 if ! cmp -s "$T/list" build/kvmq.list || [ ! -s build/kvmqfiles ] \
     || [ build/kvmq-bios.bin -nt build/kvmqfiles ] || [ build/kvmq-guest.efi -nt build/kvmqfiles ] || [ build/testfiles -nt build/kvmqfiles ] \
-    || [ build/kvmq-guest.img -nt build/kvmqfiles ]; then
+    || [ build/kvmq-guest.img -nt build/kvmqfiles ] || [ build/kvmq-run.sh -nt build/kvmqfiles ]; then
     cp "$T/list" build/kvmq.list
     tools/mkfiles build/kvmq.list build/kvmqfiles.asm && nasm -f bin build/kvmqfiles.asm -o build/kvmqfiles || exit 1
 fi
