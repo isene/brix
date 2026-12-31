@@ -1,24 +1,46 @@
 #!/usr/bin/python3 -I
-"""netwait CMD [ARG...]: run CMD once the network has a name server, or after 60 s.
+"""netwait CMD [ARG...]: run CMD once the name server answers, or after 60 s.
 
-It waits on netlink's news of a new route, as Linux sends it, so it takes no turn on
-the CPU meanwhile. gaze starts this way at login: started before the network, it
-showed blank pages.
+It waits on netlink's news of a new route, as Linux sends it, until DHCP has given a name
+server. Then it asks that server about the root of the names (".") once a second until it
+answers: on the Dell, lookups still failed for 5 s after /etc/resolv.conf named the server.
+gaze starts this way at login: started before the network worked, the tab it showed first
+stayed black.
 """
 
 import os
 import signal
 import socket
 import sys
+import time
+
+QUESTION = bytes.fromhex("b1b2 0100 0001 0000 0000 0000 00 0002 0001")  # ".", NS, IN
 
 
-def up() -> bool:
-    """True once DHCP has given a name server (/etc/resolv.conf says 0.0.0.0 before)."""
+def name_server() -> str | None:
+    """The first name server in /etc/resolv.conf (it says 0.0.0.0 before DHCP), or None."""
     try:
         with open("/etc/resolv.conf") as f:
-            return any(w[:1] == ["nameserver"] and w[1:2] != ["0.0.0.0"] for w in map(str.split, f))
+            for w in map(str.split, f):
+                if w[:1] == ["nameserver"] and len(w) > 1 and w[1] != "0.0.0.0":
+                    return w[1]
     except OSError:
-        return False
+        pass
+    return None
+
+
+def answers(server: str) -> bool:
+    """True when the server answers the question within a second."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+        u.settimeout(1)
+        try:
+            u.sendto(QUESTION, (server, 53))
+            return u.recv(512)[:2] == QUESTION[:2]
+        except TimeoutError:
+            return False
+        except OSError:  # no way out yet: try again in a second
+            time.sleep(1)
+            return False
 
 
 class Late(Exception):
@@ -34,8 +56,10 @@ s = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE)
 s.bind((0, 0x40))  # RTMGRP_IPV4_ROUTE, bound before the first look so no news is missed
 signal.alarm(60)
 try:
-    while not up():
+    while not (server := name_server()):
         s.recv(65536)
+    while not answers(server):
+        pass
 except Late:
     pass
 signal.alarm(0)

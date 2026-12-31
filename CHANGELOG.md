@@ -1,5 +1,12 @@
 # Changelog
 
+## After 0.0.385, not released yet
+
+- `netwait` also waits until the name server answers, once a second, up to the same
+  60 s. On the Dell the tab gaze showed first at login stayed black, and a tab loaded
+  later worked. That first load went out 33.6 s after the start; ferry's name lookup had
+  failed at 32 s, with the server already named, and worked at 37 s.
+
 ## 0.0.385
 
 - The clock no longer jumps 49 days ahead. The second suite run on the Dell's own
