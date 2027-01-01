@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.390
+
+- The suite wastes less time, found by the Brix session on the Dell.
+  - Two checks that pass always waited their full time first, for a line that never
+    comes alone. 40 s less here, 168 s less on Brix OS.
+  - A wait now ends by the clock. On Brix OS one look at a large log takes 0.3 s, so a
+    wait of 20 s lasted 84 s, and each failed check cost that.
+  - The disk part builds the image its walls checks need.
+
 ## 0.0.389
 
 - The suite runs in parts: `test/run.sh PART...` runs those parts alone, with the parts

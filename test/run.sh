@@ -26,7 +26,7 @@ export D=$T/holes H=
 mkdir "$D"
 if ! truncate -s 12G "$D/x" 2>/dev/null; then python3 test/holes.py "$D" & H=$!; sleep 1; fi
 rm -f "$D/x"
-want base walls && { nasm -f bin -dTEST brix.asm -o "$T/test.efi" || exit 1; }
+want base walls disk && { nasm -f bin -dTEST brix.asm -o "$T/test.efi" || exit 1; }
 # SOAK=1 make test: every program in the four-core boot may go to the second core
 nasm -f bin -dBARE -dTEST ${SOAK:+-dCORES_ON} brix.asm -o "$T/bare.efi" || exit 1
 want usb desk && { nasm -f bin -dBARE -dTEST -dNOLINE brix.asm -o "$T/noline.efi" || exit 1; }
@@ -126,9 +126,11 @@ dash "$T/wificmd" phone password=newfake9 > /dev/null
     && ok "the wifi command keeps a network's saved password, lists each network once, and takes password=..." \
     || bad "the wifi command keeps a network's saved password, lists each network once, and takes password=..."
 # seen TEXT: wait up to W tenths of a second for a whole serial line that reads TEXT
+# a wait ends by the clock: W tenths of a second, however long one look at the log takes
 seen() {
     [ -z "$SKIP" ] || return 1
-    for _ in $(seq $W); do
+    local end=$((SECONDS + W / 10))
+    while [ $SECONDS -le $end ]; do
         lines | grep -qxF -- "$1" && return 0
         sleep 0.1
     done
@@ -137,7 +139,8 @@ seen() {
 # has TEXT: wait up to W tenths of a second for TEXT anywhere in the serial output
 has() {
     [ -z "$SKIP" ] || return 1
-    for _ in $(seq $W); do
+    local end=$((SECONDS + W / 10))
+    while [ $SECONDS -le $end ]; do
         lines | grep -qF -- "$1" && return 0
         sleep 0.1
     done
@@ -146,7 +149,8 @@ has() {
 # count TEXT N: wait up to W tenths of a second for TEXT to show N times in the serial output
 count() {
     [ -z "$SKIP" ] || return 1
-    for _ in $(seq $W); do
+    local end=$((SECONDS + W / 10))
+    while [ $SECONDS -le $end ]; do
         [ "$(lines | grep -cF -- "$1")" -ge "$2" ] && return 0
         sleep 0.1
     done
@@ -930,7 +934,7 @@ has "BIGOK" && ok "cp and tar copy and pack a 2 MB file, byte for byte" \
 # rm is a Simpler program and keeps what its last run deleted, for `simpler undo`. Files live
 # in memory here, so SIMPLER_KEEP_MAX stops it at 1 MB: the four 2 MB files leave no copy
 type_line "dash -c 'echo KE\"\"PT \$(cat /.local/state/simpler/undo/*/[0-9]* | wc -c)'"
-seen "KEPT"
+has "KEPT"
 lines | grep -Eq 'KEPT +[0-9]{1,6}$' && ok "rm keeps no undo copy of a file over 1 MB" \
     || bad "rm keeps no undo copy of a file over 1 MB"
 type_line "dash -c 'echo TRcar | tr -cd \"A-Z\\\\12\"; echo TR\"\"END'"
@@ -938,7 +942,7 @@ seen "TREND"
 lines | grep -qx 'TR' && ok "tr -c takes the characters not in the set, and reads an octal code" \
     || bad "tr -c takes the characters not in the set, and reads an octal code"
 type_line "dash -c 'echo HC \$(head -c 3000 /dev/urandom | wc -c) \$(printf \"a\\\\300\\\\200b\" | cat | od -An -t x1 | tr -d \" \") HC\"\"END'"
-seen "HCEND"
+has "HCEND"
 has "HC 3000 61c08062 HCEND" && ok "head -c reads only the bytes asked for, and cat passes bytes that are no text" \
     || bad "head -c reads only the bytes asked for, and cat passes bytes that are no text"
 has "      0 100% /" && ok "df says no room is left for files when the memory is full" \
