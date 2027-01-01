@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.389
+
+- The suite runs in parts: `test/run.sh PART...` runs those parts alone, with the parts
+  they need. The parts are base, walls, linux, cores, disk, crypt, map, net, usb, desk,
+  files, swap and kvm. With no part it runs them all, as before. Made by the Brix
+  session, for short rounds: the net part takes under a minute.
+- A guest's one-byte read or write at port 0x80, its "wait a microsecond", is done inside
+  the vmx brick. It went out to QEMU and back before, 76 us each on the Dell, so a
+  brick's nap of 100 ms lasted 7 s in a guest and the brick was taken for hung.
+  Also from the Brix session.
+
 ## 0.0.388
 
 - A guest on `/dev/kvm` went deaf to its serial port, cured. The Brix session found it

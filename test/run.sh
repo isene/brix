@@ -3,6 +3,19 @@
 # PS/2 keyboard, and check what comes back. Needs qemu-system-x86_64, OVMF, nasm.
 set -u
 cd "$(dirname "$0")/.."
+# test/run.sh PART... runs those parts alone, with the parts they need: base walls linux cores
+# disk crypt map net usb desk files swap kvm. No PART runs them all
+PARTS=" base walls linux cores disk crypt map net usb desk files swap kvm " ONLY="$*" SKIP=
+for p in "$@"; do [[ $PARTS == *" $p "* ]] || { echo "no part $p; the parts are:$PARTS"; exit 2; }; done
+# want NAME...: true if one of those parts was asked for, or no part was
+want() { [ -z "$ONLY" ] && return; local p; for p; do [[ " $ONLY " == *" $p "* ]] && return; done; return 1; }
+# part NAME...: the lines below belong to part NAME, and the parts named after it need them.
+# In a part nobody asked for, boots, typing, waits and PASS/FAIL lines do nothing (SKIP=1)
+part() {
+    SKIP=
+    want "$@" || SKIP=1
+}
+sleep() { [ -n "$SKIP" ] || command sleep "$@"; }
 V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # Brix OS's version, as uname -r says it
 nasm -f bin brix.asm -o brix.efi || exit 1
 make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/inot build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/still build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/fifo build/clock build/kvm build/memfds build/aplay build/greet-session build/greet-auth || exit 1
@@ -13,12 +26,12 @@ export D=$T/holes H=
 mkdir "$D"
 if ! truncate -s 12G "$D/x" 2>/dev/null; then python3 test/holes.py "$D" & H=$!; sleep 1; fi
 rm -f "$D/x"
-nasm -f bin -dTEST brix.asm -o "$T/test.efi" || exit 1
+want base walls && { nasm -f bin -dTEST brix.asm -o "$T/test.efi" || exit 1; }
 # SOAK=1 make test: every program in the four-core boot may go to the second core
 nasm -f bin -dBARE -dTEST ${SOAK:+-dCORES_ON} brix.asm -o "$T/bare.efi" || exit 1
-nasm -f bin -dBARE -dTEST -dNOLINE brix.asm -o "$T/noline.efi" || exit 1
+want usb desk && { nasm -f bin -dBARE -dTEST -dNOLINE brix.asm -o "$T/noline.efi" || exit 1; }
 GLUON=; [ -s build/gluon ] && GLUON=-dGLUON  # make gluon puts it in the desk
-nasm -f bin -dDESK $GLUON brix.asm -o "$T/desk.efi" || exit 1
+want desk linux disk && { nasm -f bin -dDESK $GLUON brix.asm -o "$T/desk.efi" || exit 1; }
 # how long a check waits, in tenths of a second: a CPU made in software is slow
 W=200; soft=
 { [ -w /dev/kvm ] && [ -z "${ACCEL:-}" ]; } || { W=600; soft=1; }  # it also loses timer ticks
@@ -34,6 +47,7 @@ export TMPDIR=$T                         # QEMU's own; Brix OS has no /var/tmp
 boot() {
     kill $Q 2>/dev/null
     [ -z "$Q" ] || wait $Q 2>/dev/null   # until it ends it keeps the old files' room
+    [ -z "$SKIP" ] || { Q=; exec 3>/dev/null 4>/dev/null; return 1; }
     # the files' image is large, so one copy serves every boot while its bytes are right;
     # a boot without it, or with another image, leaves it in $T/kept. The other images are
     # made in $T for a boot or two: they move in and back out
@@ -68,11 +82,12 @@ boot() {
     # <>, not >: with > this waits for ever when QEMU has ended at once
     exec 3<>"$T/s.in" 4<>"$T/m.in"
 }
+part base
 boot "$T/test.efi"
 
 fails=0
-ok()   { echo "PASS $1"; }
-bad()  { echo "FAIL $1"; fails=$((fails + 1)); command cp "$T/serial" "/tmp/slopos-fail-$fails.log"; }
+ok()   { [ -n "$SKIP" ] || echo "PASS $1"; }
+bad()  { [ -n "$SKIP" ] && return; echo "FAIL $1"; fails=$((fails + 1)); command cp "$T/serial" "/tmp/slopos-fail-$fails.log"; }
 lines() { tr -d '\r' < "$T/serial"; }
 # the bricks call the base only through its doors, so a new base can take over one day
 python3 test/doors.py | grep -qx "doors right" \
@@ -112,6 +127,7 @@ dash "$T/wificmd" phone password=newfake9 > /dev/null
     || bad "the wifi command keeps a network's saved password, lists each network once, and takes password=..."
 # seen TEXT: wait up to W tenths of a second for a whole serial line that reads TEXT
 seen() {
+    [ -z "$SKIP" ] || return 1
     for _ in $(seq $W); do
         lines | grep -qxF -- "$1" && return 0
         sleep 0.1
@@ -120,6 +136,7 @@ seen() {
 }
 # has TEXT: wait up to W tenths of a second for TEXT anywhere in the serial output
 has() {
+    [ -z "$SKIP" ] || return 1
     for _ in $(seq $W); do
         lines | grep -qF -- "$1" && return 0
         sleep 0.1
@@ -128,6 +145,7 @@ has() {
 }
 # count TEXT N: wait up to W tenths of a second for TEXT to show N times in the serial output
 count() {
+    [ -z "$SKIP" ] || return 1
     for _ in $(seq $W); do
         [ "$(lines | grep -cF -- "$1")" -ge "$2" ] && return 0
         sleep 0.1
@@ -135,16 +153,18 @@ count() {
     return 1
 }
 seen_re() {
+    [ -z "$SKIP" ] || return 1
     for _ in $(seq $W); do
         lines | grep -qxE -- "$1" && return 0
         sleep 0.1
     done
     return 1
 }
-type_line() { printf '%s\r' "$1" >&3; }
-keys() { for k in "$@"; do echo "sendkey $k" >&4; sleep 0.05; done; }
+type_line() { [ -n "$SKIP" ] || printf '%s\r' "$1" >&3; }
+keys() { [ -n "$SKIP" ] && return; for k in "$@"; do echo "sendkey $k" >&4; sleep 0.05; done; }
 # mouse NAME: send QEMU's mouse moves to the mouse whose name has NAME in it
 mouse() {
+    [ -z "$SKIP" ] || return
     echo "info mice" >&4
     sleep 0.5
     echo "mouse_set $(tr -d '\r' < "$T/monitor" | grep -a "$1" | tail -1 | grep -oE '#[0-9]+' | tr -d '#')" >&4
@@ -152,6 +172,7 @@ mouse() {
 # ink FILE [RRGGBB [ROWS]]: how many pixels on a screen dump have that colour (the text
 # colour if none), in the top ROWS pixel rows if given (the bottom ones if ROWS < 0)
 ink() {
+    [ -z "$SKIP" ] || { echo 0; return; }
     rm -f "$1"
     echo "screendump $1" >&4
     for _ in $(seq 50); do [ -s "$1" ] && break; sleep 0.1; done
@@ -167,6 +188,7 @@ print(part.count(bytes.fromhex(sys.argv[2])))' "$1" "${2:-f2e8cf}" "${3:-0}"
 }
 # spot FILE RRGGBB: the left and top edges of the pixels of that colour on a screen dump
 spot() {
+    [ -z "$SKIP" ] || { echo none; return; }
     rm -f "$1"
     echo "screendump $1" >&4
     for _ in $(seq 50); do [ -s "$1" ] && break; sleep 0.1; done
@@ -196,7 +218,7 @@ seen "keyboard" && seen "screen" && ok "bricks lists the bricks" || bad "bricks 
 type_line frob
 seen "unknown command: frob" && ok "an unknown command says so" || bad "an unknown command says so"
 type_line mem
-for _ in $(seq 50); do mib=$(lines | grep -oE '^[0-9]+ MiB of memory$' | grep -oE '^[0-9]+'); [ -n "$mib" ] && break; sleep 0.1; done
+[ -n "$SKIP" ] || for _ in $(seq 50); do mib=$(lines | grep -oE '^[0-9]+ MiB of memory$' | grep -oE '^[0-9]+'); [ -n "$mib" ] && break; sleep 0.1; done
 [ "${mib:-0}" -gt 200 ] && ok "mem counts the memory (${mib} MiB)" || bad "mem counts the memory (${mib:-none})"
 keys e c h o spc shift-k b d ret
 seen "Kbd" && ok "the PS/2 keyboard types, Shift too" || bad "the PS/2 keyboard types, Shift too"
@@ -243,7 +265,7 @@ seen_re "brick keyboard broke: CPU fault 14 at 0xffffffff8[0-9a-f]+, started aga
     && ok "a brick that writes into another brick's memory breaks there, and is started again" \
     || bad "a brick that writes into another brick's memory breaks there, and is started again"
 keys f10                        # and writes into the base's code on F10
-for _ in $(seq $W); do
+[ -n "$SKIP" ] || for _ in $(seq $W); do
     [ "$(lines | grep -c 'brick keyboard broke: CPU fault 14 ')" -ge 2 ] && break
     sleep 0.1
 done
@@ -260,6 +282,7 @@ seen_re "brick keyboard broke: CPU fault 6 at 0xffffffff8[0-9a-f]+, started agai
 # starts it again three times
 # hostile KEY N RE: press KEY, wait for the base's Nth line about hostile, which RE matches
 hostile() {
+    [ -z "$SKIP" ] || return 1
     printf '%s' "$1" >&3
     for _ in $(seq $W); do
         [ "$(lines | grep -c '^brick hostile ')" -ge "$2" ] && break
@@ -287,6 +310,7 @@ hostile R 1 "brick hostile broke: CPU fault 14 $A, started again" \
 type_line off
 for _ in $(seq $((W / 2))); do kill -0 $Q 2>/dev/null || break; sleep 0.1; done
 kill -0 $Q 2>/dev/null && bad "off switches the machine off" || ok "off switches the machine off"
+part walls disk
 boot "$T/test.efi"
 has "brix> " && hostile M 1 "brick hostile broke: CPU fault 14 $A, started again" \
     && hostile J 2 "brick hostile broke: CPU fault 14 $A, started again" \
@@ -296,7 +320,7 @@ has "brix> " && hostile M 1 "brick hostile broke: CPU fault 14 $A, started again
     && ok "a brick in ring 3 may not print the base's memory, use a door it lacks, or hang; started again, it works" \
     || bad "a brick in ring 3 may not print the base's memory, use a door it lacks, or hang; started again, it works"
 kill $Q 2>/dev/null
-wait $Q 2>/dev/null
+{ [ -z "$Q" ] || wait $Q; } 2>/dev/null
 
 exec 3>&- 4>&-
 # A network card whose 10.0.2.100 port 80 is cat, for the TCP test, and an echo of UDP
@@ -337,6 +361,7 @@ dd if="$T/x4.img" of="$T/nv.img" bs=1M seek=1 conv=notrunc status=none
 printf SLOPNVME | dd of="$T/nv.img" bs=1 seek=51200 conv=notrunc status=none      # sector 100,
 printf TAILMARK | dd of="$T/nv.img" bs=1 seek=131064 conv=notrunc status=none     # and the end of the second 64 KiB
 nap=; has "idle: the CPU sleeps by HLT, a light one" && nap=1   # QEMU hides MWAIT
+part linux disk
 PM=${PM:-}
 [ -z "${PM:-}" ] && [ -w /dev/kvm ] && PM="-overcommit cpu-pm=on"  # unless KVM passes it on
 HP=$((20000 + RANDOM % 20000))        # this machine's port for port 7 in Brix OS
@@ -390,7 +415,7 @@ printf 'jjjjjihello slop\033' >&3
 has "hello slop!" && ok "scribe takes keys and inserts text" || bad "scribe takes keys and inserts text"
 n=$(lines | grep -oF '[?1049l' | wc -l)
 printf ':q!\r' >&3
-for _ in $(seq $((W / 2))); do [ "$(lines | grep -oF '[?1049l' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
+[ -n "$SKIP" ] || for _ in $(seq $((W / 2))); do [ "$(lines | grep -oF '[?1049l' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
 type_line "show /nope2"
 has "show: cannot open file: /nope2" && ok ":q! quits scribe and bare runs on" || bad ":q! quits scribe and bare runs on"
 type_line pointer
@@ -405,12 +430,12 @@ done
     || bad "a UTF-8 character takes one cell, so pointer's top line stays ($top pixels)"
 n=$(lines | grep -oF '[?1049l' | wc -l)
 printf q >&3
-for _ in $(seq $((W / 2))); do [ "$(lines | grep -oF '[?1049l' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
+[ -n "$SKIP" ] || for _ in $(seq $((W / 2))); do [ "$(lines | grep -oF '[?1049l' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
 type_line bareconf
 has "W:save" && ok "bareconf opens" || bad "bareconf opens"
 n=$(lines | grep -oF '[?1049l' | wc -l)
 printf q >&3                    # keys typed before it quits would reach it
-for _ in $(seq $((W / 2))); do [ "$(lines | grep -oF '[?1049l' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
+[ -n "$SKIP" ] || for _ in $(seq $((W / 2))); do [ "$(lines | grep -oF '[?1049l' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
 type_line "show /nope3"
 has "show: cannot open file: /nope3" && ok "q quits pointer and bareconf" || bad "q quits pointer and bareconf"
 type_line "pwd > /note"
@@ -421,7 +446,7 @@ has "/note  L1-3/3" && ok "a redirect makes a file, >> adds to it, and show read
 printf q >&3
 n=$(lines | grep -oF '[?1049h' | wc -l)
 type_line "scribe /new.txt"
-for _ in $(seq $((W / 2))); do [ "$(lines | grep -oF '[?1049h' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
+[ -n "$SKIP" ] || for _ in $(seq $((W / 2))); do [ "$(lines | grep -oF '[?1049h' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
 sleep 1
 printf 'isaved by scribe\033' >&3
 sleep 0.5
@@ -429,7 +454,7 @@ printf ':w\r' >&3
 sleep 1
 n=$(lines | grep -oF '[?1049l' | wc -l)
 printf ':q\r' >&3
-for _ in $(seq $((W / 2))); do [ "$(lines | grep -oF '[?1049l' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
+[ -n "$SKIP" ] || for _ in $(seq $((W / 2))); do [ "$(lines | grep -oF '[?1049l' | wc -l)" -gt "$n" ] && break; sleep 0.1; done
 type_line "show /new.txt"
 has "/new.txt  L1-1/1" && ok "scribe saves a new file" || bad "scribe saves a new file"
 printf q >&3
@@ -1215,9 +1240,10 @@ has "gpu ran 40 of 40." \
     || bad "a program runs a batch of its own in its own graphics address space, 40 times over"
 type_line exit
 has "[bare has ended]" && ok "exit ends bare" || bad "exit ends bare"
+part cores
 # big and small cores: a test image calls cores 0 and 1 big and the rest small. A program
 # that has only worked for long goes to a small core, and stays there (2 in /dev/cores)
-if [ -n "${PM:-}" ]; then
+if [ -z "$SKIP" ] && [ -n "${PM:-}" ]; then
     nasm -f bin -dBARE -dTEST -dKINDFAKE brix.asm -o "$T/kind.efi" || exit 1
     CARDS="$PM -smp 4" boot "$T/kind.efi"
     has "brix@"
@@ -1227,6 +1253,7 @@ if [ -n "${PM:-}" ]; then
         && ok "a program that works for long runs on a small core, also when it is the only one that works" \
         || bad "a program that works for long runs on a small core, also when it is the only one that works"
 fi
+part disk
 # no PIT, so the HPET must tick; no screen checks, since QEMU's screen dumps sometimes go
 # stale with MWAIT on
 CARDS="$PM -smp 4 -machine pc,pit=off" DISK="$D/disk.img" boot "$T/bare.efi"
@@ -1318,7 +1345,7 @@ kill -0 $Q 2>/dev/null && bad "poweroff switches the machine off" || ok "powerof
 # a disk someone prepared: /kept.txt's entry says it is a device. Only files and folders load:
 # it alone is dropped, and /back.txt after it loads. The word after the bytes in use is not read:
 # a ciphered place has random bytes there when that piece had no memory at the save.
-dd if="$D/disk.img" of="$D/disk2.img" bs=1M conv=sparse status=none && python3 -c '
+[ -z "$SKIP" ] && dd if="$D/disk.img" of="$D/disk2.img" bs=1M conv=sparse status=none && python3 -c '
 import struct, sys
 d = open(sys.argv[1], "r+b"); h = d.read(512)
 o = (2 << 20) + ((4 << 30) if struct.unpack_from("<I", h, 16)[0] == 2 else 0)
@@ -1367,7 +1394,7 @@ DISK="$D/kdisk.img" boot "$T/bare.efi" && has "brix@" \
     && DISK="$D/kdisk.img" boot "$T/bare.efi" && has "brix@" \
     && type_line "echo x > /c/e.txt; dash -c 'sync && echo K\"\"1'" && has "K1" \
     && type_line "echo y > /c/f.txt; dash -c 'sync && echo K\"\"2'" && has "K2" \
-    && { kill $Q; wait $Q 2>/dev/null; python3 -c '
+    && { kill $Q; { [ -z "$Q" ] || wait $Q; } 2>/dev/null; python3 -c '
 import struct, sys
 d = open(sys.argv[1], "r+b"); h = bytearray(d.read(512))
 assert struct.unpack_from("<I", h, 20)[0] == 0      # the last save was whole
@@ -1387,7 +1414,7 @@ rm -f "$D/kdisk.img"
 # a save cut short: /back.txt's entry on the disk makes no sense now; /kept.txt, saved before it, stays.
 # /back.txt is 59 KB, too big for a hole a deleted file left before /kept.txt, so it comes after it.
 # The first sector names the region in use (dword 16: 2 for the second, which starts 4 GiB on).
-python3 -c '
+[ -z "$SKIP" ] && python3 -c '
 import struct, sys
 d = open(sys.argv[1], "r+b"); h = d.read(512)
 o = (2 << 20) + ((4 << 30) if struct.unpack_from("<I", h, 16)[0] == 2 else 0)
@@ -1421,6 +1448,7 @@ case "$r" in 1.9*|2.0*) t=${r#*, }; t=${t% turns} ;; *) t=0 ;; esac
 [ "$t" -gt 1680 ] && [ "$t" -lt 1880 ] \
     && ok "the sound card plays 440 Hz, 1 s from tone and 1 s that aplay turned into 48 kHz stereo ($r)" \
     || bad "the sound card plays 440 Hz, 1 s from tone and 1 s that aplay turned into 48 kHz stereo ($r)"
+part crypt
 # a ciphered files' place, made on this machine by tools/mkcrypt:
 # the crypt brick asks for the passphrase and stands between linux and
 # the disk. Few rounds, so the keys are made fast where QEMU has no KVM
@@ -1510,7 +1538,7 @@ type_line "first"
 sleep 2
 echo "sendkey shift" >&4
 t0=$(date +%s%N)
-for _ in $(seq 300); do lines | grep -qx "FIRSTGOT" && break; sleep 0.01; done
+[ -n "$SKIP" ] || for _ in $(seq 300); do lines | grep -qx "FIRSTGOT" && break; sleep 0.01; done
 ms=$((($(date +%s%N) - t0) / 1000000))
 [ "$ms" -le 200 ] \
     && ok "with 16 busy programs, the one that reads the keyboard gets a key at once ($ms ms)" \
@@ -1599,7 +1627,7 @@ tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$D/tdisk.img" "$T/clist5" > /dev
     || bad "tools/brixsync reads a file saved under the home's old name as one in /home/brix"
 rm -f "$D/tdisk.img"
 # the guest that still runs on this disk saves now and then, over what Linux puts there
-kill $Q 2>/dev/null; wait $Q 2>/dev/null
+kill $Q 2>/dev/null; { [ -z "$Q" ] || wait $Q; } 2>/dev/null
 mkdir -p "$T/cj"
 printf 'one\ntwo\nstick\n' > "$T/cj/log.jsonl"
 printf 'stick' > "$T/cj/other.txt"
@@ -1617,6 +1645,8 @@ HOME="$T" tools/brixsync --pass-file "$T/cpw" pull "$D/cdisk.img" "$T/clist3" > 
     || bad "tools/brixsync pull joins a log of lines that grew on both sides; another changed file stays, with the stick's copy beside it"
 rm -f "$D/cdisk.img"
 
+part map files
+if [ -z "$SKIP" ]; then    # its setup takes minutes, and no other part needs it
 # the files' place inside another system's disk: an NVMe disk with three pieces that a
 # map on the boot disk names, a mark in the last piece's last 4 KiB, and a guard sector
 # on each side of every piece. Brix OS must keep its files in the pieces and write
@@ -1643,13 +1673,13 @@ has "nvme: the files' place on that disk is there, and only it is written" && ha
     && ok "a map on the boot disk names the files' place on an NVMe disk: files come back, and no sector beside a piece is written" \
     || bad "a map on the boot disk names the files' place on an NVMe disk: files come back, and no sector beside a piece is written"
 kill $Q 2>/dev/null
-wait $Q 2>/dev/null
+{ [ -z "$Q" ] || wait $Q; } 2>/dev/null
 all=$(sha256sum < "$D/nvs.img")
 NET=" " CARDS="$NVS" MAP="$T/bad.map" boot "$T/bare.efi"
 has "nvme: the files' place is not where the map says, so the disk is left alone" && has "brix@" \
     && type_line "dash -c 'echo lost > /lost.txt; sync; echo NV\"\"S3 \$?'" && has "NVS3 " && sleep 2
 kill $Q 2>/dev/null
-wait $Q 2>/dev/null
+{ [ -z "$Q" ] || wait $Q; } 2>/dev/null
 [ "$all" = "$(sha256sum < "$D/nvs.img")" ] && has "the disk is left alone" \
     && ok "a map whose mark is not on the disk makes the nvme brick leave the whole disk alone" \
     || bad "a map whose mark is not on the disk makes the nvme brick leave the whole disk alone"
@@ -1681,7 +1711,7 @@ type_line "dash -c 'echo NX\"\"D \$(dd if=/dev/boot bs=512 count=1 | cut -c1-8)'
 python3 -I test/nextplace.py "$T" state 3 > /dev/null
 nxboot C; c=$nxr$(python3 -I test/nextplace.py "$T" state)
 kill $Q 2>/dev/null
-wait $Q 2>/dev/null
+{ [ -z "$Q" ] || wait $Q; } 2>/dev/null
 [ "$a $b $c $d" = "new2 own2 new3 room" ] && [ "$g0" = "$(nxguards)" ] \
     && ok "a newer image in the files' place gets one try, the boot disk's own comes back after it, and one said to be good stays" \
     || bad "a newer image in the files' place gets one try, the boot disk's own comes back after it, and one said to be good stays ($a $b $c $d)"
@@ -1705,7 +1735,7 @@ has "crypt: passphrase: " && type_line "test pass 1" && has "crypt: the saved fi
     && type_line "dash -c 'echo NV\"\"C1 \$(cat /home/brix/.secret); echo from-slop > /nc.txt; sync; echo NV\"\"C2'" \
     && has "NVC1 FAKE-SECRET-0123456789" && has "NVC2" && sleep 2
 kill $Q 2>/dev/null
-wait $Q 2>/dev/null
+{ [ -z "$Q" ] || wait $Q; } 2>/dev/null
 python3 -I test/nvmove.py "$T" gather
 echo "$T/nback => /nc.txt" > "$T/nlist2"
 HOME="$T" tools/brixsync --pass-file "$T/cpw" pull "$D/place.img" "$T/nlist2" > /dev/null
@@ -1714,6 +1744,8 @@ HOME="$T" tools/brixsync --pass-file "$T/cpw" pull "$D/place.img" "$T/nlist2" > 
     || bad "a ciphered files' place in the mapped pieces opens with the passphrase, and Linux reads what Brix OS wrote there"
 rm -f "$D/nvs.img" "$D/place.img"
 
+fi
+part net
 # no \files on the boot disk: Brix OS starts with its own files, and /bin/sh is bare. The
 # other end of its network card is test/flood.py: it answers DHCP, then sends 20 SYNs to
 # port 9 from addresses that never answer, then a SYN and a UDP datagram with a wrong
@@ -1763,11 +1795,12 @@ grep -qx "flood: the reset to a stray ACK has 0 in its ack field" "$T/flood" \
 # answers the first two asks and no more: probe's read must end, with ETIMEDOUT as the reason.
 NOFILES=1 NET="-netdev dgram,id=n0,local.type=inet,local.host=127.0.0.1,local.port=$((HP + 3)),remote.type=inet,remote.host=127.0.0.1,remote.port=$((HP + 2)) -device virtio-net-pci,netdev=n0,mac=52:54:00:12:34:56" boot "$T/bare.efi"
 has "brix@" && type_line "probe"
-python3 test/probe.py $((HP + 2)) $((HP + 3)) > "$T/probe"
+[ -n "$SKIP" ] || python3 test/probe.py $((HP + 2)) $((HP + 3)) > "$T/probe"
 grep -qx "probe: 5 asks" "$T/probe" && seen "probe: timed out" \
     && ok "a quiet connection asks whether the other end is there, and ends when three asks get no answer" \
     || bad "a quiet connection asks whether the other end is there, and ends when three asks get no answer ($(cat "$T/probe"))"
 
+part usb desk
 # a USB stick and no virtio disk: the files go on the stick's second partition
 truncate -s 4200M "$D/stick.img"
 python3 -c '
@@ -1868,6 +1901,7 @@ tools/mkcrypt --iter 2000 --pass-file "$T/cpw" "$D/cstick.img" "$T/clist" > /dev
     && type_line "cat /home/brix/.secret" && seen "FAKE-SECRET-0123456789" \
     && ok "a ciphered USB stick on a controller with no interrupt line asks for its passphrase and opens" \
     || bad "a ciphered USB stick on a controller with no interrupt line asks for its passphrase and opens"
+part desk
 # on the desk the greeter asks for the passphrase, not the console: the right one opens
 # the ciphered files and is the login; after a log out it is checked against them
 USB="${STICK/stick.img/cstick.img} -device usb-kbd -device usb-mouse" boot "$T/desk.efi" 2048
@@ -2000,7 +2034,7 @@ if [ -n "$GLUON" ]; then
         || bad "gluon opens its SQLite store and shows Home as LCARS, and Q ends it ($lc -> $lc2 orange pixels)"
 fi
 keys z e n i t y spc minus minus i n f o ret
-for _ in $(seq 30); do
+gtk=0; [ -n "$SKIP" ] || for _ in $(seq 30); do
     gtk=$(ink "$T/m.ppm" fafafb -30)
     [ "$gtk" -gt 20000 ] && break
     sleep 1
@@ -2058,11 +2092,12 @@ keys b r i x ret; sleep 2
 lit=$(ink "$T/f.ppm" 09c84d)
 [ "$dark" = 0 ] && [ "$lit" = "$here" ] && ok "bolt locks the screen with no ciphered files, and the login's password unlocks it" \
     || bad "bolt locks the screen with no ciphered files, and the login's password unlocks it ($dark, $lit pixels)"
+part files
 # a FAT stick: `fat` reads a USB stick's FAT32 partition through /dev/stick: long names,
 # a folder in a folder, a 3 MB file. The stick is never written.
 if command -v mkfs.vfat > /dev/null; then
     kill $Q 2>/dev/null
-    wait $Q 2>/dev/null
+    { [ -z "$Q" ] || wait $Q; } 2>/dev/null
     mkdir -p "$T/ft/Pictures 2026/deep" && echo hello-fat > "$T/ft/notes.txt" && echo deep > "$T/ft/Pictures 2026/deep/x.TXT" \
         && seq 50000 > "$T/ft/Pictures 2026/A long name with spaces.txt" && head -c 3000000 /dev/urandom > "$T/ft/BIG.BIN" \
         && truncate -s 300M "$D/fat.img" && python3 -I -c '
@@ -2076,7 +2111,7 @@ f.write(bytes([0, 0, 0, 0, 0x0C, 0, 0, 0]) + struct.pack("<II", 2048, 612352) + 
     has "3000000 BIG.BIN+ 10 notes.txt+ Pictures 2026/+" && seen "hello-fat" && seen "FT1 $(cksum < "$T/ft/BIG.BIN")" \
         && seen "FT2 2937936293 288894 deep" && seen "FT3 1" && sleep 1
     kill $Q 2>/dev/null
-    wait $Q 2>/dev/null
+    { [ -z "$Q" ] || wait $Q; } 2>/dev/null
     [ "$fsum" = "$(sha256sum < "$D/fat.img")" ] && seen "FT3 1" \
         && ok "fat lists a FAT32 USB stick, reads a 3 MB file byte for byte and copies a folder with long names, and the stick is not written" \
         || bad "fat lists a FAT32 USB stick, reads a 3 MB file byte for byte and copies a folder with long names, and the stick is not written"
@@ -2147,7 +2182,7 @@ if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
     # else; with a map whose mark is not on the disk it must leave the disk alone. The
     # same disk has the files' place (test/nvplace.py), as the laptop's disk has both.
     kill $Q 2>/dev/null
-    wait $Q 2>/dev/null
+    { [ -z "$Q" ] || wait $Q; } 2>/dev/null
     mkdir -p "$T/sx/sub" && printf 'hello-store\n' > "$T/sx/hello.txt" && printf 'deep\n' > "$T/sx/sub/deep.txt" \
         && truncate -s 16M "$T/store.fs" && mkfs.ext4 -q -F -d "$T/sx" "$T/store.fs" \
         && truncate -s 10G "$D/nvs.img" && python3 -I test/nvplace.py "$T" && mv "$D/nvs.img" "$D/nvst.img" \
@@ -2160,7 +2195,7 @@ if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
         && type_line "dash -c 'mkdir -p /mnt; (fuse2fs -o fakeroot -f -s /dev/store /mnt > /dev/null 2>&1; echo STORE-ENDED \$?) & sleep 2; cat /mnt/hello.txt /mnt/sub/deep.txt | tr \"\\n\" +; echo; echo kept > /keep.txt; sync; echo from-slop > /mnt/new.txt; seq 20000 > /mnt/seq.txt; echo S1 \$(cksum < /mnt/seq.txt); poweroff'" \
         && seen "hello-store+deep+" && seen "S1 3231941463 108894" && seen "STORE-ENDED 0" && sleep 2
     kill $Q 2>/dev/null
-    wait $Q 2>/dev/null
+    { [ -z "$Q" ] || wait $Q; } 2>/dev/null
     python3 -I test/nvstore.py take "$T"
     e2fsck -fn "$T/store.out" > /dev/null 2>&1 && [ "$(debugfs -R 'cat /new.txt' "$T/store.out" 2>/dev/null)" = from-slop ] \
         && [ "$(debugfs -R 'cat /seq.txt' "$T/store.out" 2>/dev/null | cksum)" = "3231941463 108894" ] \
@@ -2172,7 +2207,7 @@ if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
     has "nvme: the store is not where its map says, so it is left alone" && has "brix@" \
         && type_line "dash -c 'echo x > /dev/store; echo S2 \$?; sync'" && seen "S2 1" && sleep 2
     kill $Q 2>/dev/null
-    wait $Q 2>/dev/null
+    { [ -z "$Q" ] || wait $Q; } 2>/dev/null
     [ "$sall" = "$(sha256sum < "$D/nvst.img")" ] && seen "S2 1" \
         && ok "a store map whose mark is not on the disk gives no /dev/store, and the whole disk is left alone" \
         || bad "a store map whose mark is not on the disk gives no /dev/store, and the whole disk is left alone"
@@ -2180,6 +2215,8 @@ if [ -x "$F2" ] && command -v mkfs.ext4 > /dev/null; then
 else
     echo "SKIP the FUSE tests: no fuse2fs in ~/.cache/slop-fuse/x (apt-get download fuse2fs, dpkg-deb -x)"
 fi
+part swap
+if [ -z "$SKIP" ]; then    # its setup takes minutes, and no other part needs it
 # bricks swapped in while Brix OS runs, in an image with a swap room for two linux bricks but
 # not three (test/swapblobs.py). gap N: wait until /dev/brick says the next brick goes to
 # the Nth place of $T/places, and take the bytes free there into $room
@@ -2262,10 +2299,12 @@ echo "mce 0 1 0xb200000000000000 0x5 0 0" >&4       # the last test: Brix OS sto
 has "Brix OS: machine check, bank 0x01, status 0xb200000000000000" \
     && ok "a machine check is caught, and Brix OS says which bank and its status" \
     || bad "a machine check is caught, and Brix OS says which bank and its status"
+fi
+part kvm
 # QEMU itself on /dev/kvm: Brix OS boots Brix OS as its guest (test/kvmq.sh) and the guest
 # answers a typed command. Only where this Linux has KVM and QEMU's firmware; 2 minutes.
-if [ -w /dev/kvm ] && [ -z "${ACCEL:-}" ] && [ -f $OVMF/OVMF_CODE_4M.fd ]; then
-    kill $Q 2>/dev/null; wait $Q 2>/dev/null     # never two QEMUs at once
+if [ -z "$SKIP" ] && [ -w /dev/kvm ] && [ -z "${ACCEL:-}" ] && [ -f $OVMF/OVMF_CODE_4M.fd ]; then
+    kill $Q 2>/dev/null; { [ -z "$Q" ] || wait $Q; } 2>/dev/null     # never two QEMUs at once
     test/kvmq.sh 100 'mkdir -p /var/tmp; cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/vars.fd' \
         'qemu-system-x86_64 -accel kvm -machine pc,kernel-irqchip=split -cpu max -m 64 -net none -display none -bios /opt/tiny.bin -device isa-debug-exit,iobase=0x501 -serial stdio -monitor none < /dev/null; true' \
         'sh -c "(sleep 50; echo dirname /guest-answer/x; sleep 3; echo dd if=/dev/msr bs=8 skip=99999 count=1 status=none \|\| echo msr-is-none; sleep 4) | qemu-system-x86_64 -accel kvm -machine pc,kernel-irqchip=split -cpu max -smp 4 -m 296 -net none -display none -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=/tmp/vars.fd -drive if=virtio,format=raw,file=fat:rw:/opt/esp -serial stdio -monitor none >/tmp/q.out 2>/tmp/q.err & sleep 62; kill $!; wait; grep -q 3.other.cores /tmp/q.out && grep -v answer/x /tmp/q.out | grep -q guest-answer && echo the-guest-answered; grep -v echo.msr /tmp/q.out | grep -q msr-is-none && echo the-guest-lacks-it"' \

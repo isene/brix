@@ -571,7 +571,17 @@ vx_run: push rbx
         vmread rdx, rax
         test edx, 0x10          ; INS or OUTS: the linux brick does it, as it reaches
         jnz .emul               ; the guest's memory
-        mov dword [rsi + 8], 2  ; KVM_EXIT_IO
+        mov eax, edx
+        shr eax, 16
+        cmp eax, 0x80           ; a byte at port 0x80, a guest's "wait a microsecond":
+        jne .io1                ; done here. Out to QEMU and back took 76 us, so a
+        test edx, 7             ; nap of 100 ms lasted 7 s and the brick seemed hung
+        jnz .io1
+        bt edx, 3
+        jnc .skgo               ; out: QEMU drops it
+        mov byte [rbx], 0xFF    ; in: what QEMU answers
+        jmp .skgo
+.io1:   mov dword [rsi + 8], 2  ; KVM_EXIT_IO
         mov ecx, edx
         and ecx, 7
         inc ecx                 ; 1, 2 or 4 bytes
