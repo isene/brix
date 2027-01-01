@@ -14718,8 +14718,10 @@ lx_pipen: db "pipe:[1]", 0
 ; number of the system call it made last (the one it sleeps in, when S), that call's
 ; first argument, the ms until its sleep ends by itself (0: it has no end), and its
 ; name. It shows which call a stuck program waits in. As many lines as the text has
-; room for. Its cost: two stores per system call.
+; room for. Its cost: two stores per system call. While a VM is there its state comes
+; first (lx_pkvm).
 lx_pcalls:
+        call lx_pkvm            ; on loan
         push rbx
         lea rbx, [lx_procs]
 .p:     mov eax, [rbx + P_STATE]
@@ -23770,6 +23772,125 @@ lx_kvwhat:
         pop rsi
         jmp lx_einval
 
+; lx_pkvm: on loan, the first lines of /proc/calls while a VM is there: what a guest
+; that went deaf stands in. Line one: KVM_RUN calls, window stops, signal returns,
+; interrupts handed over (hex), the vCPU in use, the mask of those that wait for their
+; turn. Then a line for each vCPU: MP, STATE, the interrupt that waits, 1 if its timer
+; runs, what waits for its local APIC, IRR, ISR (each all words as one), TPR, rflags,
+; the hold, the event it was taking, kvm_run's "interrupts on", "can take one" and
+; "tell me" bytes, rip. Changes rax rcx rdx rsi r8 r9.
+lx_pkvm:
+        cmp qword [lx_kvpd], 0
+        je .r
+        push rbx
+        mov dword [rdi], 'kvm '
+        add rdi, 4
+        xor r8d, r8d
+.c:     mov eax, [lx_kvdb + r8 * 4]
+        mov ecx, 8
+        call lx_hex
+        mov al, ' '
+        stosb
+        inc r8d
+        cmp r8d, 4
+        jb .c
+        mov eax, [lx_kvcurn]
+        mov ecx, 1
+        call lx_hex
+        mov eax, [lx_kvwantm]
+        mov ecx, 1
+        call lx_hex
+        mov al, 10
+        stosb
+        xor r8d, r8d
+.v:     lea rbx, [lx_kvcpu]
+        cmp r8d, [lx_kvcurn]
+        je .h
+        mov eax, r8d
+        imul eax, eax, KVX
+        lea rbx, [lx_kvstore]
+        add rbx, rax
+.h:     mov dword [rdi], 'cpu '
+        add rdi, 4
+        mov eax, [rbx + KV_MP]
+        mov ecx, 1
+        call lx_hex
+        mov eax, [rbx + KV_STATE]
+        mov ecx, 1
+        call lx_hex
+        mov al, ' '
+        stosb
+        mov eax, [rbx + KV_INTR]
+        mov ecx, 3
+        call lx_hex
+        xor eax, eax
+        cmp qword [rbx + lx_kvtdl - lx_kvcpu], 0
+        setne al
+        mov ecx, 1
+        call lx_hex
+        mov r9d, lx_kvpend - lx_kvcpu
+        mov esi, 4
+        call .or
+        mov r9d, KV_LAPIC + 0x200
+        mov esi, 16
+        call .or
+        mov r9d, KV_LAPIC + 0x100
+        mov esi, 16
+        call .or
+        mov al, ' '
+        stosb
+        mov eax, [rbx + KV_LAPIC + 0x80]
+        mov ecx, 2
+        call lx_hex
+        mov al, ' '
+        stosb
+        mov eax, [rbx + 136]
+        mov ecx, 5
+        call lx_hex
+        mov al, ' '
+        stosb
+        mov eax, [rbx + KV_ISTATE]
+        mov ecx, 1
+        call lx_hex
+        mov al, ' '
+        stosb
+        mov eax, [rbx + KV_REINJ]
+        mov ecx, 8
+        call lx_hex
+        mov al, ' '
+        stosb
+        mov rsi, [rbx + KV_RUN]
+        xor eax, eax
+        test rsi, rsi
+        jz .nr
+        movzx eax, word [rsi + 12]
+        shl eax, 8
+        mov al, [rsi]
+.nr:    mov ecx, 6
+        call lx_hex
+        mov al, ' '
+        stosb
+        mov rax, [rbx + 128]
+        mov ecx, 16
+        call lx_hex
+        mov al, 10
+        stosb
+        inc r8d
+        cmp r8d, KVM_CPUS
+        jb .v
+        pop rbx
+.r:     ret
+.or:    mov al, ' '
+        stosb
+        xor eax, eax
+        mov ecx, 8
+.o:     or eax, [rbx + r9]
+        add r9, rsi
+        dec ecx
+        jnz .o
+        mov ecx, 8
+        jmp lx_hex
+
 ; lx_kvmine: ZF = 1 if the running program is the one that made the VM.
 lx_kvmine:
         push rcx
@@ -24300,7 +24421,9 @@ lx_kvcpu_ctl:                   ; ioctl on a vCPU: rcx = its F_A, 2 + its number
         mov ecx, 6
         rep movsq
         jmp lx_zero
-.int:   GARG 4                  ; KVM_INTERRUPT: this one goes in when the guest can take it
+.int:
+        inc dword [lx_kvdb + 12]
+        GARG 4                  ; KVM_INTERRUPT: this one goes in when the guest can take it
         mov eax, [rdx]
         cmp eax, 255
         ja lx_einval
@@ -24384,6 +24507,7 @@ lx_kvdirty:
 ; lx_kvrun: KVM_RUN. The vmx brick runs the guest (GUEST n = 2) while this thread
 ; sleeps; GUESTED wakes it (lx_kvdone). kvm_run then says why the guest stopped.
 lx_kvrun:
+        inc dword [lx_kvdb]
 .w:     mov ecx, [rsp + 8]      ; after each sleep another vCPU's block may be in use
         call lx_kvuse
         mov eax, [lx_kvcpu + KV_STATE]
@@ -24424,6 +24548,7 @@ lx_kvrun:
         test byte [lx_kvcpu + 137], 2
         jz .slp
         mov dword [rsi + 8], 7  ; KVM_EXIT_IRQ_WINDOW_OPEN
+        inc dword [lx_kvdb + 4]
         jmp lx_zero
 .slp:   mov rax, [lx_kvtdl]
         test rax, rax
@@ -24469,6 +24594,7 @@ lx_kvrun:
         jmp .w
 .intr:  mov rsi, [lx_kvcpu + KV_RUN]    ; a signal: the guest goes on, the program
         mov dword [rsi + 8], 10         ; hears KVM_EXIT_INTR
+        inc dword [lx_kvdb + 8]
         mov rax, -4             ; EINTR
         ret
 .stop:  mov dword [lx_kvcpu + KV_STATE], 0
@@ -26926,6 +27052,8 @@ lx_toolong:     resb 1          ; lx_find's path was over 255 bytes
 lx_hwrand:      resb 1          ; 1: the CPU has RDRAND
 lx_nbuf:        resb 112        ; a socket name
 lx_line:        resb 128        ; a message being put together
+lx_kvdb:        resd 4          ; on loan (lx_pkvm): KVM_RUN calls, window stops, signal
+                                ; returns, interrupts the program handed over
 lx_ftxt:        resb 96         ; a crash line's text
 lx_fcr2:        resq 1          ; what a page fault touched
 lx_msrfix:      resq 1          ; where to go on if the next rdmsr faults, 0 for nowhere

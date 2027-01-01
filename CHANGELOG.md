@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.387
+
+- On loan, for the guest that goes deaf on the Dell after its timer moves to the HPET:
+  `/proc/calls` starts with the VM's state while a VM is there. One line of counts
+  (KVM_RUN calls, window stops, signal returns, interrupts handed over), then a line for
+  each of the guest's cores: what it waits for, what waits for it, its flags and where
+  it stands. Read on demand only; the cost is four adds on `/dev/kvm`'s own paths.
+- No cure yet: a nested test machine did not show the fault in twelve tries.
+
 ## 0.0.386
 
 - A guest on `/dev/kvm` may AND, OR, XOR, ADD, ADC, SUB and SBB a device's memory. The
