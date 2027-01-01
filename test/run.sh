@@ -26,6 +26,9 @@ Q=
 trap 'kill $Q 2>/dev/null; kill $H 2>/dev/null; rm -rf "$T"' EXIT
 # On Brix OS itself (it has /dev/vmx): its /dev/kvm keeps only the CPU's own interrupt chip
 [ -z "${ACCEL:-}" ] && [ -e /dev/vmx ] && ACCEL="-accel kvm -machine pc,kernel-irqchip=split"
+# and a guest there starts slower than the checks' waits were made for (run 19: keys went
+# out before the prompt in the disk, USB and desk boots)
+[ -e /dev/vmx ] && W=600
 export TMPDIR=$T                         # QEMU's own; Brix OS has no /var/tmp
 # boot IMAGE [MiB]: start QEMU on it, with its serial port on fd 3 and its monitor on fd 4
 boot() {
