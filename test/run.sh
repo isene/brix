@@ -18,7 +18,7 @@ part() {
 sleep() { [ -n "$SKIP" ] || command sleep "$@"; }
 V=$(grep -o '"[0-9.]*"' types.inc | head -1 | tr -d '"')     # Brix OS's version, as uname -r says it
 nasm -f bin brix.asm -o brix.efi || exit 1
-make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/sig build/orphan build/slots build/poll build/excl build/inot build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/still build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/fifo build/clock build/kvm build/memfds build/aplay build/greet-session build/greet-auth || exit 1
+make -s asmtools build/testfiles build/bigmem build/share build/net build/tone build/wall build/churn build/remap build/sig build/orphan build/slots build/poll build/excl build/inot build/holes build/utime build/alarm build/atcalls build/segv build/edge build/naps build/still build/first build/twin build/modes build/creds build/chld build/ptyname build/aslr build/secc build/lo build/many build/flood build/probe build/unix build/nlink build/herd build/crange build/mremap build/elfs build/fifo build/clock build/kvm build/memfds build/aplay build/greet-session build/greet-auth || exit 1
 OVMF=/usr/share/OVMF
 T=$(mktemp -d /tmp/slopos-test.XXXX)
 # The large disks lie in $D. A file on Brix OS has no holes, so there test/holes.py serves them
@@ -919,6 +919,10 @@ type_line "churn"
 has "churn: 300 files of 4 MiB came and went, a write past the end left zeros, ftruncate cut and grew a file, and F_GETLK found no lock" \
     && ok "a deleted file gives its room to the next one (2.4 GiB of files through 1 GiB), a write past the end leaves zeros, ftruncate sizes a file, F_GETLK finds no lock" \
     || bad "a deleted file gives its room to the next one (2.4 GiB of files through 1 GiB), a write past the end leaves zeros, ftruncate sizes a file, F_GETLK finds no lock"
+type_line "remap"
+has "remap: a piece mapped again over a whole file shows the file's bytes, also after the file or the room changed" \
+    && ok "a piece of a file mapped again over the whole file costs no copy and shows the right bytes, also after a write to the file or the room" \
+    || bad "a piece of a file mapped again over the whole file costs no copy and shows the right bytes, also after a write to the file or the room"
 # files fill the memory: the write gets ENOSPC, and yes and seq end with 1; 32 MiB stays for
 # programs, and rm gives it back
 # (the test machine has 110 MiB, so the file is small: about 20 MiB comes back, 2 MiB less

@@ -2961,7 +2961,12 @@ lx_syscall:
         mov dword [rcx + P_CUTS], 0
         mov [rcx + P_SYS], eax  ; for /proc/calls: where a sleeping program sleeps
         mov [rcx + P_SYSA], edi
-        cmp dword [wk_naway], 0 ; a thread of this program runs on another core:
+        cmp eax, 9              ; mmap and mprotect keep the note of the last file map
+        je .lm                  ; (lx_lmhit); any other call may change a file or the
+        cmp eax, 10             ; memory, so it ends the note
+        je .lm
+        mov qword [lx_lm], 0
+.lm:    cmp dword [wk_naway], 0 ; a thread of this program runs on another core:
         jne .wk                 ; it comes home before a call that may change its memory
 .wk0:   cmp dword [lx_secn], 0  ; a program has seccomp filters: they see the call first
         jne .sec
@@ -3384,7 +3389,7 @@ lx_calls:                       ; the Linux system calls answered here
         LXSYS 7, lx_poll, 1
         LXSYS 8, lx_lseek
         LXSYS 9, lx_mmap
-        LXSYS 10, lx_zero      ; mprotect
+        LXSYS 10, lx_mprot     ; mprotect
         LXSYS 11, lx_munmap
         LXSYS 12, lx_zero      ; brk: none, so musl's malloc takes mmap
         LXSYS 13, lx_sigaction, 6
@@ -4075,7 +4080,8 @@ lx_mmap:                        ; mmap(addr, n, prot, flags, fd, offset)
         jz .cp                  ; noexec. Each map of a file is its own copy here, so code
         test edx, 4             ; written through a second map (ORC, GStreamer's compiler)
         jnz lx_eperm            ; would never show in this one; ORC then takes anonymous room
-.cp:    push rax
+.cp:    mov [lx_lmprot], edx
+        push rax
         push rsi
         push r9
         call lx_take
@@ -4085,7 +4091,18 @@ lx_mmap:                        ; mmap(addr, n, prot, flags, fd, offset)
         cmp rax, -4096
         ja .r
         mov rdx, [rdx + F_A]
-        mov r8, [rdx + 8]
+        mov qword [lx_lm], 0
+        test byte [lx_lmprot], 2        ; room that may be written gets no note
+        jnz .nl
+        mov [lx_lm], rax                ; the note: from, to, which file, from which
+        lea r8, [rax + rcx]             ; byte of it, in whose memory
+        mov [lx_lm + 8], r8
+        mov [lx_lm + 16], rdx
+        mov [lx_lm + 24], r9
+        mov r8, [lx_cur]
+        mov r8, [r8 + P_PD]
+        mov [lx_lm + 32], r8
+.nl:    mov r8, [rdx + 8]
         sub r8, r9              ; what the file has past the offset
         jbe .r
         cmp rcx, r8
@@ -4151,7 +4168,13 @@ lx_mfixed:
         jz lx_ebadf
         cmp dword [rax + F_TYPE], FT_FILE
         jne lx_ebadf
-.ok:    push rdi
+        mov rax, [rax + F_A]
+        call lx_lmhit           ; the same bytes of the same file are there already:
+        jne .ok                 ; nothing to copy
+        mov rax, rdi
+        ret
+.ok:    mov qword [lx_lm], 0    ; what was noted is written over
+        push rdi
         call lx_owner           ; it changes rax rcx rdx
         cmp [rcx + P_BRK], r11
         jae .in
@@ -4184,6 +4207,48 @@ lx_mfixed:
         ret
 .bad:   pop rax
         jmp lx_ebadf
+
+; The note of the last file map. A loader maps a whole library first, then maps each
+; piece of it again at its place in that room (MAP_FIXED). Most pieces ask for the very
+; bytes that are there already, and copying them twice was half of a large program's
+; start (gaze: 240 MB of libraries). The note says what the last mmap of a file copied;
+; a fixed map inside it, of the same file at the matching byte, returns at once.
+; The note ends at any call but mmap and mprotect, at a fixed map that copies, and at
+; an mprotect that lets the room be written. Room mapped for writing gets no note.
+
+; lx_lmhit: rax = a file's entry, rdi to r11 = the room, r9 = the file offset, edx = the
+; protection. ZF set: the note says these bytes are there. Changes rcx.
+lx_lmhit:
+        test edx, 2             ; to be written: it gets bytes of its own
+        jnz .r
+        mov rcx, [lx_lm]
+        test rcx, rcx
+        jz .no
+        cmp rax, [lx_lm + 16]
+        jne .r
+        cmp rdi, rcx
+        jb .no
+        cmp r11, [lx_lm + 8]
+        ja .no
+        mov rcx, [lx_cur]
+        mov rcx, [rcx + P_PD]
+        cmp rcx, [lx_lm + 32]
+        jne .r
+        mov rcx, rdi
+        sub rcx, [lx_lm]
+        add rcx, [lx_lm + 24]
+        cmp rcx, r9
+.r:     ret
+.no:    or rcx, -1              ; ZF clear
+        ret
+
+; mprotect: protection is not kept here, so it only ends the note when the room may
+; be written from now on
+lx_mprot:
+        test edx, 2
+        jz lx_zero
+        mov qword [lx_lm], 0
+        jmp lx_zero
 
 ; lx_take: rsi = whole pages. rax = fresh zeroed room for the current program; memory
 ; comes as it is touched.
@@ -26573,6 +26638,7 @@ lx_uname_f:
         LXF EXE, "/bin/net", "build/net"        ; a test of TCP (test/net.asm)
         LXF EXE, "/bin/tone", "build/tone"      ; a test of sound: 1 s of 440 Hz
         LXF EXE, "/bin/wall", "build/wall"      ; a test of the wall around programs
+        LXF EXE, "/bin/remap", "build/remap"    ; a test of a piece of a file mapped again over the whole
         LXF EXE, "/bin/churn", "build/churn"    ; a test of room a deleted file gives back
         LXF EXE, "/bin/sig", "build/sig"        ; a test of signal handlers
         LXF EXE, "/bin/orphan", "build/orphan"  ; a test of a vfork child whose parent dies
@@ -27051,6 +27117,8 @@ lx_sdon:        resb 1          ; there is a sound card: its ROOM came
 lx_sdwait:      resb 1          ; a program waits for room in its ring
                 alignb 4
 lx_mrf:         resd 1          ; mremap's flags, kept across its calls
+lx_lmprot:      resd 1          ; the protection an mmap of a file asked for
+lx_lm:          resq 5          ; the note of the last file map (lx_lmhit); 0: none
 lx_sdfree:      resd 1          ; buffers a writer may fill: not lent to the card
 lx_sdw:         resd 1          ; the buffer being filled
 lx_sdn:         resd 1          ; bytes in it

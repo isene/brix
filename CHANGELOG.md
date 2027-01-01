@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.391
+
+A program with many libraries starts faster, found by the Brix session on the Dell.
+
+- The loader maps each library whole and then maps its pieces again in the same room.
+  Brix OS copied the bytes both times. The second map now copies nothing when the
+  bytes are the file's already.
+- Any write to the file or to the room between the two maps gives a fresh copy, as before.
+- New check `remap` proves the four cases.
+
+Idle cost: none. A map or mprotect call does four more compares.
+
 ## 0.0.390
 
 - The suite wastes less time, found by the Brix session on the Dell.
