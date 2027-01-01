@@ -24548,6 +24548,7 @@ lx_kvrun:
         test byte [lx_kvcpu + 137], 2
         jz .slp
         mov dword [rsi + 8], 7  ; KVM_EXIT_IRQ_WINDOW_OPEN
+        call lx_kvready
         inc dword [lx_kvdb + 4]
         jmp lx_zero
 .slp:   mov rax, [lx_kvtdl]
@@ -24584,6 +24585,8 @@ lx_kvrun:
         test eax, eax
         jz .w
         mov dword [lx_kvcpu + KV_STATE], 0
+        mov rsi, [lx_kvcpu + KV_RUN]
+        call lx_kvready
         jmp lx_eagain           ; the message queue is full: the program asks again
 .wait:  call lx_sigready
         jz .ws
@@ -24594,6 +24597,7 @@ lx_kvrun:
         jmp .w
 .intr:  mov rsi, [lx_kvcpu + KV_RUN]    ; a signal: the guest goes on, the program
         mov dword [rsi + 8], 10         ; hears KVM_EXIT_INTR
+        call lx_kvready
         inc dword [lx_kvdb + 8]
         mov rax, -4             ; EINTR
         ret
@@ -24613,6 +24617,25 @@ lx_kvrun:
         test rax, rax
         jz .w
         jmp lx_zero
+.r:     ret
+
+; lx_kvready: rsi = kvm_run. Bytes 12 and 13 say whether the guest takes interrupts and
+; whether one can go in right now, as vmx's .sync writes them after each stop. A return
+; without a stop (EINTR, EAGAIN, the window exit) left the old bytes: QEMU then sent a
+; second KVM_INTERRUPT over one that still waited, and the first never reached the guest.
+; Its PIC kept that IRQ in service for good, so the guest never heard it again.
+lx_kvready:
+        mov word [rsi + 12], 0
+        test byte [lx_kvcpu + 137], 2
+        jz .r
+        mov byte [rsi + 13], 1
+        test dword [lx_kvcpu + KV_ISTATE], 3
+        jnz .r
+        cmp dword [lx_kvcpu + KV_INTR], 0
+        jne .r
+        cmp dword [lx_kvcpu + KV_REINJ], 0
+        jl .r
+        mov byte [rsi + 12], 1
 .r:     ret
 
 ; lx_kvothers: ZF = 0 if a thread other than rdx (0: any) can run now. Changes rcx.

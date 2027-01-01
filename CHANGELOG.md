@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.388
+
+- A guest on `/dev/kvm` went deaf to its serial port, cured. The Brix session found it
+  on the Dell and made the cure there, swapped in live.
+  - Cause: when KVM_RUN came back with no guest stop (a signal, a full queue, the window
+    exit), the two bytes that tell QEMU "an interrupt can go in now" were left from the
+    stop before. QEMU then handed over a second interrupt on top of one that still
+    waited. The first never reached the guest, and QEMU's interrupt chip kept that line
+    marked as in service for good.
+  - Cure: `lx_kvready` writes the two bytes on each of these returns, as Linux does.
+  - On the Dell: keys flooded in while lines were typed on the serial port. 1 of 6 runs
+    went deaf before the cure, 0 of 18 after. A whole suite run had no deaf guest.
+  - No suite check: the fault needs two interrupts within one guest entry, which a quiet
+    test machine does not make. The Dell's flood test is the proof.
+- The on-loan VM lines in `/proc/calls` stay one more round.
+
 ## 0.0.387
 
 - On loan, for the guest that goes deaf on the Dell after its timer moves to the HPET:
